@@ -1,6 +1,7 @@
 import type { Connect, Plugin } from 'vite'
-import { MAPTERHORN_UPSTREAM_ORIGIN } from '../src/mapterhornTileUrl.ts'
 
+/** Keep inline — do not import src/ (would pull app files into tsconfig.node). */
+const MAPTERHORN_UPSTREAM_ORIGIN = 'https://tiles.mapterhorn.com'
 const TILE_PATH = /^\/__mapterhorn\/(\d+)\/(\d+)\/(\d+)\.webp$/
 
 /**

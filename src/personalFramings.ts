@@ -26,6 +26,7 @@ import {
   PERSONAL_EVENTS_STORAGE_KEY,
   type PersonalEvent,
 } from './personalEvents'
+import { clampEyeHeightM } from './presets'
 
 export const PERSONAL_FRAMINGS_STORAGE_KEY =
   'astro-landscape.personal-framings.v1'
@@ -357,7 +358,12 @@ function normalizeViewSnapshot(value: unknown): FramingViewSnapshot {
   const focal = Number(row.focalMm)
   const bearing = Number(row.bearingDeg)
   const pitch = Number(row.pitchDeg)
-  const eye = Number(row.eyeHeightM)
+  // Do not use Number(null) — that is 0 and would store a ground-level eye.
+  const eyeRaw = row.eyeHeightM
+  const eye =
+    eyeRaw == null || eyeRaw === ''
+      ? null
+      : Number(eyeRaw)
   const orientation =
     row.orientation === 'portrait' || row.orientation === 'landscape'
       ? row.orientation
@@ -384,7 +390,10 @@ function normalizeViewSnapshot(value: unknown): FramingViewSnapshot {
     frameRollDeg: clampFrameRollDeg(Number(row.frameRollDeg)),
     bearingDeg: Number.isFinite(bearing) ? bearing : 0,
     pitchDeg: Number.isFinite(pitch) ? pitch : 0,
-    eyeHeightM: Number.isFinite(eye) ? eye : null,
+    // Finite but < 1 m (incl. 0 / negative) → floor at 1 m. null stays null
+    // until apply time, where clampEyeHeightM(null) → 1.7 m.
+    eyeHeightM:
+      eye != null && Number.isFinite(eye) ? clampEyeHeightM(eye) : null,
     panorama,
     timelapse,
   }

@@ -495,7 +495,8 @@ export function ImmersiveView({
     clampEyeHeightM(savedImmersive.eyeHeightM),
   )
   const eyeHeightRef = useRef(clampEyeHeightM(savedImmersive.eyeHeightM))
-  eyeHeightRef.current = eyeHeightM
+  // Always keep Three on a resolved height (≥ 1 m; null path never reaches here).
+  eyeHeightRef.current = clampEyeHeightM(eyeHeightM)
   /** Draft while typing in the elevation field (`null` = show committed value). */
   const [eyeHeightDraft, setEyeHeightDraft] = useState<string | null>(null)
   const [groundNightBrightness, setGroundNightBrightness] = useState(() =>
@@ -968,7 +969,7 @@ export function ImmersiveView({
             frameRollDeg: rollDeg,
             bearingDeg: look.yaw,
             pitchDeg: look.pitch,
-            eyeHeightM,
+            eyeHeightM: clampEyeHeightM(eyeHeightM),
             panorama: null,
             timelapse,
           }
@@ -981,7 +982,7 @@ export function ImmersiveView({
           frameRollDeg: rollDeg,
           bearingDeg: look.yaw,
           pitchDeg: look.pitch,
-          eyeHeightM,
+          eyeHeightM: clampEyeHeightM(eyeHeightM),
           panorama: kind === 'pano' ? panorama : null,
           timelapse: null,
         }
@@ -1016,7 +1017,8 @@ export function ImmersiveView({
         compositionFrameRollRef.current = rollDeg
         savedFrameRollRef.current = 0
         setFrameRollDeg(rollDeg)
-        if (view.eyeHeightM != null) setEyeHeightM(view.eyeHeightM)
+        // null / < 1 m → clampEyeHeightM (null → 1.7 m, floor 1 m).
+        setEyeHeightM(clampEyeHeightM(view.eyeHeightM))
         apiRef.current?.setLook(view.bearingDeg, view.pitchDeg)
       },
       captureThumb: async () => {
@@ -3674,9 +3676,10 @@ export function ImmersiveView({
 }
 
 function formatEyeHeightDisplay(meters: number): string {
-  const tenths = Math.round(meters * 10)
-  if (Math.abs(meters * 10 - tenths) < 1e-6) return (tenths / 10).toFixed(1)
-  return String(meters)
+  const safe = clampEyeHeightM(meters)
+  const tenths = Math.round(safe * 10)
+  if (Math.abs(safe * 10 - tenths) < 1e-6) return (tenths / 10).toFixed(1)
+  return String(safe)
 }
 
 function MoveArrow({ dir }: { dir: MoveDir }) {

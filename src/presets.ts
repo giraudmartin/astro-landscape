@@ -7,14 +7,21 @@ export const DEFAULT_MAP_VIEW = {
   zoom: 3.4,
 } as const
 
-export const TRIPOD_HEIGHT_M = 1.6
+/** Default lens / tripod height above ground (m). Also used when eye height is null. */
+export const TRIPOD_HEIGHT_M = 1.7
 /** Stepper / nudge interval for lens elevation above ground (m). */
 export const EYE_HEIGHT_STEP_M = 0.5
 /** Floor for eye / tripod elevation above ground (m). Never below this. */
 export const EYE_HEIGHT_MIN_M = 1.0
 
-/** Clamp lens elevation above ground (≥ {@link EYE_HEIGHT_MIN_M}). */
-export function clampEyeHeightM(meters: number): number {
-  if (!Number.isFinite(meters)) return TRIPOD_HEIGHT_M
+/**
+ * Resolve lens elevation above ground for UI + Three.js.
+ * `null` / non-finite → {@link TRIPOD_HEIGHT_M} (1.7 m).
+ * Anything below {@link EYE_HEIGHT_MIN_M} → 1.0 m.
+ */
+export function clampEyeHeightM(
+  meters: number | null | undefined,
+): number {
+  if (meters == null || !Number.isFinite(meters)) return TRIPOD_HEIGHT_M
   return Math.max(EYE_HEIGHT_MIN_M, meters)
 }

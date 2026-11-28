@@ -130,7 +130,7 @@ import {
   type PersonalSpot,
   type PersonalSpotFolder,
 } from './personalSpots'
-import { DEFAULT_MAP_VIEW } from './presets'
+import { DEFAULT_MAP_VIEW, TRIPOD_HEIGHT_M } from './presets'
 import {
   installThreeGameTestHooks,
   qaUtcForSite,
@@ -613,7 +613,7 @@ export default function App() {
         frameRollDeg: DEFAULT_FRAME_ROLL_DEG,
         bearingDeg: TOUR_DEMO_SPOT.bearingDeg,
         pitchDeg: TOUR_DEMO_SPOT.pitchDeg,
-        eyeHeightM: null,
+        eyeHeightM: TRIPOD_HEIGHT_M,
         panorama: null,
         timelapse: null,
       },

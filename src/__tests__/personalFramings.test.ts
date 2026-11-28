@@ -18,10 +18,40 @@ const view = {
   frameRollDeg: 0,
   bearingDeg: 180,
   pitchDeg: 10,
-  eyeHeightM: 1.6,
+  eyeHeightM: 1.7,
   panorama: null,
   timelapse: null,
 }
+
+describe('personalFramings eye height', () => {
+  it('floors stored eye heights below 1 m and keeps null as null', () => {
+    const low = createPersonalFraming({
+      name: 'Bas',
+      lat: 28.7,
+      lon: -17.8,
+      peakUtc: '2026-12-11T22:40:00.000Z',
+      peakLocal: '2026-12-11T22:40:00',
+      localDate: '2026-12-11',
+      spotId: 's1',
+      spotName: 'Andenes',
+      view: { ...view, eyeHeightM: 0 },
+    })
+    expect(low.view.eyeHeightM).toBe(1)
+
+    const missing = createPersonalFraming({
+      name: 'Null',
+      lat: 28.7,
+      lon: -17.8,
+      peakUtc: '2026-12-11T22:40:00.000Z',
+      peakLocal: '2026-12-11T22:40:00',
+      localDate: '2026-12-11',
+      spotId: 's1',
+      spotName: 'Andenes',
+      view: { ...view, eyeHeightM: null },
+    })
+    expect(missing.view.eyeHeightM).toBeNull()
+  })
+})
 
 describe('personalFramings naming', () => {
   it('suggests type + increment names per existing list', () => {

@@ -2633,6 +2633,16 @@ html.is-rail-resizing .rail-resize-handle::after {
   color: #e8f5ee;
 }
 
+.immersive__tool-capsule .vf-proj-control__trigger.is-weather-on,
+.immersive__top-bar .vf-proj-control__trigger.is-weather-on {
+  color: var(--ui-accent);
+}
+
+.immersive__tool-capsule .vf-proj-control__trigger.is-weather-on:hover,
+.immersive__top-bar .vf-proj-control__trigger.is-weather-on:hover {
+  color: var(--ui-accent-hover);
+}
+
 .immersive__tool-capsule__divider {
   width: 1px;
   align-self: stretch;
@@ -6003,6 +6013,15 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   border-color: rgba(255, 255, 255, 0.18);
   background: var(--vf-chrome-bg-hover);
   color: #e8f5ee;
+}
+
+/* Simulation météo On → primary icon (panel open or closed). */
+.vf-proj-control__trigger.is-weather-on {
+  color: var(--ui-accent);
+}
+
+.vf-proj-control__trigger.is-weather-on:hover {
+  color: var(--ui-accent-hover);
 }
 
 .vf-proj-control__trigger:focus-visible {
@@ -12461,14 +12480,5 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   .spot-save-card__cancel {
     min-height: 44px;
   }
-}
-
-.moon-preview-bearing-tape__weather {
-  height: 1cap;
-  width: auto;
-  pointer-events: auto;
-  margin-inline-start: 0.35em;
-  color: #8ee4b6;
-  vertical-align: baseline;
 }
 

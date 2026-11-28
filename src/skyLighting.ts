@@ -247,6 +247,16 @@ export type GroundAlbedoOpts = {
 }
 
 /**
+ * Ground dusk amount for terrain / fill lights.
+ * 0 at +4° (late afternoon), 1 at −6° (end of civil) — starts before the
+ * geometric sunset so ortho does not stay noon-bright while the sky is already
+ * purple.
+ */
+export function groundDuskAmount(sunAltitudeDeg: number): number {
+  return clamp01((4 - sunAltitudeDeg) / 10)
+}
+
+/**
  * Multiply colour for terrain / ortho albedo from the current sky.
  * Day stays near white; golden hour picks up a soft warm cast; blue hour /
  * night cools and dims. Kept gentle so satellite textures stay readable
@@ -291,22 +301,23 @@ export function groundAlbedoFromSky(
   const chromaG = skyG / lum
   const chromaB = skyB / lum
 
-  // Brightness: dusk starts at sunset (before nightAmount), then deepens at night.
-  // nightAmount alone only ramps after −2° — too late for post-sunset ground.
-  const dusk = atmosphereOn
-    ? clamp01((-sunAltitudeDeg) / 8) // 0 @ sunset → 1 @ −8°
-    : 0
+  // Brightness: dusk from late afternoon (before nightAmount / geometric sunset).
+  // Old 0@sunset→1@−8° left −1° terrain ~94% noon while sky was already night.
+  const dusk = atmosphereOn ? groundDuskAmount(sunAltitudeDeg) : 0
   let dim: number
   if (atmosphereOn) {
-    // Stronger post-sunset crush so nautical/astro match the timeline (not noon ortho).
-    dim = 1 - dusk * 0.62 - night * 0.58
+    // Stronger late-golden / post-sunset crush so civil matches the sky.
+    dim = 1 - dusk * 0.72 - night * 0.52
     dim *= 0.78 + 0.22 * clamp01(palette.exposure / 0.85)
   } else {
     dim = 1 - night * 0.48
   }
   dim = Math.max(atmosphereOn ? 0.12 : 0.48, Math.min(1, dim))
-  // Slider after the soft floor — 0 = black ground at night if the user wants.
-  const nightMix = atmosphereOn ? Math.max(dusk, night) : night
+  // Night dials stay post-sunset (not late afternoon), even though visual dusk
+  // starts earlier so the sky and ground stay in sync.
+  const nightMix = atmosphereOn
+    ? Math.max(clamp01(-sunAltitudeDeg / 8), night)
+    : night
   dim *= 1 + (nightBrightness - 1) * nightMix
   dim = Math.max(0, Math.min(1.6, dim))
 

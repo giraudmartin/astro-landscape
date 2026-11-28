@@ -14,6 +14,7 @@ import {
   shiftMonth,
   type CalendarDay,
 } from './celestial'
+import { CompactCloseIcon } from './psIcons'
 
 type CalendarPopoverProps = {
   open: boolean
@@ -208,7 +209,7 @@ export function CalendarPopover({
             aria-label={t('timeline.cal.close')}
             onClick={onClose}
           >
-            ×
+            <CompactCloseIcon size={14} />
           </button>
         </div>
       </div>

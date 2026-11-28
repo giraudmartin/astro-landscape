@@ -26,14 +26,25 @@ describe('groundAlbedoFromSky', () => {
 
   it('darkens right after sunset, deeper at night', () => {
     const day = groundAlbedoFromSky(skyPaletteFromSunAltitude(30), 30)
+    const justAfter = groundAlbedoFromSky(skyPaletteFromSunAltitude(-1), -1)
     const dusk = groundAlbedoFromSky(skyPaletteFromSunAltitude(-3), -3)
     const night = groundAlbedoFromSky(skyPaletteFromSunAltitude(-20), -20)
+    // Sky is already purple near −1° — terrain must not stay noon-bright.
+    expect(luminance(justAfter)).toBeLessThan(luminance(day) * 0.75)
+    expect(luminance(dusk)).toBeLessThan(luminance(justAfter))
     expect(luminance(dusk)).toBeLessThan(luminance(day) * 0.85)
     expect(luminance(night)).toBeLessThan(luminance(dusk))
     expect(luminance(night)).toBeLessThan(luminance(day) * 0.55)
     expect(night.b / Math.max(night.r, 1e-6)).toBeGreaterThan(
       day.b / Math.max(day.r, 1e-6),
     )
+  })
+
+  it('starts soft-dimming in late golden hour before geometric sunset', () => {
+    const noon = groundAlbedoFromSky(skyPaletteFromSunAltitude(45), 45)
+    const golden = groundAlbedoFromSky(skyPaletteFromSunAltitude(2), 2)
+    expect(luminance(golden)).toBeLessThan(luminance(noon) * 0.95)
+    expect(luminance(golden)).toBeGreaterThan(0.7)
   })
 
   it('stays neutral when atmosphere is off', () => {

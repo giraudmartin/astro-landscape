@@ -68,10 +68,10 @@ export function mapImageryNightDim(
 ): number {
   const ground = clamp01(groundView)
   const night = clamp01(nightAmount) * ground
-  // Dusk ramps from sunset (0°) → 1 at −8°, before nightAmount alone is strong.
-  const dusk = clamp01(-sunAltitudeDeg / 8) * ground
+  // Dusk from late afternoon (+4°) → 1 at −6°, before nightAmount alone is strong.
+  const dusk = clamp01((4 - sunAltitudeDeg) / 10) * ground
   // Night tint without void: shade is globe-only; ortho must carry spot night.
-  return clamp01(night * 0.48 + dusk * 0.35)
+  return clamp01(night * 0.48 + dusk * 0.38)
 }
 
 /**

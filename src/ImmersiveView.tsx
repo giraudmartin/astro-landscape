@@ -212,6 +212,7 @@ import {
   clampLightPollutionAmount,
   clampZodiacalAmount,
   groundAlbedoFromSky,
+  groundDuskAmount,
   hexToRgb01,
   skyPaletteFromSunAltitude,
 } from './skyLighting'
@@ -1543,9 +1544,13 @@ export function ImmersiveView({
         sunFill.color.setRGB(0.8, 0.82, 0.85)
       }
 
+      // Same early dusk as ortho albedo — fill must not stay noon while sky is purple.
+      const dusk = atmosphereOn ? groundDuskAmount(alt) : 0
+      const dayFill = 1 - Math.max(dusk, night) * 0.78
+
       if (alt > -6) {
-        sunLight.intensity = Math.max(0.04, Math.min(1.85, (alt + 10) / 32))
-        sunFill.intensity = Math.max(0.2, Math.min(0.75, (alt + 12) / 28))
+        sunLight.intensity = Math.max(0.04, Math.min(1.85, (alt + 10) / 32)) * (0.35 + 0.65 * dayFill)
+        sunFill.intensity = Math.max(0.05, Math.min(0.75, (alt + 12) / 28)) * dayFill
       } else {
         // Residual skylight / moonlight — landscape still readable, clearly night.
         sunLight.intensity = Math.max(
@@ -1599,16 +1604,16 @@ export function ImmersiveView({
           groundTint.b * 0.4,
         )
         hemi.intensity =
-          0.35 +
-          (1 - night) * 0.95 +
-          Math.max(0, Math.min(0.4, (alt + 4) / 36))
+          0.22 +
+          dayFill * 0.95 +
+          Math.max(0, Math.min(0.35, (alt + 4) / 40))
 
         ambient.color.setRGB(
           groundTint.r * 0.55 + zen.r * 0.45,
           groundTint.g * 0.55 + zen.g * 0.45,
           groundTint.b * 0.55 + zen.b * 0.45,
         )
-        ambient.intensity = 0.22 + (1 - night) * 0.55
+        ambient.intensity = 0.14 + dayFill * 0.55
       } else {
         // Dark sky, but terrain still readable — neutral fill, no blue cast.
         hemi.color.setRGB(0.42, 0.42, 0.44)

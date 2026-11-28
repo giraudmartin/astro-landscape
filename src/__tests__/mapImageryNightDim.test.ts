@@ -15,9 +15,12 @@ describe('mapImageryNightDim', () => {
   })
 
   it('dims after sunset and deeper by nautical twilight', () => {
+    const justAfter = mapImageryNightDim(0, -1, 1)
     const dusk = mapImageryNightDim(0.06, -3, 1)
     const nautical = mapImageryNightDim(0.44, -9, 1)
     const night = mapImageryNightDim(1, -20, 1)
+    expect(justAfter).toBeGreaterThan(0.15)
+    expect(dusk).toBeGreaterThan(justAfter)
     expect(dusk).toBeGreaterThan(0.1)
     expect(nautical).toBeGreaterThan(dusk)
     expect(night).toBeGreaterThan(nautical)

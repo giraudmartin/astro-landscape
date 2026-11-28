@@ -483,10 +483,13 @@ export function ImmersiveView({
   }, [])
   /** Locked to stereographic in product UI; QA can still switch via hooks. */
   const [projection, setProjection] = useState<StageProjection>('stereographic')
-  /** Independent stage zoom (mouse wheel) — not tied to focal length. */
-  const [stageVfovDeg, setStageVfovDeg] = useState(savedImmersive.stageVfovDeg)
-  const stageVfovInitRef = useRef(savedImmersive.stageVfovDeg)
-  const stageVfovLiveRef = useRef(savedImmersive.stageVfovDeg)
+  /**
+   * Independent stage zoom (mouse wheel) — not tied to focal length.
+   * Ephemeral for the session: never restore a saved telephoto FOV on open.
+   */
+  const [stageVfovDeg, setStageVfovDeg] = useState(STAGE_VFOV_DEFAULT_DEG)
+  const stageVfovInitRef = useRef(STAGE_VFOV_DEFAULT_DEG)
+  const stageVfovLiveRef = useRef(STAGE_VFOV_DEFAULT_DEG)
   stageVfovLiveRef.current = stageVfovDeg
   const [eyeHeightM, setEyeHeightM] = useState(() =>
     clampEyeHeightM(savedImmersive.eyeHeightM),
@@ -791,7 +794,8 @@ export function ImmersiveView({
         panorama,
         timelapse,
         projection: 'stereographic',
-        stageVfovDeg,
+        // Wheel/pinch zoom is session-only; always store the default FOV.
+        stageVfovDeg: STAGE_VFOV_DEFAULT_DEG,
         eyeHeightM,
         groundNightBrightness,
         groundNightContrast,
@@ -842,7 +846,6 @@ export function ImmersiveView({
     frameMode,
     panorama,
     timelapse,
-    stageVfovDeg,
     eyeHeightM,
     groundNightBrightness,
     groundNightContrast,
@@ -2542,6 +2545,15 @@ export function ImmersiveView({
     if (!active) return
     if (terrainReady) onTerrainReadyChangeRef.current?.(true)
   }, [active, terrainReady])
+
+  // Drop session stage zoom when leaving immersive so the next open is default FOV.
+  useEffect(() => {
+    if (active) return
+    setStageVfovDeg(STAGE_VFOV_DEFAULT_DEG)
+    stageVfovInitRef.current = STAGE_VFOV_DEFAULT_DEG
+    stageVfovLiveRef.current = STAGE_VFOV_DEFAULT_DEG
+    apiRef.current?.setStageFov(STAGE_VFOV_DEFAULT_DEG)
+  }, [active])
 
   // Astro tips under the loader bar: random deck, no repeats until exhausted.
   useEffect(() => {

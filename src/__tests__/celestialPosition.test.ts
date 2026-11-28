@@ -6,7 +6,12 @@ import {
   Observer,
 } from 'astronomy-engine'
 import { describe, expect, it } from 'vitest'
-import { j2000ToHorizontal, objectHorizontalAt } from '../celestialObjects/position'
+import {
+  canPlotTimelineAltitude,
+  j2000ToHorizontal,
+  objectAltitudeDegAt,
+  objectHorizontalAt,
+} from '../celestialObjects/position'
 import { computeDayVisibility } from '../celestialObjects/visibility'
 import type { CelestialObject } from '../celestialObjects/types'
 
@@ -185,5 +190,45 @@ describe('camera center contract', () => {
     // Focal length is orthogonal — this test only asserts look mapping.
     const focalMm = 50
     expect(focalMm).toBe(50)
+  })
+})
+
+describe('timeline altitude overlay', () => {
+  it('plots stars / DSO and skips built-in sun/moon/MW curves', () => {
+    expect(canPlotTimelineAltitude(SIRIUS)).toBe(true)
+    expect(canPlotTimelineAltitude(M42)).toBe(true)
+    expect(
+      canPlotTimelineAltitude({
+        id: 'body:sun',
+        name: 'Soleil',
+        aliases: [],
+        catalogIds: { body: 'sun' },
+        type: 'sun',
+        raHours: null,
+        decDeg: null,
+        mag: -26.7,
+        constellation: null,
+      }),
+    ).toBe(false)
+    expect(
+      canPlotTimelineAltitude({
+        id: 'gc:sgr-a',
+        name: 'Sgr A*',
+        aliases: [],
+        catalogIds: { body: 'star1' },
+        type: 'galactic_center',
+        raHours: null,
+        decDeg: null,
+        mag: null,
+        constellation: null,
+      }),
+    ).toBe(false)
+  })
+
+  it('matches objectHorizontalAt altitude for a fixed target', () => {
+    const utcMs = Date.UTC(2024, 11, 15, 22, 0, 0)
+    const pos = objectHorizontalAt(SIRIUS, 48.8566, 2.3522, 35, utcMs)
+    const alt = objectAltitudeDegAt(SIRIUS, 48.8566, 2.3522, 35, utcMs)
+    expect(alt).toBe(pos!.altitudeDeg)
   })
 })

@@ -20,6 +20,8 @@ export {
 export { buildSearchIndex, searchCelestialObjects, type SearchHit } from './search'
 export {
   objectHorizontalAt,
+  objectAltitudeDegAt,
+  canPlotTimelineAltitude,
   j2000ToHorizontal,
   horizontalToJ2000,
   bodyToHorizontal,

@@ -2002,6 +2002,7 @@ export default function App() {
           playheadUtcMs={playheadUtcMs}
           clockIsUtc={clockIsUtc}
           coveredByLegend={plHeatmapEnabled && plLegendOpen}
+          selectedCelestial={selectedCelestial}
           onScrubbingChange={setScrubbingMapTime}
           onDateChange={onDateChange}
           onPlayheadChange={onPlayheadChange}

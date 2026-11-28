@@ -637,7 +637,8 @@ export const en = {
     hideCurves: 'Hide altitude curves',
     showCurves: 'Show altitude curves',
     modeSimple: 'Simple mode',
-    modeAdvanced: 'Advanced mode: Sun, Moon, Milky Way altitudes',
+    modeAdvanced:
+      'Advanced mode: Sun, Moon, Milky Way and target altitudes',
     prevDay: 'Previous day',
     nextDay: 'Next day',
     zoomOut: 'Zoom out timeline',

@@ -716,6 +716,11 @@
   stroke-width: 2.15;
 }
 
+.moon-preview-timeline__curve--target {
+  stroke: var(--curve-target);
+  stroke-width: 2.35;
+}
+
 .moon-preview-timeline__curve-dot {
   stroke: rgba(8, 10, 14, 0.28);
   stroke-width: 1;
@@ -731,6 +736,10 @@
 
 .moon-preview-timeline__curve-dot--milkyway {
   fill: var(--curve-milkyway);
+}
+
+.moon-preview-timeline__curve-dot--target {
+  fill: var(--curve-target);
 }
 
 .moon-preview-timeline--advanced .moon-preview-timeline__legend {
@@ -750,6 +759,10 @@
 
 .moon-preview-timeline__legend-mark--milkyway {
   background: var(--curve-milkyway);
+}
+
+.moon-preview-timeline__legend-mark--target {
+  background: var(--curve-target);
 }
 
 .moon-timeline-dock--advanced {

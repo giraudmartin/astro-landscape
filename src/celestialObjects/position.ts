@@ -130,3 +130,16 @@ export function objectAltitudeDegAt(
   const pos = objectHorizontalAt(object, lat, lon, elevationM, utcMs)
   return pos ? pos.altitudeDeg : null
 }
+
+/** Built-in timeline series — skip duplicate overlay when these are selected. */
+const TIMELINE_BUILTIN_IDS = new Set(['body:sun', 'body:moon', 'gc:sgr-a'])
+
+/**
+ * True when the object can be sampled as an extra altitude curve on the
+ * day timeline (fixed RA/Dec or solar-system body, and not already drawn).
+ */
+export function canPlotTimelineAltitude(object: CelestialObject): boolean {
+  if (TIMELINE_BUILTIN_IDS.has(object.id)) return false
+  if (object.catalogIds.body) return true
+  return object.raHours != null && object.decDeg != null
+}

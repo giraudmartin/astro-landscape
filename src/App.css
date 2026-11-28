@@ -142,6 +142,7 @@
   --curve-sun: #ffc65a;
   --curve-moon: #9dc5ff;
   --curve-milkyway: var(--ui-accent);
+  --curve-target: #f472b6;
 
   --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-fast: 140ms;
@@ -12470,3 +12471,4 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   color: #8ee4b6;
   vertical-align: baseline;
 }
+

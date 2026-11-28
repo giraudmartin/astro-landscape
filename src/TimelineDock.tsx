@@ -15,6 +15,12 @@ import {
   type HorizonKind,
 } from './celestial'
 import {
+  canPlotTimelineAltitude,
+  celestialObjectDisplayName,
+  objectAltitudeDegAt,
+  type CelestialObject,
+} from './celestialObjects'
+import {
   DayTimeline,
   TIMELINE_VISIBLE_RADIUS_STEPS_MS,
 } from './DayTimeline'
@@ -40,6 +46,8 @@ type TimelineDockProps = {
   clockIsUtc?: boolean
   /** PL Bortle legend is docking in this slot — slide the timeline away. */
   coveredByLegend?: boolean
+  /** Immersive / search selection → optional 4th altitude curve. */
+  selectedCelestial?: CelestialObject | null
   onDateChange: (date: string) => void
   onScrubbingChange: (active: boolean) => void
   onPlayheadChange: (utcMs: number) => void
@@ -69,6 +77,7 @@ export function TimelineDock({
   playheadUtcMs,
   clockIsUtc = false,
   coveredByLegend = false,
+  selectedCelestial = null,
   onDateChange,
   onPlayheadChange,
   onScrubbingChange,
@@ -119,6 +128,18 @@ export function TimelineDock({
     return () => window.removeEventListener(EXPAND_TIMELINE_EVENT, onExpand)
   }, [])
 
+  const overlayObject =
+    selectedCelestial != null && canPlotTimelineAltitude(selectedCelestial)
+      ? selectedCelestial
+      : null
+
+  // Selecting a plottable search target reveals its altitude curve.
+  useEffect(() => {
+    if (!overlayObject) return
+    setAdvanced(true)
+    setCollapsed(false)
+  }, [overlayObject?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const collapseTimeline = () => {
     setCalendarOpen(false)
     setEditingClock(false)
@@ -145,6 +166,19 @@ export function TimelineDock({
     : null
   const milkyAlt = advanced
     ? galacticCenterAltitudeDegAt(lat, lon, elevationM, playheadUtcMs)
+    : null
+  const targetAlt =
+    advanced && overlayObject
+      ? objectAltitudeDegAt(
+          overlayObject,
+          lat,
+          lon,
+          elevationM,
+          playheadUtcMs,
+        )
+      : null
+  const targetLabel = overlayObject
+    ? celestialObjectDisplayName(overlayObject)
     : null
   const phase = skyEventFromSunAltitude(sunAlt, {
     morning: isMorningAt(playheadUtcMs, lon),
@@ -451,6 +485,7 @@ export function TimelineDock({
             jumpRequest={jumpRequest}
             onHorizonEventClick={onHorizon}
             advanced={advanced}
+            overlayObject={overlayObject}
           />
         </div>
 
@@ -462,6 +497,9 @@ export function TimelineDock({
               : ''}
             {milkyAlt != null
               ? ` · ${t('timeline.legend.milkyWayShort')} ${milkyAlt.toFixed(1)}°`
+              : ''}
+            {targetLabel != null && targetAlt != null
+              ? ` · ${targetLabel} ${targetAlt.toFixed(1)}°`
               : ''}
           </span>
           <span>

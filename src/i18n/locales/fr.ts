@@ -644,7 +644,8 @@ export const fr = {
     hideCurves: 'Masquer les courbes d’altitude',
     showCurves: 'Afficher les courbes d’altitude',
     modeSimple: 'Mode simple',
-    modeAdvanced: 'Mode avancé : altitudes Soleil, Lune, Voie lactée',
+    modeAdvanced:
+      'Mode avancé : altitudes Soleil, Lune, Voie lactée et cible',
     prevDay: 'Jour précédent',
     nextDay: 'Jour suivant',
     zoomOut: 'Dézoomer la timeline',

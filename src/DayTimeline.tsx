@@ -8,6 +8,12 @@ import {
   type DayInfo,
   type HorizonKind,
 } from './celestial'
+import {
+  canPlotTimelineAltitude,
+  celestialObjectDisplayName,
+  objectAltitudeDegAt,
+  type CelestialObject,
+} from './celestialObjects'
 import { dayLightGradientCssAlongUtc } from './dayLight'
 import { useT } from './i18n'
 
@@ -101,6 +107,8 @@ type DayTimelineProps = {
   onHorizonEventClick?: (kind: HorizonKind) => void
   /** Expand the day-light band into an altitude chart. */
   advanced?: boolean
+  /** Search / immersive target drawn as an extra altitude curve. */
+  overlayObject?: CelestialObject | null
 }
 
 const TIMELINE_ZOOM_MAX_INDEX = TIMELINE_VISIBLE_RADIUS_STEPS_MS.length - 1
@@ -136,6 +144,7 @@ export function DayTimeline({
   jumpRequest = 0,
   onHorizonEventClick,
   advanced = false,
+  overlayObject = null,
 }: DayTimelineProps) {
   const t = useT()
   const viewportRef = useRef<HTMLDivElement | null>(null)
@@ -252,12 +261,19 @@ export function DayTimeline({
     Math.max(advanced ? 48 : 24, Math.round(width / (advanced ? 7 : 12))),
   )
 
+  const plotOverlay =
+    overlayObject != null && canPlotTimelineAltitude(overlayObject)
+      ? overlayObject
+      : null
+
   const altitudeSamples = useMemo(() => {
     if (!advanced) return null
     const times: number[] = []
     const sun: number[] = []
     const moon: number[] = []
     const milky: number[] = []
+    const target: number[] = []
+    let targetOk = plotOverlay != null
     const denom = Math.max(1, sampleCount - 1)
     for (let i = 0; i < sampleCount; i += 1) {
       const t = sampleStart + ((sampleEnd - sampleStart) * i) / denom
@@ -265,8 +281,22 @@ export function DayTimeline({
       sun.push(sunAltitudeDegAt(lat, lon, elevationM, t))
       moon.push(moonAltitudeDegAt(lat, lon, elevationM, t))
       milky.push(galacticCenterAltitudeDegAt(lat, lon, elevationM, t))
+      if (plotOverlay && targetOk) {
+        const alt = objectAltitudeDegAt(plotOverlay, lat, lon, elevationM, t)
+        if (alt == null) {
+          targetOk = false
+        } else {
+          target.push(alt)
+        }
+      }
     }
-    return { times, sun, moon, milky }
+    return {
+      times,
+      sun,
+      moon,
+      milky,
+      target: targetOk && target.length === times.length ? target : null,
+    }
   }, [
     advanced,
     sampleStart,
@@ -275,6 +305,7 @@ export function DayTimeline({
     lat,
     lon,
     elevationM,
+    plotOverlay,
   ])
 
   const altitudeCurves = useMemo(() => {
@@ -287,17 +318,27 @@ export function DayTimeline({
       sun: altitudeSamples.sun,
       moon: altitudeSamples.moon,
       milky: altitudeSamples.milky,
+      target: altitudeSamples.target,
     }
   }, [altitudeSamples, windowStart, span, width])
 
   const playheadAlts = useMemo(() => {
     if (!advanced) return null
+    const target =
+      plotOverlay != null
+        ? objectAltitudeDegAt(plotOverlay, lat, lon, elevationM, playheadUtcMs)
+        : null
     return {
       sun: sunAltitudeDegAt(lat, lon, elevationM, playheadUtcMs),
       moon: moonAltitudeDegAt(lat, lon, elevationM, playheadUtcMs),
       milky: galacticCenterAltitudeDegAt(lat, lon, elevationM, playheadUtcMs),
+      target,
     }
-  }, [advanced, lat, lon, elevationM, playheadUtcMs])
+  }, [advanced, lat, lon, elevationM, playheadUtcMs, plotOverlay])
+
+  const overlayLabel = plotOverlay
+    ? celestialObjectDisplayName(plotOverlay)
+    : null
 
   useEffect(() => {
     if (!jumpRequest) return
@@ -573,6 +614,16 @@ export function DayTimeline({
                     yForAlt,
                   )}
                 />
+                {altitudeCurves.target ? (
+                  <path
+                    className="moon-preview-timeline__curve moon-preview-timeline__curve--under"
+                    d={polylinePath(
+                      altitudeCurves.xs,
+                      altitudeCurves.target,
+                      yForAlt,
+                    )}
+                  />
+                ) : null}
                 <path
                   className="moon-preview-timeline__curve moon-preview-timeline__curve--milkyway"
                   d={polylinePath(
@@ -600,6 +651,17 @@ export function DayTimeline({
                   )}
                   filter={`url(#${glowId})`}
                 />
+                {altitudeCurves.target ? (
+                  <path
+                    className="moon-preview-timeline__curve moon-preview-timeline__curve--target"
+                    d={polylinePath(
+                      altitudeCurves.xs,
+                      altitudeCurves.target,
+                      yForAlt,
+                    )}
+                    filter={`url(#${glowId})`}
+                  />
+                ) : null}
                 <line
                   className="moon-preview-timeline__chart-playhead"
                   x1={playheadX}
@@ -628,6 +690,15 @@ export function DayTimeline({
                     className="moon-preview-timeline__curve-dot moon-preview-timeline__curve-dot--sun"
                     cx={playheadX}
                     cy={yForAlt(playheadAlts.sun)}
+                    r={4}
+                  />
+                ) : null}
+                {playheadAlts?.target != null &&
+                altInFrame(playheadAlts.target) ? (
+                  <circle
+                    className="moon-preview-timeline__curve-dot moon-preview-timeline__curve-dot--target"
+                    cx={playheadX}
+                    cy={yForAlt(playheadAlts.target)}
                     r={4}
                   />
                 ) : null}
@@ -679,6 +750,12 @@ export function DayTimeline({
             <span className="moon-preview-timeline__legend-mark moon-preview-timeline__legend-mark--milkyway" />
             {t('timeline.legend.milkyWay')}
           </li>
+          {overlayLabel && altitudeCurves?.target ? (
+            <li>
+              <span className="moon-preview-timeline__legend-mark moon-preview-timeline__legend-mark--target" />
+              {overlayLabel}
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </div>

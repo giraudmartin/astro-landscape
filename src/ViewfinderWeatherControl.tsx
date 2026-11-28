@@ -619,11 +619,13 @@ export function ViewfinderWeatherControl(props: ViewfinderWeatherControlProps) {
       {showTrigger ? (
         <button
           type="button"
-          className={
-            open
-              ? 'vf-proj-control__trigger is-active'
-              : 'vf-proj-control__trigger'
-          }
+          className={[
+            'vf-proj-control__trigger',
+            open ? 'is-active' : null,
+            panelProps.weather.enabled ? 'is-weather-on' : null,
+          ]
+            .filter(Boolean)
+            .join(' ')}
           aria-expanded={open}
           aria-haspopup="dialog"
           title={t('viewfinder.weather.title')}

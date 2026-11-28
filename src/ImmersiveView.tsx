@@ -2807,7 +2807,6 @@ export function ImmersiveView({
 
       <ViewBearingHud
         bearingDeg={yawDeg}
-        weatherEnabled={weatherForPlayhead.enabled}
         altitudeMslM={groundElevationM + eyeHeightM}
         altitudeAriaLabel={t('immersive.altAria', {
           m: Math.round(groundElevationM + eyeHeightM),

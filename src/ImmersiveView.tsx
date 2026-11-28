@@ -21,6 +21,7 @@ import {
   clampFrameRollDeg,
   horizontalFovDegFromFocalMm,
   SENSOR_CROP_FACTOR,
+  STAGE_VFOV_DEFAULT_DEG,
   verticalFovDegFromFocalMm,
   type SensorFormat,
   type ViewfinderFrameMode,
@@ -120,7 +121,11 @@ import type {
 import { CompactCloseIcon, FramingsFocusIcon } from './psIcons'
 import { ViewfinderSceneSettingsControl } from './ViewfinderSceneSettingsControl'
 import { type LocalHaloControls } from './ViewfinderSkyControl'
-import { weatherControlsFromSettings } from './ViewfinderWeatherControl'
+import {
+  ViewfinderWeatherControl,
+  weatherControlsFromSettings,
+  type WeatherForecastUiStatus,
+} from './ViewfinderWeatherControl'
 import {
   CLOSE_CELESTIAL_SEARCH_EVENT,
   openImmersiveScenePanel,
@@ -307,6 +312,19 @@ export type ImmersiveFramingApi = {
 
 const LOOK_PITCH_MIN = -85
 const LOOK_PITCH_MAX = 85
+/** Drag look gain at default stage FOV (72°). Scales down when zoomed in. */
+const LOOK_DEG_PER_PX_AT_DEFAULT_FOV = 0.14
+
+/**
+ * Degrees of yaw/pitch per pointer pixel. Smaller stage FOV (zoomed in)
+ * → slower look so the view does not whip past the frame.
+ */
+function lookDegPerPixel(stageVfovDeg: number): number {
+  const fov = Number.isFinite(stageVfovDeg) && stageVfovDeg > 0
+    ? stageVfovDeg
+    : STAGE_VFOV_DEFAULT_DEG
+  return LOOK_DEG_PER_PX_AT_DEFAULT_FOV * (fov / STAGE_VFOV_DEFAULT_DEG)
+}
 
 function shortestYawDelta(from: number, to: number): number {
   return ((((to - from) % 360) + 540) % 360) - 180
@@ -631,6 +649,8 @@ export function ImmersiveView({
   )
   const [weatherForecast, setWeatherForecast] =
     useState<ViewfinderWeatherForecast | null>(null)
+  const [weatherForecastStatus, setWeatherForecastStatus] =
+    useState<WeatherForecastUiStatus>('idle')
 
   const weatherSettingsLive = useMemo<ViewfinderWeather>(
     () => ({ ...weatherSettings, forecast: weatherForecast }),
@@ -849,11 +869,16 @@ export function ImmersiveView({
   ])
 
   useEffect(() => {
-    if (!weatherSettings.enabled || !weatherSettings.followForecast) {
+    // Fetch whenever Prévisions is selected so the card can show Open-Meteo
+    // data even while simulation is Off (toggle alone gates the 3D render).
+    if (!weatherSettings.followForecast) {
       setWeatherForecast(null)
+      setWeatherForecastStatus('idle')
       return
     }
     let cancelled = false
+    setWeatherForecastStatus('loading')
+    setWeatherForecast(null)
     const end = new Date(`${date}T12:00:00Z`)
     end.setUTCDate(end.getUTCDate() + 1)
     const endDate = end.toISOString().slice(0, 10)
@@ -866,20 +891,17 @@ export function ImmersiveView({
       .then((data) => {
         if (cancelled) return
         setWeatherForecast(weatherForecastSnapshot(data))
+        setWeatherForecastStatus('ready')
       })
       .catch(() => {
-        if (!cancelled) setWeatherForecast(null)
+        if (cancelled) return
+        setWeatherForecast(null)
+        setWeatherForecastStatus('error')
       })
     return () => {
       cancelled = true
     }
-  }, [
-    weatherSettings.enabled,
-    weatherSettings.followForecast,
-    date,
-    lat,
-    lon,
-  ])
+  }, [weatherSettings.followForecast, date, lat, lon])
 
   const renderDiagLiveRef = useRef<RenderDiagLive>(createRenderDiagLive())
 
@@ -1994,11 +2016,13 @@ export function ImmersiveView({
       const dy = event.clientY - lastY
       lastX = event.clientX
       lastY = event.clientY
-      // Grab-the-world (same feel as MapLibre): drag right → look left.
-      yaw = (yaw - dx * 0.14 + 360) % 360
+      // Grab-the-world: drag right → look left. Gain scales with stage FOV
+      // so telephoto zoom does not fling the view across the frame.
+      const lookGain = lookDegPerPixel(stageFov)
+      yaw = (yaw - dx * lookGain + 360) % 360
       pitch = Math.max(
         LOOK_PITCH_MIN,
-        Math.min(LOOK_PITCH_MAX, pitch + dy * 0.14),
+        Math.min(LOOK_PITCH_MAX, pitch + dy * lookGain),
       )
       roll = 0
       lookRef.current = { yaw, pitch, roll }
@@ -3257,77 +3281,29 @@ export function ImmersiveView({
           </button>
         ) : null}
         {isPhone ? (
-          <ViewfinderSceneSettingsControl
-            iconOnly
-            flatTerrain={flatTerrain}
-            quality={{
-              value: terrainQuality,
-              onChange: (next) => {
-                patchAppSettings({
-                  immersive: {
-                    terrainQuality: next,
-                    terrainQualityChosen: true,
-                  },
-                })
-                emitTerrainQualityChange(next)
-              },
-            }}
-            landscape={{
-              brightness: groundNightBrightness,
-              contrast: groundNightContrast,
-              temperature: groundNightTemperature,
-              tint: groundNightTint,
-              onBrightnessChange: setGroundNightBrightness,
-              onContrastChange: setGroundNightContrast,
-              onTemperatureChange: setGroundNightTemperature,
-              onTintChange: setGroundNightTint,
-            }}
-            sky={{
-              atmosphereAmount,
-              moonlightEnabled,
-              onMoonlightChange: setMoonlightEnabled,
-              showTrajectories,
-              onShowTrajectoriesChange: setShowTrajectories,
-              airglowAmount,
-              airglowHue,
-              airglowWaves,
-              zodiacalAmount,
-              lightPollutionAmount,
-              starMagDepth,
-              starZoomSpan,
-              starBrightness,
-              starGlow,
-              onAtmosphereAmountChange: setAtmosphereAmount,
-              onAirglowAmountChange: setAirglowAmount,
-              onAirglowHueChange: setAirglowHue,
-              onAirglowWavesChange: setAirglowWaves,
-              onZodiacalAmountChange: setZodiacalAmount,
-              onLightPollutionAmountChange: setLightPollutionAmount,
-              localHalo,
-              onLocalHaloChange: patchLocalHalo,
-              onStarMagDepthChange: setStarMagDepth,
-              onStarZoomSpanChange: setStarZoomSpan,
-              onStarBrightnessChange: setStarBrightness,
-              onStarGlowChange: setStarGlow,
-            }}
-            weather={{
-              manual: weatherSettings,
-              weather: weatherControls,
-              onWeatherChange: setWeather,
-            }}
-            milkyWayNeb={{
-              look: milkyWayNebLook,
-              onChange: patchMilkyWayNebLook,
-              onReset: () => setMilkyWayNebLook(DEFAULT_MILKY_WAY_NEB_LOOK),
-            }}
-          />
-        ) : (
-          <div
-            className="immersive__tool-capsule"
-            role="group"
-            aria-label={t('immersive.toolCapsuleAria')}
-          >
+          <>
+            <ViewfinderWeatherControl
+              manual={weatherSettings}
+              weather={weatherControls}
+              onWeatherChange={setWeather}
+              forecastStatus={weatherForecastStatus}
+              forecast={
+                weatherForecast
+                  ? {
+                      timezone: 'UTC',
+                      utcOffsetSeconds: weatherForecast.utcOffsetSeconds,
+                      hours: weatherForecast.hours,
+                    }
+                  : null
+              }
+              playheadUtcMs={skyUtcMs}
+              onHourSelect={(utcMs) => {
+                if (onSkyUtcChange) onSkyUtcChange(utcMs)
+                else apiRef.current?.setSkyUtc(utcMs)
+              }}
+            />
             <ViewfinderSceneSettingsControl
+              iconOnly
               flatTerrain={flatTerrain}
               quality={{
                 value: terrainQuality,
@@ -3379,10 +3355,90 @@ export function ImmersiveView({
                 onStarBrightnessChange: setStarBrightness,
                 onStarGlowChange: setStarGlow,
               }}
-              weather={{
-                manual: weatherSettings,
-                weather: weatherControls,
-                onWeatherChange: setWeather,
+              milkyWayNeb={{
+                look: milkyWayNebLook,
+                onChange: patchMilkyWayNebLook,
+                onReset: () => setMilkyWayNebLook(DEFAULT_MILKY_WAY_NEB_LOOK),
+              }}
+            />
+          </>
+        ) : (
+          <div
+            className="immersive__tool-capsule"
+            role="group"
+            aria-label={t('immersive.toolCapsuleAria')}
+          >
+            <ViewfinderWeatherControl
+              manual={weatherSettings}
+              weather={weatherControls}
+              onWeatherChange={setWeather}
+              forecastStatus={weatherForecastStatus}
+              forecast={
+                weatherForecast
+                  ? {
+                      timezone: 'UTC',
+                      utcOffsetSeconds: weatherForecast.utcOffsetSeconds,
+                      hours: weatherForecast.hours,
+                    }
+                  : null
+              }
+              playheadUtcMs={skyUtcMs}
+              onHourSelect={(utcMs) => {
+                if (onSkyUtcChange) onSkyUtcChange(utcMs)
+                else apiRef.current?.setSkyUtc(utcMs)
+              }}
+            />
+            <ViewfinderSceneSettingsControl
+              flatTerrain={flatTerrain}
+              quality={{
+                value: terrainQuality,
+                onChange: (next) => {
+                  patchAppSettings({
+                    immersive: {
+                      terrainQuality: next,
+                      terrainQualityChosen: true,
+                    },
+                  })
+                  emitTerrainQualityChange(next)
+                },
+              }}
+              landscape={{
+                brightness: groundNightBrightness,
+                contrast: groundNightContrast,
+                temperature: groundNightTemperature,
+                tint: groundNightTint,
+                onBrightnessChange: setGroundNightBrightness,
+                onContrastChange: setGroundNightContrast,
+                onTemperatureChange: setGroundNightTemperature,
+                onTintChange: setGroundNightTint,
+              }}
+              sky={{
+                atmosphereAmount,
+                moonlightEnabled,
+                onMoonlightChange: setMoonlightEnabled,
+                showTrajectories,
+                onShowTrajectoriesChange: setShowTrajectories,
+                airglowAmount,
+                airglowHue,
+                airglowWaves,
+                zodiacalAmount,
+                lightPollutionAmount,
+                starMagDepth,
+                starZoomSpan,
+                starBrightness,
+                starGlow,
+                onAtmosphereAmountChange: setAtmosphereAmount,
+                onAirglowAmountChange: setAirglowAmount,
+                onAirglowHueChange: setAirglowHue,
+                onAirglowWavesChange: setAirglowWaves,
+                onZodiacalAmountChange: setZodiacalAmount,
+                onLightPollutionAmountChange: setLightPollutionAmount,
+                localHalo,
+                onLocalHaloChange: patchLocalHalo,
+                onStarMagDepthChange: setStarMagDepth,
+                onStarZoomSpanChange: setStarZoomSpan,
+                onStarBrightnessChange: setStarBrightness,
+                onStarGlowChange: setStarGlow,
               }}
               milkyWayNeb={{
                 look: milkyWayNebLook,

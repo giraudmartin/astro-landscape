@@ -11,10 +11,6 @@ import {
   ViewfinderSkyControl,
   type LocalHaloControls,
 } from './ViewfinderSkyControl'
-import {
-  ViewfinderWeatherControl,
-  type WeatherControls,
-} from './ViewfinderWeatherControl'
 import { ViewfinderQualityControl } from './ViewfinderQualityControl'
 import { ViewfinderMilkyWayNebControl } from './ViewfinderMilkyWayNebControl'
 import {
@@ -24,7 +20,6 @@ import {
   ViewfinderFloatPanel,
 } from './ViewfinderFloatPanel'
 import type { MilkyWayNebLook } from './milkyWayNebLook'
-import type { ViewfinderWeather } from './viewfinderWeather'
 import type { TerrainQuality } from './terrainQuality'
 import {
   CLOSE_CELESTIAL_SEARCH_EVENT,
@@ -35,7 +30,6 @@ import {
 type ScenePanelId =
   | 'landscape'
   | 'sky'
-  | 'weather'
   | 'quality'
   /** Temporary A/B grade for enhanced milky-way tiles. */
   | 'milkyWayNeb'
@@ -85,11 +79,6 @@ type ViewfinderSceneSettingsControlProps = {
     onStarBrightnessChange: (value: number) => void
     onStarGlowChange: (value: number) => void
   }
-  weather: {
-    weather: WeatherControls
-    manual: ViewfinderWeather
-    onWeatherChange: (next: ViewfinderWeather) => void
-  }
   /** Temporary enhanced-VL grade card (omit to hide the menu entry). */
   milkyWayNeb?: {
     look: MilkyWayNebLook
@@ -105,13 +94,11 @@ const PANEL_IDS: ReadonlyArray<ScenePanelId> = [
   'landscape',
   'sky',
   'milkyWayNeb',
-  'weather',
 ]
 
 const TOUR_ANCHOR: Partial<Record<ScenePanelId, string>> = {
   quality: 'vf-float-quality',
   sky: 'vf-float-sky',
-  weather: 'vf-float-weather',
 }
 
 /**
@@ -122,7 +109,6 @@ export function ViewfinderSceneSettingsControl({
   quality,
   landscape,
   sky,
-  weather,
   milkyWayNeb,
   iconOnly: _iconOnly = false,
 }: ViewfinderSceneSettingsControlProps) {
@@ -170,7 +156,8 @@ export function ViewfinderSceneSettingsControl({
       const next = (event as CustomEvent<{ panel: ImmersiveScenePanelId | null }>)
         .detail?.panel
       if (next === undefined) return
-      if (next == null) {
+      if (next == null || next === 'weather') {
+        // null = dismiss all; weather is a dedicated toolbar card now.
         clearFloatPos(SCENE_SETTINGS_FLOAT_STORAGE_KEY)
         setPanel(null)
         setMenuOpen(false)
@@ -178,6 +165,7 @@ export function ViewfinderSceneSettingsControl({
       }
       if (flatTerrain && next === 'quality') {
         setPanel(null)
+        setMenuOpen(false)
         return
       }
       setMenuOpen(false)
@@ -224,8 +212,11 @@ export function ViewfinderSceneSettingsControl({
       triggerRef.current?.focus()
       return
     }
-    // Close celestial search so the two popovers never stack on the tools.
+    // Close celestial search + weather card so popovers never stack.
     window.dispatchEvent(new Event(CLOSE_CELESTIAL_SEARCH_EVENT))
+    window.dispatchEvent(
+      new CustomEvent(OPEN_SCENE_PANEL_EVENT, { detail: { panel: null } }),
+    )
     setMenuOpen(true)
     setPanel(null)
   }
@@ -337,11 +328,6 @@ export function ViewfinderSceneSettingsControl({
             embed
           />
         ) : null}
-        <ViewfinderWeatherControl
-          {...weather}
-          open={panel === 'weather'}
-          embed
-        />
       </ViewfinderFloatPanel>
     </div>
   )

@@ -83,7 +83,8 @@ export const DEFAULT_VIEWFINDER_WEATHER: ViewfinderWeather = {
   low: { ...WEATHER_LAYER_DEFAULTS.low },
   mid: { ...WEATHER_LAYER_DEFAULTS.mid },
   high: { ...WEATHER_LAYER_DEFAULTS.high },
-  followForecast: false,
+  /** Default tab in the weather panel is Prévisions. */
+  followForecast: true,
   forecast: null,
 }
 
@@ -233,12 +234,35 @@ function viewfinderCloudBandsFromHour(hour: WeatherHour, settings: ViewfinderWea
   }
 }
 
+/** Zero covers while keeping layer shape params (alt / thick / density). */
+export function clearViewfinderForecastCovers(
+  settings: ViewfinderWeather,
+): ViewfinderWeather {
+  const clear = (layer: WeatherCloudLayer): WeatherCloudLayer => ({
+    ...layer,
+    cover: 0,
+  })
+  return {
+    ...settings,
+    low: clear(settings.low),
+    mid: clear(settings.mid),
+    high: clear(settings.high),
+    totalClouds: 0,
+    lowClouds: 0,
+    midClouds: 0,
+    highClouds: 0,
+  }
+}
+
 export function resolveViewfinderWeatherAt(
   settings: ViewfinderWeather,
   playheadUtcMs: number | null,
 ): ViewfinderWeather {
-  if (!settings.followForecast || !settings.forecast?.hours.length) {
-    return settings
+  if (!settings.followForecast) return settings
+  // Forecast mode with no usable Open-Meteo hours must not keep rendering
+  // the last manual covers (would look like a silent fictive sky).
+  if (!settings.forecast?.hours.length) {
+    return clearViewfinderForecastCovers(settings)
   }
   const hour = selectWeatherHour(
     {
@@ -248,7 +272,7 @@ export function resolveViewfinderWeatherAt(
     },
     playheadUtcMs,
   )
-  if (!hour) return settings
+  if (!hour) return clearViewfinderForecastCovers(settings)
   const bands = viewfinderCloudBandsFromHour(hour, settings)
   return {
     ...settings,

@@ -77,6 +77,25 @@ describe('viewfinderWeather', () => {
     expect(resolved.totalClouds).toBe(92)
   })
 
+  it('clears covers in forecast mode when Open-Meteo data is missing', () => {
+    const settings: ViewfinderWeather = {
+      ...DEFAULT_VIEWFINDER_WEATHER,
+      enabled: true,
+      followForecast: true,
+      forecast: null,
+      low: { ...DEFAULT_VIEWFINDER_WEATHER.low, cover: 70 },
+      mid: { ...DEFAULT_VIEWFINDER_WEATHER.mid, cover: 40 },
+      high: { ...DEFAULT_VIEWFINDER_WEATHER.high, cover: 20 },
+    }
+    const resolved = resolveViewfinderWeatherAt(settings, Date.now())
+    expect(resolved.low.cover).toBe(0)
+    expect(resolved.mid.cover).toBe(0)
+    expect(resolved.high.cover).toBe(0)
+    expect(resolved.totalClouds).toBe(0)
+    expect(resolved.low.altKm).toBe(settings.low.altKm)
+    expect(weatherWantsVolumePass(resolved)).toBe(false)
+  })
+
   it('applies cover presets from the Chamonix prototype', () => {
     const next = applyWeatherCoverPreset(DEFAULT_VIEWFINDER_WEATHER, 'scattered')
     expect(next.enabled).toBe(true)

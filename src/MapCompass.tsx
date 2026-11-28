@@ -28,12 +28,20 @@ export function MapCompass({
 
   useEffect(() => {
     let attached: MapLibreMap | null = null
+    let orientRaf = 0
 
-    const onOrient = (): void => {
+    const flushOrient = (): void => {
+      orientRaf = 0
       const el = rootRef.current
       const map = attached
       if (!el || !map) return
       syncCompassOrientation(el, map)
+    }
+
+    /** Coalesce pan-frame style writes — move fires every MapLibre frame. */
+    const onOrient = (): void => {
+      if (orientRaf) return
+      orientRaf = window.requestAnimationFrame(flushOrient)
     }
 
     const detach = (): void => {
@@ -42,6 +50,10 @@ export function MapCompass({
       attached.off('pitch', onOrient)
       attached.off('move', onOrient)
       attached = null
+      if (orientRaf) {
+        window.cancelAnimationFrame(orientRaf)
+        orientRaf = 0
+      }
     }
 
     const tryAttach = (): boolean => {

@@ -365,6 +365,8 @@ export function ImmersiveView({
   onTerrainReadyChangeRef.current = onTerrainReadyChange
   const activeRef = useRef(active)
   activeRef.current = active
+  /** Restart the Three RAF after park (active false→true) without remounting. */
+  const wakeRenderLoopRef = useRef<() => void>(() => {})
   /** DEM height updates from the map must NOT rebuild the WebGL scene. */
   const groundElevationRef = useRef(groundElevationM)
   groundElevationRef.current = groundElevationM
@@ -1399,20 +1401,21 @@ export function ImmersiveView({
     }
 
     // Heavy atlas / mesh uploads can OOM the GPU — stop fighting a dead context.
+    const onWebglContextLost = (event: Event) => {
+      event.preventDefault()
+      disposed = true
+      parkOnRelease = false
+      clearParkedLocalTerrain()
+      terrainDispose?.()
+      terrainDispose = null
+      adaptTerrain = null
+      groundYAt = null
+      groundElevMslAt = null
+      apiRef.current = null
+    }
     renderer.domElement.addEventListener(
       'webglcontextlost',
-      (event) => {
-        event.preventDefault()
-        disposed = true
-        parkOnRelease = false
-        clearParkedLocalTerrain()
-        terrainDispose?.()
-        terrainDispose = null
-        adaptTerrain = null
-        groundYAt = null
-        groundElevMslAt = null
-        apiRef.current = null
-      },
+      onWebglContextLost,
       false,
     )
 
@@ -2240,8 +2243,10 @@ export function ImmersiveView({
 
     const tick = () => {
       if (disposed) return
+      // Parked same-spot scene stays mounted but must NOT spin empty RAF —
+      // that burned CPU for the whole map session after quit.
       if (!activeRef.current) {
-        raf = window.requestAnimationFrame(tick)
+        raf = 0
         return
       }
       const diag = renderDiagLiveRef.current.settings
@@ -2323,9 +2328,12 @@ export function ImmersiveView({
         // night frames take tens of seconds with constellations on.
         terrainOccluded: (origin, dir, maxDist) => {
           if (!groundYAt) return false
+          // Drop ridge walks when already hitching — labels may peek briefly.
+          const fps = renderDiagLiveRef.current.stats.fps
+          if (fps > 0 && fps < 28) return false
           const sample = groundYAt
-          const lim = Math.min(Math.max(2, maxDist - 100), 80_000)
-          for (let d = 80; d < lim; d += 280) {
+          const lim = Math.min(Math.max(2, maxDist - 100), 40_000)
+          for (let d = 80; d < lim; d += 400) {
             const x = origin.x + dir.x * d
             const y = origin.y + dir.y * d
             const z = origin.z + dir.z * d
@@ -2435,10 +2443,16 @@ export function ImmersiveView({
 
       raf = window.requestAnimationFrame(tick)
     }
-    raf = window.requestAnimationFrame(tick)
+    const wakeRenderLoop = () => {
+      if (disposed || !activeRef.current || raf) return
+      raf = window.requestAnimationFrame(tick)
+    }
+    wakeRenderLoopRef.current = wakeRenderLoop
+    if (activeRef.current) wakeRenderLoop()
 
     return () => {
       disposed = true
+      wakeRenderLoopRef.current = () => {}
       if (import.meta.env.DEV) {
         const w = window as unknown as {
           __astroSetLook?: unknown
@@ -2454,6 +2468,7 @@ export function ImmersiveView({
         lookAnimRef.current = null
       }
       window.cancelAnimationFrame(raf)
+      raf = 0
       ro.disconnect()
       host.removeEventListener('pointerdown', onPointerDown)
       host.removeEventListener('pointermove', onPointerMove)
@@ -2465,6 +2480,10 @@ export function ImmersiveView({
       host.removeEventListener('touchmove', onTouchMove)
       host.removeEventListener('touchend', onTouchEnd)
       host.removeEventListener('touchcancel', onTouchEnd)
+      renderer.domElement.removeEventListener(
+        'webglcontextlost',
+        onWebglContextLost,
+      )
       apiRef.current = null
       sky.geometry.dispose()
       if (sky.lightPollutionMesh.geometry !== sky.geometry) {
@@ -2482,6 +2501,11 @@ export function ImmersiveView({
       localHaloPass.dispose()
       terrainDispose?.()
       stereoPass.dispose()
+      try {
+        renderer.forceContextLoss()
+      } catch {
+        /* older WebGL backends */
+      }
       renderer.dispose()
       renderer.domElement.remove()
     }
@@ -2490,6 +2514,10 @@ export function ImmersiveView({
     // quit→relaunch). bearingDeg must NOT remount either — that dropped back
     // to muddy preview. flatTerrain toggles a DEM-free sky test stub.
   }, [lat, lon, flatTerrain, terrainQuality, LOCAL_HALO_PASS_REV])
+
+  useEffect(() => {
+    if (active) wakeRenderLoopRef.current()
+  }, [active])
 
   useLayoutEffect(() => {
     apiRef.current?.setSkyUtc(skyUtcMs)

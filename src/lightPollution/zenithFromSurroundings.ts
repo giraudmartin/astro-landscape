@@ -21,6 +21,7 @@ import {
 } from './duriscoeZenith'
 import { sampleElevationM } from './sampleElevation'
 import { sumFirstRigFromCog } from './sampleFromCog'
+import { cacheSetBounded } from '../lruMap'
 import {
   LIGHT_POLLUTION_MAX_ZOOM,
   lightPollutionTileUrl,
@@ -28,6 +29,7 @@ import {
 } from './tiles'
 
 const BM_SAMPLE_FOOTPRINT_PX = 2
+const BM_TILE_CACHE_LIMIT = 128
 
 const tileCache = new Map<string, Promise<ImageData | null>>()
 
@@ -82,7 +84,7 @@ async function loadTile(
       return null
     }
   })()
-  tileCache.set(key, pending)
+  cacheSetBounded(tileCache, key, pending, BM_TILE_CACHE_LIMIT)
   const image = await pending
   if (!image) tileCache.delete(key)
   return image

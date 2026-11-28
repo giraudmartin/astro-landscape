@@ -93,6 +93,10 @@ sphere.sadr3d.com {
 		file_server
 	}
 
+	# Do NOT reverse_proxy Mapterhorn DEM here: that would put every visitor
+	# behind the VPS IP and share one 429 quota. Browsers hit tiles.mapterhorn.com
+	# directly in production; Vite proxies only in local DEV for a clean console.
+
 	# Vite hashed JS/CSS/workers — no SPA fallback (missing hash → real 404).
 	handle /assets/* {
 		root * /var/www/sadr3d-sphere

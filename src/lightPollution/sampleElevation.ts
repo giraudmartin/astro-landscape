@@ -4,9 +4,13 @@
  * terrain horizon on the all-sky chart.
  */
 
-const MAPTERHORN_TILE = 'https://tiles.mapterhorn.com'
+import { cacheSetBounded } from '../lruMap'
+import { mapterhornTileUrl } from '../mapterhornTileUrl'
+
 /** Coarse enough for 10–360 km PL rings; keeps tile fan-out sane. */
 export const LP_DEM_ZOOM = 9
+const DEM_TILE_CACHE_LIMIT = 128
+const ELEV_SAMPLE_CACHE_LIMIT = 2048
 
 const tileCache = new Map<string, Promise<ImageData | null>>()
 const elevCache = new Map<string, number | null>()
@@ -40,8 +44,8 @@ async function loadDemTile(z: number, x: number, y: number): Promise<ImageData |
   if (hit) return hit
   const pending = (async () => {
     try {
-      const res = await fetch(`${MAPTERHORN_TILE}/${z}/${x}/${y}.webp`)
-      if (!res.ok) return null
+      const res = await fetch(mapterhornTileUrl(z, x, y))
+      if (res.status === 404 || res.status === 204 || !res.ok) return null
       const blob = await res.blob()
       const bitmap = await createImageBitmap(blob)
       const canvas = document.createElement('canvas')
@@ -59,7 +63,7 @@ async function loadDemTile(z: number, x: number, y: number): Promise<ImageData |
       return null
     }
   })()
-  tileCache.set(key, pending)
+  cacheSetBounded(tileCache, key, pending, DEM_TILE_CACHE_LIMIT)
   return pending
 }
 
@@ -79,7 +83,7 @@ export async function sampleElevationM(
   const { x, y, n } = lonLatToTileXY(lon, lat, zoom)
   const image = await loadDemTile(zoom, x, y)
   if (!image) {
-    elevCache.set(cacheKey, null)
+    cacheSetBounded(elevCache, cacheKey, null, ELEV_SAMPLE_CACHE_LIMIT)
     return null
   }
   const worldX = ((lon + 180) / 360) * n
@@ -101,10 +105,10 @@ export async function sampleElevationM(
     image.data[i + 2]!,
   )
   if (!Number.isFinite(elev) || elev < -500 || elev > 9000) {
-    elevCache.set(cacheKey, null)
+    cacheSetBounded(elevCache, cacheKey, null, ELEV_SAMPLE_CACHE_LIMIT)
     return null
   }
-  elevCache.set(cacheKey, elev)
+  cacheSetBounded(elevCache, cacheKey, elev, ELEV_SAMPLE_CACHE_LIMIT)
   return elev
 }
 

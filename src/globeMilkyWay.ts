@@ -80,6 +80,7 @@ export function createGlobeMilkyWayLayer(
   let texture: THREE.Texture | null = null
   let zoomFade = 1
   let params: GlobeSpaceSettings = { ...DEFAULT_GLOBE_SPACE_SETTINGS }
+  let removed = false
 
   const syncZoomFade = () => {
     if (!map) return
@@ -128,6 +129,7 @@ export function createGlobeMilkyWayLayer(
     renderingMode: '3d',
 
     onAdd(nextMap, gl) {
+      removed = false
       map = nextMap
       scene = new THREE.Scene()
       camera = new THREE.Camera()
@@ -260,6 +262,10 @@ export function createGlobeMilkyWayLayer(
       rebuildStars(params.starCount)
 
       new THREE.TextureLoader().load(textureUrl, (tex) => {
+        if (removed) {
+          tex.dispose()
+          return
+        }
         tex.colorSpace = THREE.SRGBColorSpace
         // nasaEquirectUv expects file top = NCP at v=0 (same as immersive tiles).
         tex.flipY = false
@@ -312,6 +318,7 @@ export function createGlobeMilkyWayLayer(
     },
 
     onRemove(nextMap) {
+      removed = true
       nextMap.off('zoom', syncZoomFade)
       nextMap.off('zoomend', syncZoomFade)
       scene?.traverse((obj) => {

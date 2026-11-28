@@ -13,8 +13,8 @@ import {
   type TerrainQuality,
   type TerrainQualityPreset,
 } from './terrainQuality'
+import { mapterhornTileUrl } from './mapterhornTileUrl'
 
-const MAPTERHORN = 'https://tiles.mapterhorn.com'
 const ESRI =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile'
 
@@ -207,8 +207,8 @@ async function fetchDemBytes(
   y: number,
 ): Promise<ArrayBuffer | null> {
   try {
-    const res = await fetch(`${MAPTERHORN}/${z}/${x}/${y}.webp`)
-    if (res.status === 404 || !res.ok) return null
+    const res = await fetch(mapterhornTileUrl(z, x, y))
+    if (res.status === 404 || res.status === 204 || !res.ok) return null
     return res.arrayBuffer()
   } catch {
     return null

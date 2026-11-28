@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { mapterhornProxyPlugin } from './vite/mapterhornProxyPlugin.ts'
 
 const rootDir = dirname(fileURLToPath(import.meta.url))
 const rootPkg = JSON.parse(
@@ -14,7 +15,7 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(rootPkg.version),
   },
-  plugins: [react()],
+  plugins: [react(), mapterhornProxyPlugin()],
   server: {
     port: 5180,
     strictPort: true,

@@ -24,6 +24,7 @@ import {
   maxTerrainElevAngleDeg,
   sampleElevationM,
 } from './sampleElevation'
+import { cacheSetBounded } from '../lruMap'
 import {
   LIGHT_POLLUTION_MAX_ZOOM,
   lightPollutionTileUrl,
@@ -31,6 +32,7 @@ import {
 } from './tiles'
 
 export const LP_AZIMUTH_BINS = 64
+const BM_TILE_CACHE_LIMIT = 128
 
 /**
  * Soft knee for peak S → 0…1 intensity.
@@ -123,7 +125,7 @@ async function loadTile(z: number, x: number, y: number): Promise<ImageData | nu
       return null
     }
   })()
-  tileCache.set(key, pending)
+  cacheSetBounded(tileCache, key, pending, BM_TILE_CACHE_LIMIT)
   return pending
 }
 

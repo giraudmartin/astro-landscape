@@ -11,6 +11,7 @@ import {
   glowFromBlackMarbleRgb,
   radianceFromSkyBrightnessMag,
 } from './bortleFromRadiance'
+import { cacheSetBounded } from '../lruMap'
 import {
   LIGHT_POLLUTION_MAX_ZOOM,
   lightPollutionTileUrl,
@@ -21,6 +22,7 @@ import { sampleZenithSurroundings } from './zenithFromSurroundings'
 
 export type { LightPollutionSample }
 
+const BM_TILE_CACHE_LIMIT = 128
 const cache = new Map<string, Promise<ImageData | null>>()
 
 async function loadTileImageData(
@@ -54,7 +56,7 @@ async function loadTileImageData(
     }
   })()
 
-  cache.set(key, pending)
+  cacheSetBounded(cache, key, pending, BM_TILE_CACHE_LIMIT)
   return pending
 }
 

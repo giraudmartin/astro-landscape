@@ -24,6 +24,8 @@ Caddy maps:
 | `https://sphere.sadr3d.com/` | `/var/www/sadr3d-sphere` |
 | `https://sphere.sadr3d.com/light-pollution/*` | `/home/ubuntu/sadr3d-sphere/data/light-pollution/*` |
 
+DEM tiles hit `tiles.mapterhorn.com` **directly from each browser** in production (per-user 429 quota). Local Vite only proxies `/__mapterhorn/` → 204 on miss to keep the DevTools console clean — do not add a shared Caddy DEM reverse_proxy.
+
 App default (see `src/lightPollution/cogConfig.ts`):  
 `/light-pollution/viirs-vnl-2024-500m.cog.tif` — same-origin, works locally via `public/light-pollution/` and in prod via Caddy. Optional override: `VITE_LIGHT_POLLUTION_COG_URL` (see `.env.example`).
 

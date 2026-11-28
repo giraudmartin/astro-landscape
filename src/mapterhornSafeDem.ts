@@ -1,6 +1,5 @@
 import * as maplibregl from 'maplibre-gl'
-
-const MAPTERHORN_TILE = 'https://tiles.mapterhorn.com'
+import { mapterhornTileUrl } from './mapterhornTileUrl'
 
 /** Protocol URL for MapLibre (Terrarium WebP, 512px). */
 export const MAPTERHORN_SAFE_DEM_URL = 'mapterhorn-dem://{z}/{x}/{y}'
@@ -11,18 +10,15 @@ const MIN_FALLBACK_ZOOM = 0
 
 let registered = false
 
-function tileUrl(z: number, x: number, y: number) {
-  return `${MAPTERHORN_TILE}/${z}/${x}/${y}.webp`
-}
-
 async function fetchTileBytes(
   z: number,
   x: number,
   y: number,
   signal?: AbortSignal,
 ): Promise<ArrayBuffer | null> {
-  const response = await fetch(tileUrl(z, x, y), { signal })
-  if (response.status === 404) return null
+  const response = await fetch(mapterhornTileUrl(z, x, y), { signal })
+  // 204 = same-origin proxy miss (upstream 404) — no DevTools console spam.
+  if (response.status === 404 || response.status === 204) return null
   if (!response.ok) {
     throw new Error(`Mapterhorn DEM HTTP ${response.status} z=${z}`)
   }

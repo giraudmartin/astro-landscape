@@ -63,6 +63,7 @@ import {
   type PersonalSpotFolder,
 } from './personalSpots'
 import { DEFAULT_MAP_VIEW } from './presets'
+import { createMapElevationCommitScheduler } from './mapTerrainElevationCommit'
 import { skyPaletteFromSunAltitude } from './skyLighting'
 import type { BasemapMode } from './basemapMode'
 import { applyBasemapMode, waitForStyleLoaded } from './satelliteHybrid'
@@ -545,7 +546,8 @@ export function MapCanvas({
     const elev = focus?.elevM ?? live?.heightM ?? 0
     const utc = skyUtcMsRef.current
     const sun = sunPositionAt(lat, lon, elev, utc)
-    invalidateMapSkyCache(map)
+    // Do NOT invalidate here — applyMapSky already keys on utc/zoom/sun/palette.
+    // Blanketing the cache forced full setSky on every zoomend/scrub (map thrash).
     applyMapSky(map, skyPaletteFromSunAltitude(sun.altitudeDeg), {
       utcMs: utc,
       sunAzimuthDeg: sun.azimuthDeg,
@@ -562,9 +564,12 @@ export function MapCanvas({
     skyApplyGenRef.current += 1
     skyRetryPendingRef.current = false
     const gen = skyApplyGenRef.current
+    // Fly / focus landings must bust the thrash guard (stale globe-day paint).
+    invalidateMapSkyCache(map)
     applyPlayheadSkyRef.current()
     map.once('idle', () => {
       if (skyApplyGenRef.current !== gen) return
+      invalidateMapSkyCache(map)
       applyPlayheadSkyRef.current()
     })
   }
@@ -605,10 +610,15 @@ export function MapCanvas({
       ;(window as unknown as { __astroMap?: maplibregl.Map }).__astroMap = map
     }
 
+    let resizeRaf = 0
     const containerResizeObserver =
       typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => {
-            map.resize()
+            if (resizeRaf) return
+            resizeRaf = window.requestAnimationFrame(() => {
+              resizeRaf = 0
+              map.resize()
+            })
           })
         : null
     containerResizeObserver?.observe(container)
@@ -1202,10 +1212,34 @@ export function MapCanvas({
       clearLongPressTimer()
     }
 
+    // DEM→React height: coalesce + gesture lock. Never bind sourcedata→setSpot —
+    // steep pitch used to stampede App re-renders (hard no-go on the map).
+    const elevCommit = createMapElevationCommitScheduler()
+    const commitElevation = () => {
+      // Never rewrite height while immersive — that remounts the Three.js scene.
+      if (modeRef.current === 'ground') return
+      const current = spotRef.current
+      if (!current) return
+      const heightM = readElevation(current.lon, current.lat)
+      if (!elevCommit.shouldApplyHeight(current.heightM, heightM)) return
+      onSpotChangeRef.current({ ...current, heightM })
+    }
+    const scheduleElevation = () => {
+      if (!spotRef.current || modeRef.current === 'ground') return
+      elevCommit.request(commitElevation)
+    }
+    scheduleElevationRef.current = scheduleElevation
+    // Idle only (settled frames). Tile `sourcedata` storms stay off the React path.
+    map.on('idle', scheduleElevation)
+
     // MapLibre often captures the pointer once a drag starts — canvas
     // pointermove may stop firing, so cancel on camera gesture start too.
     const onMapGestureStart = () => {
+      elevCommit.setGestureActive(true)
       clearLongPressTimer()
+    }
+    const onMapGestureEnd = () => {
+      elevCommit.flushAfterGesture(commitElevation)
     }
 
     map.on('click', onMapClick)
@@ -1214,6 +1248,10 @@ export function MapCanvas({
     map.on('zoomstart', onMapGestureStart)
     map.on('rotatestart', onMapGestureStart)
     map.on('pitchstart', onMapGestureStart)
+    map.on('dragend', onMapGestureEnd)
+    map.on('zoomend', onMapGestureEnd)
+    map.on('rotateend', onMapGestureEnd)
+    map.on('pitchend', onMapGestureEnd)
     {
       const canvas = map.getCanvas()
       canvas.addEventListener('pointerdown', onCanvasPointerDown)
@@ -1223,29 +1261,6 @@ export function MapCanvas({
       window.addEventListener('pointercancel', onCanvasPointerEnd)
       canvas.addEventListener('lostpointercapture', onCanvasPointerEnd)
     }
-
-    let elevationFrame = 0
-    const updateElevation = () => {
-      elevationFrame = 0
-      // Never rewrite height while immersive — that remounts the Three.js scene.
-      if (modeRef.current === 'ground') return
-      const current = spotRef.current
-      if (!current) return
-      const heightM = readElevation(current.lon, current.lat)
-      if (heightM === null || Math.abs(heightM - current.heightM) < 1) return
-      onSpotChangeRef.current({ ...current, heightM })
-    }
-    const scheduleElevation = () => {
-      if (!elevationFrame && spotRef.current && modeRef.current !== 'ground') {
-        elevationFrame = requestAnimationFrame(updateElevation)
-      }
-    }
-    const onTerrainData = (event: maplibregl.MapSourceDataEvent) => {
-      if (event.sourceId === 'terrain') scheduleElevation()
-    }
-    scheduleElevationRef.current = scheduleElevation
-    map.on('sourcedata', onTerrainData)
-    map.on('idle', scheduleElevation)
 
     /** Close PL + opacity bar when the user dezooms past the useful floor. */
     const gatePlHeatmapZoom = () => {
@@ -1261,12 +1276,13 @@ export function MapCanvas({
     return () => {
       scheduleElevationRef.current = () => {}
       syncWorkingPinRef.current = () => {}
-      map.off('sourcedata', onTerrainData)
+      elevCommit.dispose()
+      cancelActiveGroundSkySettle?.()
       map.off('idle', scheduleElevation)
       map.off('zoomend', gatePlHeatmapZoom)
-      cancelAnimationFrame(elevationFrame)
       // Keep MapLibre in sync when the spots rail resizes the map stage.
       containerResizeObserver?.disconnect()
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf)
       clearLongPressTimer()
       map.off('click', onMapClick)
       map.off('contextmenu', onMapContextMenu)
@@ -1274,6 +1290,10 @@ export function MapCanvas({
       map.off('zoomstart', onMapGestureStart)
       map.off('rotatestart', onMapGestureStart)
       map.off('pitchstart', onMapGestureStart)
+      map.off('dragend', onMapGestureEnd)
+      map.off('zoomend', onMapGestureEnd)
+      map.off('rotateend', onMapGestureEnd)
+      map.off('pitchend', onMapGestureEnd)
       {
         const canvas = map.getCanvas()
         canvas.removeEventListener('pointerdown', onCanvasPointerDown)
@@ -1303,8 +1323,9 @@ export function MapCanvas({
   }, [threeDimensional])
 
   useEffect(() => {
+    // Lat/lon/mode only — height-only DEM commits must not re-arm the scheduler.
     scheduleElevationRef.current()
-  }, [spot, mode])
+  }, [spot?.lat, spot?.lon, mode])
 
   const [basemapApplying, setBasemapApplying] = useState(false)
   // Show the small PL spinner immediately when restored on at launch.
@@ -1535,22 +1556,33 @@ export function MapCanvas({
 
     // Prefer style.load over load: another load handler throwing must not
     // leave Mes spots without markers (applyPlayheadSky bare-name burn).
+    let clusterTimer = 0
+    const scheduleCluster = () => {
+      if (clusterTimer) return
+      clusterTimer = window.setTimeout(() => {
+        clusterTimer = 0
+        sync()
+      }, 120)
+    }
     sync()
     map.on('load', sync)
     map.on('style.load', sync)
     // Re-cluster when screen-space distances change (zoom / pitch / bearing).
-    map.on('zoomend', sync)
-    map.on('pitchend', sync)
-    map.on('rotateend', sync)
+    // Debounce: pitchend storms with large spot lists were layout thrash.
+    map.on('zoomend', scheduleCluster)
+    map.on('pitchend', scheduleCluster)
+    map.on('rotateend', scheduleCluster)
 
     return () => {
+      if (clusterTimer) window.clearTimeout(clusterTimer)
       map.off('load', sync)
       map.off('style.load', sync)
-      map.off('zoomend', sync)
-      map.off('pitchend', sync)
-      map.off('rotateend', sync)
+      map.off('zoomend', scheduleCluster)
+      map.off('pitchend', scheduleCluster)
+      map.off('rotateend', scheduleCluster)
     }
-  }, [personalSpots, personalSpotFolders, selectedPersonalSpotId, spot, t])
+    // lat/lon only — height-only DEM updates must not rebuild clusters.
+  }, [personalSpots, personalSpotFolders, selectedPersonalSpotId, spot?.lat, spot?.lon, t])
 
   useEffect(() => {
     if (!spot) {
@@ -1576,7 +1608,8 @@ export function MapCanvas({
       pendingOpenMarkerMenuRef.current = false
       ui.open()
     }
-  }, [spot, personalSpots, selectedPersonalSpotId, markerMenuOpen])
+    // Ignore heightM-only DEM refreshes — they used to thrash the pin UI on pitch.
+  }, [spot?.lat, spot?.lon, personalSpots, selectedPersonalSpotId, markerMenuOpen])
 
   useEffect(() => {
     if (markerMenuOpen) {

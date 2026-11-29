@@ -36,6 +36,7 @@ export type WeatherControls = ViewfinderWeather & {
 export type WeatherForecastUiStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 type ViewfinderWeatherControlProps = {
+  preparing?: boolean
   weather: WeatherControls
   manual: ViewfinderWeather
   onWeatherChange: (next: ViewfinderWeather) => void
@@ -461,6 +462,7 @@ function CustomModeBody({
 }
 
 function WeatherPanelBody({
+  preparing = false,
   manual: base,
   weather,
   onWeatherChange,
@@ -484,21 +486,28 @@ function WeatherPanelBody({
     <div className="vf-weather-panel">
       <div className="vf-weather-panel__power">
         <span>{t('viewfinder.weather.simulation')}</span>
-        <label className="vf-weather-panel__switch">
-          <input
-            type="checkbox"
-            checked={weather.enabled}
-            aria-label={t('viewfinder.weather.enableVolumetric')}
-            onChange={(event) =>
-              onWeatherChange({ ...base, enabled: event.target.checked })
-            }
-          />
-          <span>
-            {weather.enabled
-              ? t('viewfinder.weather.powerOn')
-              : t('viewfinder.weather.powerOff')}
+        {preparing ? (
+          <span
+            className="vf-weather-panel__busy"
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+            aria-label={t('viewfinder.weather.preparing')}
+          >
+            <span className="vf-weather-panel__spinner" aria-hidden="true" />
           </span>
-        </label>
+        ) : (
+          <label className="vf-weather-panel__switch">
+            <input
+              type="checkbox"
+              checked={weather.enabled}
+              aria-label={t('viewfinder.weather.enableVolumetric')}
+              onChange={(event) =>
+                onWeatherChange({ ...base, enabled: event.target.checked })
+              }
+            />
+          </label>
+        )}
       </div>
 
       <div

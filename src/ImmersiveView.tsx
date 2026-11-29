@@ -659,12 +659,27 @@ export function ImmersiveView({
   const [weatherForecastStatus, setWeatherForecastStatus] =
     useState<WeatherForecastUiStatus>('idle')
 
+  const [weatherActivation, setWeatherActivation] = useState<'announce' | 'render' | null>(null)
+  const weatherActivationRef = useRef(weatherActivation)
+  weatherActivationRef.current = weatherActivation
+  useEffect(() => {
+    if (weatherActivation !== 'announce') return
+    // Let the busy spinner paint before shader compilation.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setWeatherActivation('render'))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [weatherActivation])
   const weatherSettingsLive = useMemo<ViewfinderWeather>(
     () => ({ ...weatherSettings, forecast: weatherForecast }),
     [weatherSettings, weatherForecast],
   )
-  const weatherSettingsRef = useRef(weatherSettingsLive)
-  weatherSettingsRef.current = weatherSettingsLive
+  const renderWeather = useMemo(
+    () => weatherActivation === 'announce' ? { ...weatherSettingsLive, enabled: false } : weatherSettingsLive,
+    [weatherActivation, weatherSettingsLive],
+  )
+  const weatherSettingsRef = useRef(renderWeather)
+  weatherSettingsRef.current = renderWeather
   const weatherForPlayhead = useMemo(
     () => resolveViewfinderWeatherAt(weatherSettingsLive, skyUtcMs),
     [weatherSettingsLive, skyUtcMs],
@@ -674,6 +689,8 @@ export function ImmersiveView({
     [weatherForPlayhead],
   )
   const setWeather = useCallback((next: ViewfinderWeather) => {
+    if (!next.enabled) setWeatherActivation(null)
+    else if (!weatherSettings.enabled) setWeatherActivation('announce')
     setWeatherSettings({
       enabled: next.enabled,
       animateClouds: next.animateClouds,
@@ -684,7 +701,7 @@ export function ImmersiveView({
       high: next.high,
       forecast: null,
     })
-  }, [])
+  }, [weatherSettings.enabled])
 
   useEffect(() => {
     if (!active) return
@@ -1404,6 +1421,7 @@ export function ImmersiveView({
 
     // Heavy atlas / mesh uploads can OOM the GPU — stop fighting a dead context.
     const onWebglContextLost = (event: Event) => {
+      setWeatherActivation(null)
       event.preventDefault()
       disposed = true
       parkOnRelease = false
@@ -2447,6 +2465,9 @@ export function ImmersiveView({
         }
       }
       const info = renderer.info.render
+      if (weatherActivationRef.current === 'render' && weatherLive.enabled) {
+        setWeatherActivation(null)
+      }
       renderDiagLiveRef.current.stats.drawCalls = info.calls
       renderDiagLiveRef.current.stats.triangles = info.triangles
       renderDiagLiveRef.current.stats.points = info.points
@@ -2545,7 +2566,7 @@ export function ImmersiveView({
     apiRef.current?.setSkyUtc(skyUtcMs)
   }, [
     skyUtcMs,
-    weatherSettingsLive,
+    renderWeather,
     localHaloSource,
     atmosphereAmount,
     moonlightEnabled,
@@ -3351,6 +3372,7 @@ export function ImmersiveView({
         {isPhone ? (
           <>
             <ViewfinderWeatherControl
+              preparing={weatherActivation !== null}
               manual={weatherSettings}
               weather={weatherControls}
               onWeatherChange={setWeather}
@@ -3437,6 +3459,7 @@ export function ImmersiveView({
             aria-label={t('immersive.toolCapsuleAria')}
           >
             <ViewfinderWeatherControl
+              preparing={weatherActivation !== null}
               manual={weatherSettings}
               weather={weatherControls}
               onWeatherChange={setWeather}

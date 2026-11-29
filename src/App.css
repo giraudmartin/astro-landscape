@@ -6708,12 +6708,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
 .vf-weather-panel__switch {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   cursor: pointer;
-  font-size: 0.75rem;
-  font-weight: 500;
-  white-space: nowrap;
-  color: rgba(232, 245, 238, 0.78);
 }
 
 .vf-weather-panel__switch input {
@@ -6752,6 +6747,39 @@ html[data-qa-hide-chrome='1'] .photo-frame {
 .vf-weather-panel__switch input:focus-visible {
   outline: 2px solid var(--ui-focus-ring);
   outline-offset: 2px;
+}
+
+.vf-weather-panel__busy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 18px;
+  color: var(--ui-accent, #80dfad);
+}
+
+.vf-weather-panel__spinner {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(128, 223, 173, 0.28);
+  border-top-color: currentColor;
+  animation: vf-weather-panel-spin 0.7s linear infinite;
+}
+
+@keyframes vf-weather-panel-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vf-weather-panel__spinner {
+    animation: none;
+    border-color: currentColor;
+    opacity: 0.7;
+  }
 }
 
 .vf-weather-panel__tabs {

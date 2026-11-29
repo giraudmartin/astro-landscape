@@ -5033,6 +5033,30 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   grid-row: 2;
 }
 
+.move-pad__key--speed {
+  grid-column: 3;
+  grid-row: 1;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: rgba(232, 245, 238, 0.78);
+  touch-action: manipulation;
+}
+
+.move-pad__key--speed.is-boosted {
+  border-color: var(--ui-accent-border);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+}
+
+.move-pad__key--speed.is-boosted:hover:not(:disabled) {
+  background: var(--ui-accent-soft-strong);
+  color: var(--ui-accent);
+}
+
 /* Same primary grammar as frame-mode / Mes spots — soft fill, not solid mint. */
 .move-pad__key.is-down {
   border-color: var(--ui-accent-border);
@@ -12121,6 +12145,10 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     border-radius: 13px;
   }
 
+  .immersive.immersive--move-pad .move-pad__key--speed {
+    font-size: 0.82rem;
+  }
+
   .immersive__top-bar .immersive__move-toggle {
     flex: 0 0 auto;
     background: var(--vf-chrome-bg);
@@ -12164,6 +12192,10 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     .immersive.immersive--move-pad .move-pad__key {
       width: 40px;
       height: 44px;
+    }
+
+    .immersive.immersive--move-pad .move-pad__key--speed {
+      font-size: 0.74rem;
     }
 
     .immersive.immersive--move-pad .eye-height__input {

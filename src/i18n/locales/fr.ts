@@ -710,11 +710,14 @@ export const fr = {
     },
     tipLabel: 'Le saviez-vous ?',
     move: {
-      group: 'Déplacement, un mètre',
+      group: 'Déplacement, {m} m',
       up: 'Haut',
       down: 'Bas',
       left: 'Gauche',
       right: 'Droite',
+      stepBadge: '×{mult}',
+      stepAria:
+        'Pas de déplacement : {m} m (×{mult}). Cliquer pour passer à ×{next}.',
       toggle: 'Déplacement et élévation',
       toggleHide: 'Masquer déplacement et élévation',
     },

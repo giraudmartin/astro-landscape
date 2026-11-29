@@ -96,6 +96,9 @@ import {
   clampEyeHeightM,
   EYE_HEIGHT_MIN_M,
   EYE_HEIGHT_STEP_M,
+  MOVE_STEP_BASE_M,
+  nextMoveStepMultiplier,
+  type MoveStepMultiplier,
 } from './presets'
 import { ViewBearingHud } from './ViewBearingHud'
 import { type PanoramaPlan } from './panorama'
@@ -556,6 +559,8 @@ export function ImmersiveView({
   starGlowRef.current = starGlow
   const [keyHeld, setKeyHeld] = useState(emptyMoveHeld)
   const [pointerHeld, setPointerHeld] = useState(emptyMoveHeld)
+  const [moveStepMult, setMoveStepMult] = useState<MoveStepMultiplier>(1)
+  const moveStepMultRef = useRef<MoveStepMultiplier>(1)
   const moveRepeatRef = useRef<Partial<Record<MoveDir, number>>>({})
   const [showMilkyWay, setShowMilkyWay] = useState(savedImmersive.showMilkyWay)
   const [milkyWayNebLook, setMilkyWayNebLook] = useState<MilkyWayNebLook>(
@@ -2167,8 +2172,9 @@ export function ImmersiveView({
             ? { x: rightX, z: rightZ }
             : { x: forwardX, z: forwardZ }
         const sign = dir === 'down' || dir === 'left' ? -1 : 1
-        camera.position.x += along.x * sign
-        camera.position.z += along.z * sign
+        const stepM = MOVE_STEP_BASE_M * moveStepMultRef.current
+        camera.position.x += along.x * sign * stepM
+        camera.position.z += along.z * sign * stepM
         // Follow DEM so cliffs / ridges don't leave the eye floating.
         snapEyeToGround()
         syncEyeUniform()
@@ -2768,6 +2774,10 @@ export function ImmersiveView({
   useLayoutEffect(() => {
     apiRef.current?.setStageFov(stageVfovDeg)
   }, [stageVfovDeg])
+
+  useEffect(() => {
+    moveStepMultRef.current = moveStepMult
+  }, [moveStepMult])
 
   useEffect(() => {
     apiRef.current?.setEyeHeight(eyeHeightM)
@@ -3681,7 +3691,9 @@ export function ImmersiveView({
         <div
           className="move-pad"
           role="group"
-          aria-label={t('immersive.move.group')}
+          aria-label={t('immersive.move.group', {
+            m: MOVE_STEP_BASE_M * moveStepMult,
+          })}
         >
           {MOVE_DIRS.map((dir) => {
             const down = keyHeld[dir] || pointerHeld[dir]
@@ -3730,6 +3742,30 @@ export function ImmersiveView({
               </button>
             )
           })}
+          <button
+            type="button"
+            className={
+              moveStepMult > 1
+                ? 'move-pad__key move-pad__key--speed is-boosted'
+                : 'move-pad__key move-pad__key--speed'
+            }
+            disabled={!terrainUnlocked}
+            title={t('immersive.move.stepAria', {
+              m: MOVE_STEP_BASE_M * moveStepMult,
+              mult: moveStepMult,
+              next: nextMoveStepMultiplier(moveStepMult),
+            })}
+            aria-label={t('immersive.move.stepAria', {
+              m: MOVE_STEP_BASE_M * moveStepMult,
+              mult: moveStepMult,
+              next: nextMoveStepMultiplier(moveStepMult),
+            })}
+            onClick={() =>
+              setMoveStepMult((cur) => nextMoveStepMultiplier(cur))
+            }
+          >
+            {t('immersive.move.stepBadge', { mult: moveStepMult })}
+          </button>
         </div>
       </div>
 

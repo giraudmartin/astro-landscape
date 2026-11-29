@@ -2,6 +2,7 @@ import { useMemo, useState, type DragEvent, type MouseEvent } from 'react'
 import { useT } from './i18n'
 import { MobileRailChrome } from './MobileRailChrome'
 import type { PersonalSpot, PersonalSpotFolder } from './personalSpots'
+import { CompactCloseIcon } from './psIcons'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 
 type MySpotsToggleProps = {
@@ -498,7 +499,7 @@ export function MySpotsRail({
             aria-label={t('common.close')}
             onClick={onClose}
           >
-            ×
+            <CompactCloseIcon size={16} />
           </button>
         </header>
 

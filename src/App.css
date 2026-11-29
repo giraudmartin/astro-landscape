@@ -2193,17 +2193,29 @@ html.is-rail-resizing .rail-resize-handle::after {
 
 .my-spots-rail__close,
 .my-events-rail__close {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  box-sizing: border-box;
   width: 32px;
   height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   margin: 0;
   padding: 0;
   border: 1px solid var(--ov-stroke-soft);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.04);
   color: rgba(255, 255, 255, 0.7);
-  font-size: 1.15rem;
-  line-height: 1;
+  line-height: 0;
   cursor: pointer;
+}
+
+.my-spots-rail__close svg,
+.my-events-rail__close svg {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .my-spots-rail__close:hover,

@@ -14,7 +14,7 @@ import {
   type FramingViewSnapshot,
   type PersonalFraming,
 } from './personalFramings'
-import { CalendarIcon, FramingsFocusIcon } from './psIcons'
+import { CalendarIcon, CompactCloseIcon, FramingsFocusIcon } from './psIcons'
 
 export type FramingsPanelMode = 'map' | 'immersive'
 
@@ -413,7 +413,7 @@ export function FramingsPanel({
             aria-label={t('common.close')}
             onClick={onClose}
           >
-            ×
+            <CompactCloseIcon size={16} />
           </button>
         </header>
 

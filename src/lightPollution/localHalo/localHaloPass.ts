@@ -13,7 +13,7 @@
  */
 
 /** Bump when the composite shader changes so ImmersiveView remounts the pass. */
-export const LOCAL_HALO_PASS_REV = 58
+export const LOCAL_HALO_PASS_REV = 60
 import * as THREE from 'three'
 import { EARTH_RADIUS_M } from '../../globeConstants'
 import { stelModeUniform } from '../../stelProjector'
@@ -262,7 +262,10 @@ float cloudLayer(vec3 p, int k) {
       float base = 0.04 + 0.22 * dry + 0.14 * (1.0 - lobes) * (1.0 - core);
       // Cluster neighbouring cumulus in humid patches and open wider clearings between them.
       surface += (0.10 - 0.33 * dry) * (1.0 - layer.z);
-      return smoothstep(base, base + 0.13, h) * (1.0 - smoothstep(0.90, 1.0, h))
+      // Soft, per-bank crown: a hard 0.90–1.0 lid stacked into horizon bands
+      // when every ray shares the same sample phase (no extra march cost).
+      float topFade = mix(0.70, 0.90, updraft);
+      return smoothstep(base, base + 0.13, h) * (1.0 - smoothstep(topFade, 1.0, h))
         * smoothstep(threshold - 0.14, threshold + 0.10, surface) * layer.w;
     }
     if (k == 0) {

@@ -112,11 +112,49 @@ async function resolveTile(
         parent.close()
       }
     } catch {
+      signal?.throwIfAborted()
       // try next parent
     }
   }
 
   throw new Error(`No Mapterhorn DEM for ${z}/${x}/${y}`)
+}
+
+type PendingDem = {
+  controller: AbortController
+  data: Promise<ArrayBuffer>
+  readers: number
+}
+
+const pending = new Map<string, PendingDem>()
+
+async function readSharedTile(z: number, x: number, y: number, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const key = `${z}/${x}/${y}`
+  let entry = pending.get(key)
+  if (!entry) {
+    const controller = new AbortController()
+    entry = { controller, data: resolveTile(z, x, y, controller.signal), readers: 0 }
+    pending.set(key, entry)
+  }
+  const tile = entry
+  tile.readers++
+  let onAbort: () => void = () => {}
+  try {
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason)
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+    const bytes = await Promise.race([tile.data, aborted])
+    // Each source may transfer its buffer to a different MapLibre worker.
+    return tile.readers === 1 ? bytes : bytes.slice(0)
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+    if (--tile.readers === 0) {
+      pending.delete(key)
+      if (signal.aborted) tile.controller.abort()
+    }
+  }
 }
 
 export function ensureMapterhornSafeDemProtocol() {
@@ -129,7 +167,7 @@ export function ensureMapterhornSafeDemProtocol() {
     if (![z, x, y].every(Number.isFinite)) {
       throw new Error(`Bad mapterhorn-dem URL ${params.url}`)
     }
-    const data = await resolveTile(z, x, y, abortController.signal)
+    const data = await readSharedTile(z, x, y, abortController.signal)
     return { data }
   })
 }

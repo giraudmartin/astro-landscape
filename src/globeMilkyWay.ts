@@ -81,6 +81,9 @@ export function createGlobeMilkyWayLayer(
   let zoomFade = 1
   let params: GlobeSpaceSettings = { ...DEFAULT_GLOBE_SPACE_SETTINGS }
   let removed = false
+  const projection = new THREE.Matrix4()
+  const modelViewProjection = new THREE.Matrix4()
+  const modelView = new THREE.Matrix4()
 
   const syncZoomFade = () => {
     if (!map) return
@@ -300,17 +303,17 @@ export function createGlobeMilkyWayLayer(
       if (!renderer || !scene || !camera) return
       if (!params.enabled || zoomFade * params.opacity <= 0.001) return
 
-      const P = new THREE.Matrix4().fromArray(
+      projection.fromArray(
         options.projectionMatrix as unknown as number[],
       )
-      const MVP = new THREE.Matrix4().fromArray(
+      modelViewProjection.fromArray(
         options.modelViewProjectionMatrix as unknown as number[],
       )
-      const MV = new THREE.Matrix4().copy(P).invert().multiply(MVP)
-      MV.elements[12] = 0
-      MV.elements[13] = 0
-      MV.elements[14] = 0
-      camera.projectionMatrix.multiplyMatrices(P, MV)
+      modelView.copy(projection).invert().multiply(modelViewProjection)
+      modelView.elements[12] = 0
+      modelView.elements[13] = 0
+      modelView.elements[14] = 0
+      camera.projectionMatrix.multiplyMatrices(projection, modelView)
 
       renderer.resetState()
       renderer.render(scene, camera)

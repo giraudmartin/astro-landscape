@@ -23,6 +23,23 @@ function tickClassName(deg: number): string {
   return 'moon-preview-pitch-tape__mark is-minor'
 }
 
+const tapeMarks = Array.from({ length: (PITCH_MAX - PITCH_MIN) / TICK_STEP_DEG + 1 }, (_, index) => {
+  const deg = PITCH_MIN + index * TICK_STEP_DEG
+  const labeled = deg % 15 === 0
+  return (
+    <span
+      key={deg}
+      className={tickClassName(deg)}
+      style={{ top: -deg * PX_PER_DEG }}
+    >
+      <i />
+      {labeled ? (
+        <em>{deg === 0 ? '0' : deg > 0 ? `+${deg}` : String(deg)}</em>
+      ) : null}
+    </span>
+  )
+})
+
 function formatPitchLabel(pitchDeg: number): string {
   const p = Math.round(clampPitch(pitchDeg))
   if (p === 0) return '0° · horizon'
@@ -39,11 +56,6 @@ export function ViewPitchHud({ pitchDeg }: ViewPitchHudProps) {
   const t = useT()
   const pitch = clampPitch(pitchDeg)
   const windowH = HALF_SPAN_DEG * 2 * PX_PER_DEG
-
-  const marks: number[] = []
-  for (let deg = PITCH_MIN; deg <= PITCH_MAX; deg += TICK_STEP_DEG) {
-    marks.push(deg)
-  }
 
   return (
     <div
@@ -63,21 +75,7 @@ export function ViewPitchHud({ pitchDeg }: ViewPitchHudProps) {
             transform: `translateY(${pitch * PX_PER_DEG}px)`,
           }}
         >
-          {marks.map((deg) => {
-            const labeled = deg % 15 === 0
-            return (
-              <span
-                key={deg}
-                className={tickClassName(deg)}
-                style={{ top: -deg * PX_PER_DEG }}
-              >
-                <i />
-                {labeled ? (
-                  <em>{deg === 0 ? '0' : deg > 0 ? `+${deg}` : String(deg)}</em>
-                ) : null}
-              </span>
-            )
-          })}
+          {tapeMarks}
         </div>
         <div className="moon-preview-pitch-tape__caret" aria-hidden="true" />
       </div>

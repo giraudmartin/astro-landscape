@@ -13,7 +13,7 @@
  */
 
 /** Bump when the composite shader changes so ImmersiveView remounts the pass. */
-export const LOCAL_HALO_PASS_REV = 56
+export const LOCAL_HALO_PASS_REV = 58
 import * as THREE from 'three'
 import { EARTH_RADIUS_M } from '../../globeConstants'
 import { stelModeUniform } from '../../stelProjector'
@@ -110,6 +110,7 @@ out vec4 fragColor;
 
 uniform sampler2D uScene;
 uniform sampler2D uDepth;
+uniform sampler2D uMotionVolume;
 uniform sampler3D uVolume;
 uniform sampler3D uNoise;
 uniform sampler2D uRaw;
@@ -154,7 +155,11 @@ uniform float uCloudFarM;
 /** Sky-panel PL × night (≈0…2) — under-lights clouds when volume ill is weak. */
 uniform float uSkyLp;
 /** 0 = full night ambient (#0b1423), 1 = daytime skyLight. */
+#ifdef NIGHT_CLOUDS
+#define uDayFactor 0.0
+#else
 uniform float uDayFactor;
+#endif
 
 uniform float uGroundView;
 uniform float uGroundAlpha;
@@ -234,6 +239,7 @@ float cloudLayer(vec3 p, int k) {
     float envelope = texture(uNoise, vec3(xy * 0.006 + warp * 0.07, 0.38)).r;
     float threshold = mix(0.78, 0.18, layer.z);
     if (k == 1) {
+      if (h <= 0.04) return 0.0; // Even the lowest possible bank base is above this sample.
       // A broad footprint feeds several rising lobes above a common cloud base.
       // An oblique slice through the volume avoids repeating the same row of cells.
       vec2 footprint = (xy + 8.0 * warp) * 0.046;
@@ -270,6 +276,7 @@ float cloudLayer(vec3 p, int k) {
       float base = 0.05 + 0.06 * (1.0 - smallLobes);
       float profile = smoothstep(base, base + 0.12, h)
         * (1.0 - smoothstep(cloudTop - 0.19, cloudTop, h));
+      if (profile == 0.0 || mass <= threshold - 0.09) return 0.0;
       float erosion = texture(uNoise, cellPos * 1.7 + vec3(0.27)).r;
       return smoothstep(threshold - 0.09, threshold + 0.14, mass - 0.09 * erosion)
         * profile * layer.w;
@@ -285,7 +292,9 @@ float cloudLayer(vec3 p, int k) {
     float bank = noiseField(vec3(oblique * vec2(0.0026, 0.0053), 0.38));
     float moisture = 0.70 * bank + 0.30 * envelope;
     float family = smoothstep(threshold - 0.11, threshold + 0.13, moisture);
+    if (family == 0.0) return 0.0;
     float source = noiseField(vec3(flow * vec2(0.011, 0.024), 0.57));
+    if (source <= 0.26) return 0.0; // Both heads and veil are zero.
     float heads = smoothstep(0.52, 0.76, source);
     float curl = texture(uNoise, vec3(oblique * 0.014, 0.72)).r - 0.5;
     vec2 fibrePos = vec2(flow.x, flow.y + 1.7 * curl + fall * warp.x);
@@ -338,6 +347,10 @@ vec2 columnOcclusion(vec3 p) {
   float below = 0.0;
   for (int k = 0; k < 3; k++) {
     vec4 l = uLayers[k];
+    // Below-cloud occlusion only modulates city light. Without city light,
+    // a slab entirely below this sample cannot affect either light source.
+    if (l.z <= 0.0 || l.w <= 0.0 ||
+        (p.y >= l.x + l.y && uPower * uHaloAir == 0.0 && uSkyLp == 0.0)) continue;
     float mid = l.x + l.y * 0.45;
     float local = cloudLayer(vec3(p.x, mid, p.z), k);
     above += local * clamp(l.x + l.y - p.y, 0.0, l.y) * 1.4;
@@ -362,7 +375,13 @@ float holeFilledDepth(ivec2 px) {
 }
 
 void main() {
-  float depth = holeFilledDepth(ivec2(gl_FragCoord.xy));
+  ivec2 depthSize = textureSize(uDepth, 0);
+#ifdef WRITE_VOLUME
+  ivec2 pixel = ivec2(vUv * vec2(depthSize));
+#else
+  ivec2 pixel = ivec2(gl_FragCoord.xy);
+#endif
+  float depth = holeFilledDepth(pixel);
   vec3 nView = viewDirFromScreen(vUv);
   float w = exp2(depth * uLog2Far) - 1.0;
   float dist = uStelMode < 1.5 ? w : w / max(-nView.z, 1e-4);
@@ -371,7 +390,39 @@ void main() {
 
   vec3 glow = vec3(0.0);
   float trans = 1.0;
+#ifdef RESOLVE_VOLUME
+  // Interpolate lighting only among samples on the same side of a ridge.
+  ivec2 grid = textureSize(uMotionVolume, 0);
+  vec2 pos = vUv * vec2(grid) - 0.5;
+  ivec2 base = ivec2(floor(pos));
+  vec2 f = fract(pos);
+  vec4 sum = vec4(0.0);
+  float weights = 0.0;
+  for (int y = 0; y < 2; y++) {
+    for (int x = 0; x < 2; x++) {
+      ivec2 tap = clamp(base + ivec2(x, y), ivec2(0), grid - 1);
+      ivec2 fullPixel = ivec2((vec2(tap) + 0.5) * vec2(depthSize) / vec2(grid));
+      float tapDepth = depthAt(fullPixel, depthSize - 1);
+      if ((depth >= 0.99999) != (tapDepth >= 0.99999)) continue;
+      float weight = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y)
+        / (1.0 + 256.0 * abs(depth - tapDepth));
+      sum += texelFetch(uMotionVolume, tap, 0) * weight;
+      weights += weight;
+    }
+  }
+  if (weights > 0.0) {
+    glow = sum.rgb / weights;
+    trans = sum.a / weights;
+  }
+#else
   vec2 box = boxRange(uEye, rd);
+#ifdef HALO_ONLY
+  // With no cloud slabs, the sorted union contains just the clipped halo box.
+  vec2 haloRange = vec2(max(0.0, box.x), min(dist, box.y));
+  float total = max(0.0, haloRange.y - haloRange.x);
+  if (total > 0.0 && uHaloAir > 0.0) {
+    float stride = total / float(${STEPS_HALO});
+#else
   vec2 ranges[4];
   ranges[0] = vec2(max(0.0, box.x), min(dist, box.y));
   if (uHaloAir <= 0.0 && uReference < 0.5) ranges[0] = vec2(0.0);
@@ -433,9 +484,17 @@ void main() {
       steps = int(clamp(ceil(metres / 35.0), 40.0, uCloudSteps));
     }
     float stride = total / float(steps);
+#endif
     float strideKm = stride * 0.001 * length(vec3(rd.x, rd.y / uExag, rd.z));
     // A common midpoint keeps adjacent cloud rays coherent at grazing angles.
-    float jitter = uCloudOn > 0.5 ? 0.5 : hash(gl_FragCoord.xy);
+#ifdef HALO_ONLY
+    float jitter = hash(vec2(pixel) + 0.5);
+    for (int i = 0; i < ${STEPS_HALO}; i++) {
+      if (trans < 0.002) break;
+      float t = (float(i) + jitter) * stride;
+      vec3 pScene = uEye + rd * (haloRange.x + t);
+#else
+    float jitter = uCloudOn > 0.5 ? 0.5 : hash(vec2(pixel) + 0.5);
     int band = 0;
     float offset = 0.0;
     for (int i = 0; i < ${STEPS_CLOUDS}; i++) {
@@ -448,6 +507,7 @@ void main() {
         band++;
       }
       vec3 pScene = uEye + rd * (ranges[band].x + t - offset);
+#endif
       vec3 p = toProtoKm(pScene);
       // Skip underground samples but KEEP marching. A ridge false-positive used
       // to break the whole sky ray before it reached the cloud slab (Meteo ON
@@ -464,9 +524,17 @@ void main() {
       float air = uHaloAir > 0.0
         ? exp(-max(p.y - uRefAltKm, 0.0) / max(uVertical, 1e-3)) * uHaloAir * uHaze * edge * 0.045
         : 0.0;
-      float midDensity = cloudLayer(p, 1) * uCloudOn;
-      float lowDensity = cloudLayer(p, 0) * uCloudOn;
-      float density = midDensity + lowDensity + uCloudOn * cloudLayer(p, 2);
+#ifdef HALO_ONLY
+        if (air > 0.0) {
+          float opacity = 1.0 - exp(-air * strideKm);
+          vec3 incident = air * uTint * ill * uPower * 3.5 / max(air, 1e-6);
+          glow += trans * incident * opacity;
+          trans *= 1.0 - opacity;
+        }
+#else
+      float midDensity = cloudLayer(p, 1);
+      float lowDensity = cloudLayer(p, 0);
+      float density = midDensity + lowDensity + cloudLayer(p, 2);
       // Empty space contributes neither light nor extinction.
       if (density == 0.0 && air == 0.0) continue;
       float rangeKm = length(pScene.xz - uEye.xz) * 0.001;
@@ -538,9 +606,14 @@ void main() {
         / max(extinction, 1e-6);
       glow += trans * incident * opacity;
       trans *= 1.0 - opacity;
+#endif
     }
   }
 
+#endif
+#ifdef WRITE_VOLUME
+  fragColor = vec4(glow, trans);
+#else
   vec3 sceneDisplay = texture(uScene, vUv).rgb;
   vec3 col = sceneDisplay;
   if (trans < 1.0 || any(greaterThan(glow, vec3(0.0)))) {
@@ -565,6 +638,7 @@ void main() {
     col = mix(col, diagnostic, uGroundAlpha);
   }
   fragColor = vec4(col, 1.0);
+#endif
 }
 `
 
@@ -585,7 +659,8 @@ export type LocalHaloPass = {
     terrain: LocalHaloTerrainFrame,
     tuning: LocalHaloTuning,
     clouds?: LocalHaloCloudFrame | null,
-  ) => void
+    rotating?: boolean,
+  ) => number
   dispose: () => void
 }
 
@@ -660,6 +735,12 @@ export function createLocalHaloPass(): LocalHaloPass {
   ;(target as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true
 
   const emptyVolume = new THREE.Data3DTexture(new Uint16Array(2), 1, 1, 1)
+  const motionTarget = new THREE.WebGLRenderTarget(1, 1, {
+    type: THREE.HalfFloatType,
+    depthBuffer: false,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+  })
   emptyVolume.format = THREE.RGFormat
   emptyVolume.type = THREE.HalfFloatType
   emptyVolume.needsUpdate = true
@@ -691,6 +772,7 @@ export function createLocalHaloPass(): LocalHaloPass {
   const uniforms = {
     uScene: { value: target.texture as THREE.Texture },
     uDepth: { value: depthTexture as THREE.Texture },
+    uMotionVolume: { value: motionTarget.texture },
     uVolume: { value: emptyVolume as THREE.Texture },
     uNoise: { value: noiseTex as THREE.Texture },
     uRaw: { value: emptyRaw as THREE.Texture },
@@ -745,7 +827,7 @@ export function createLocalHaloPass(): LocalHaloPass {
     uRasterSize: { value: new THREE.Vector2(1, 1) },
   }
 
-  const material = new THREE.ShaderMaterial({
+  const shaderOptions = {
     glslVersion: THREE.GLSL3,
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
@@ -753,8 +835,31 @@ export function createLocalHaloPass(): LocalHaloPass {
     depthTest: false,
     depthWrite: false,
     toneMapped: false,
-  })
+  }
+  const material = new THREE.ShaderMaterial(shaderOptions)
   material.name = 'localHaloComposite'
+  const haloMaterial = new THREE.ShaderMaterial({
+    ...shaderOptions,
+    defines: { HALO_ONLY: 1 },
+  })
+  haloMaterial.name = 'localHaloWithoutClouds'
+  const nightMaterial = new THREE.ShaderMaterial({
+    ...shaderOptions,
+    defines: { NIGHT_CLOUDS: 1 },
+  })
+  const movingClouds = new THREE.ShaderMaterial({
+    ...shaderOptions,
+    defines: { WRITE_VOLUME: 1 },
+  })
+  const movingHalo = new THREE.ShaderMaterial({
+    ...shaderOptions,
+    defines: { WRITE_VOLUME: 1, HALO_ONLY: 1 },
+  })
+  const resolveVolume = new THREE.ShaderMaterial({
+    ...shaderOptions,
+    defines: { RESOLVE_VOLUME: 1 },
+  })
+  nightMaterial.name = 'localHaloNightClouds'
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material)
   quad.frustumCulled = false
   const postScene = new THREE.Scene()
@@ -872,10 +977,11 @@ export function createLocalHaloPass(): LocalHaloPass {
     terrain: LocalHaloTerrainFrame,
     t: LocalHaloTuning,
     clouds: LocalHaloCloudFrame | null = null,
+    rotating = false,
   ) => {
     renderer.setRenderTarget(null)
     const cloudsOn = clouds != null && weatherWantsVolumePass(clouds.weather)
-    if (!current && !cloudsOn && !t.groundView) return
+    if (!current && !cloudsOn && !t.groundView) return 0
 
     const spec = HALO_FIELD_SPEC
     camera.updateMatrixWorld(true)
@@ -960,7 +1066,19 @@ export function createLocalHaloPass(): LocalHaloPass {
       layers[2]!.z = 0
     }
 
+    if (rotating && (cloudsOn || uniforms.uHaloAir.value > 0) &&
+        renderer.extensions.has('EXT_color_buffer_float')) {
+      motionTarget.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2))
+      renderer.setRenderTarget(motionTarget)
+      quad.material = cloudsOn ? movingClouds : movingHalo
+      renderer.render(postScene, postCamera)
+      renderer.setRenderTarget(null)
+      quad.material = resolveVolume
+    } else if (!cloudsOn) quad.material = haloMaterial
+    else if (uniforms.uDayFactor.value === 0) quad.material = nightMaterial
+    else quad.material = material
     renderer.render(postScene, postCamera)
+    return quad.material === resolveVolume ? 2 : 1
   }
 
   return {
@@ -978,6 +1096,12 @@ export function createLocalHaloPass(): LocalHaloPass {
       target.dispose()
       depthTexture.dispose()
       material.dispose()
+      haloMaterial.dispose()
+      nightMaterial.dispose()
+      movingClouds.dispose()
+      movingHalo.dispose()
+      resolveVolume.dispose()
+      motionTarget.dispose()
       quad.geometry.dispose()
     },
   }

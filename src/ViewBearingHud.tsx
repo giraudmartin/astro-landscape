@@ -23,6 +23,27 @@ function tickClassName(deg: number): string {
   return 'moon-preview-bearing-tape__mark is-minor'
 }
 
+const tapeMarks = [-360, 0, 360].flatMap((shift) =>
+  Array.from({ length: 360 / TICK_STEP_DEG }, (_, i) => {
+    const deg = i * TICK_STEP_DEG
+    const abs = deg + shift
+    const major = deg % 90 === 0
+    const labeled = deg % 45 === 0
+    return (
+      <span
+        key={`${shift}-${deg}`}
+        className={tickClassName(deg)}
+        style={{ left: abs * PX_PER_DEG }}
+      >
+        <i />
+        {labeled ? (
+          <em>{major ? bearingToCardinal(deg) : deg}</em>
+        ) : null}
+      </span>
+    )
+  }),
+)
+
 function formatAltitudeMsl(altitudeMslM: number): string {
   const abs = Math.abs(altitudeMslM)
   const digits = abs >= 100 ? 0 : 1
@@ -56,26 +77,7 @@ export function ViewBearingHud({
             transform: `translateX(${-bearing * PX_PER_DEG}px)`,
           }}
         >
-          {[-360, 0, 360].flatMap((shift) =>
-            Array.from({ length: 360 / TICK_STEP_DEG }, (_, i) => {
-              const deg = i * TICK_STEP_DEG
-              const abs = deg + shift
-              const major = deg % 90 === 0
-              const labeled = deg % 45 === 0
-              return (
-                <span
-                  key={`${shift}-${deg}`}
-                  className={tickClassName(deg)}
-                  style={{ left: abs * PX_PER_DEG }}
-                >
-                  <i />
-                  {labeled ? (
-                    <em>{major ? bearingToCardinal(deg) : deg}</em>
-                  ) : null}
-                </span>
-              )
-            }),
-          )}
+          {tapeMarks}
         </div>
         <div className="moon-preview-bearing-tape__caret" aria-hidden="true" />
       </div>

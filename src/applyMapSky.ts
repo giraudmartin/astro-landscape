@@ -91,13 +91,15 @@ export function mapImageryNightPaint(
   const d = clamp01(dim)
   const ground = clamp01(groundView)
   const globeDayMax = 0.78 + 0.22 * ground
+  // Apply the night exposure to RGB so the terrain still occludes the sky.
+  const exposure = 1 - d * 0.22
   return {
-    brightnessMin: d * 0.06,
+    brightnessMin: d * 0.06 * exposure,
     // Floor 0.42 — verified in-browser: ≤0.35 still reads as void over ocean.
-    brightnessMax: Math.max(0.42, (1 - d * 0.55) * globeDayMax),
+    brightnessMax: Math.max(0.42, (1 - d * 0.55) * globeDayMax * exposure),
     saturation: 1 - d * 0.38,
     hueRotate: d * 16,
-    opacity: 1 - d * 0.22,
+    opacity: 1,
   }
 }
 

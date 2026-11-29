@@ -1025,7 +1025,7 @@ export function MapCanvas({
       // A single raster level avoids a visible boundary between the overview
       // and detailed light maps when the camera looks towards the horizon.
       map.setSourceTileLodParams(1, 3, PL_MAP_OVERLAY_SOURCE_ID)
-      map.setSourceTileLodParams(1, 3, 'imagery')
+      // Satellite imagery needs distance-based detail as the horizon comes into view.
       map.setTerrain({
         source: 'terrain',
         exaggeration: TERRAIN_EXAGGERATION,
@@ -1530,11 +1530,11 @@ export function MapCanvas({
     const map = mapRef.current
     if (!map) return
 
+    const mapVisible = filterMapVisiblePersonalSpots(
+      personalSpots,
+      personalSpotFolders,
+    )
     const sync = () => {
-      const mapVisible = filterMapVisiblePersonalSpots(
-        personalSpots,
-        personalSpotFolders,
-      )
       renderPersonalSpotMarkers(
         map,
         mapVisible,
@@ -1558,7 +1558,7 @@ export function MapCanvas({
     // leave Mes spots without markers (applyPlayheadSky bare-name burn).
     let clusterTimer = 0
     const scheduleCluster = () => {
-      if (clusterTimer) return
+      if (mapVisible.length < 2 || clusterTimer) return
       clusterTimer = window.setTimeout(() => {
         clusterTimer = 0
         sync()

@@ -223,10 +223,16 @@ export function createSkyBodies(): SkyBodiesHandle {
     lon: number
     elevationM: number
     sample: SkySample
+    sunDir: THREE.Vector3
+    moonSize: number
   } | undefined
   const recentPaths = new Map<string, SkySample[]>()
   const localSun = new THREE.Vector3()
   const localMoon = new THREE.Vector3()
+  const sunSize = Math.max(
+    CELESTIAL_SKY_DISTANCE_M * Math.tan(SUN_ANGULAR_RADIUS_DEG * DEG),
+    4,
+  )
   const moonLightView = new THREE.Vector3()
   const identityWorld = new THREE.Quaternion()
 
@@ -272,31 +278,17 @@ export function createSkyBodies(): SkyBodiesHandle {
           elevationMeters: elevationM,
           utcMs,
         })
-        lastObservation = { utcMs, lat, lon, elevationM, sample }
+        const sunDir = sunDirectionFromAltAz(sample.sunAltitudeDeg, sample.sunAzimuthDeg)
+        const moonDir = sunDirectionFromAltAz(sample.altitudeApparentDeg, sample.azimuthDeg)
+        localSun.copy(sunDir).multiplyScalar(CELESTIAL_SKY_DISTANCE_M)
+        localMoon.copy(moonDir).multiplyScalar(CELESTIAL_SKY_DISTANCE_M)
+        const moonSize = moonAngularRadiusMeters(
+          CELESTIAL_SKY_DISTANCE_M,
+          Number.isFinite(sample.angularDiameterDeg) ? sample.angularDiameterDeg : 0.5,
+        )
+        lastObservation = { utcMs, lat, lon, elevationM, sample, sunDir, moonSize }
       }
-      const { sample } = lastObservation
-
-      const sunDir = sunDirectionFromAltAz(
-        sample.sunAltitudeDeg,
-        sample.sunAzimuthDeg,
-      )
-      const moonDir = sunDirectionFromAltAz(
-        sample.altitudeApparentDeg,
-        sample.azimuthDeg,
-      )
-      localSun.copy(sunDir).multiplyScalar(CELESTIAL_SKY_DISTANCE_M)
-      localMoon.copy(moonDir).multiplyScalar(CELESTIAL_SKY_DISTANCE_M)
-
-      const sunSize = Math.max(
-        CELESTIAL_SKY_DISTANCE_M * Math.tan(SUN_ANGULAR_RADIUS_DEG * DEG),
-        4,
-      )
-      const moonSize = moonAngularRadiusMeters(
-        CELESTIAL_SKY_DISTANCE_M,
-        Number.isFinite(sample.angularDiameterDeg)
-          ? sample.angularDiameterDeg
-          : 0.5,
-      )
+      const { sample, sunDir, moonSize } = lastObservation
 
       sunRig.root.position.copy(localSun)
       sunRig.root.scale.setScalar(sunSize)

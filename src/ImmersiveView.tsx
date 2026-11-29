@@ -1188,7 +1188,7 @@ export function ImmersiveView({
     let terrainFarObj: THREE.Object3D | null = null
     let fpsFrames = 0
     let fpsLastMs = performance.now()
-    let lastWire = false
+    let lastWire: boolean | undefined
     let lastCull: boolean | null = null
 
     const sky = createAstroSkyDome()
@@ -1227,6 +1227,8 @@ export function ImmersiveView({
     let pinchStartDist = 0
     let pinchStartFov = stageFov
     let raf = 0
+    const gl = renderer.getContext() as WebGL2RenderingContext
+    const pendingVolumeFrames: WebGLSync[] = []
     let disposed = false
 
     /** False on WebGL context loss — parked GPU objects would be invalid. */
@@ -1435,10 +1437,11 @@ export function ImmersiveView({
 
     let roll = 0
 
+    const lookDirection = new THREE.Vector3()
     const applyCamera = () => {
       const yawRad = (yaw * Math.PI) / 180
       const pitchRad = (pitch * Math.PI) / 180
-      const look = new THREE.Vector3(
+      const look = lookDirection.set(
         Math.sin(yawRad) * Math.cos(pitchRad),
         Math.sin(pitchRad),
         -Math.cos(yawRad) * Math.cos(pitchRad),
@@ -1749,6 +1752,7 @@ export function ImmersiveView({
       if (terrain.farMesh && !terrain.farMesh.parent) scene.add(terrain.farMesh)
       terrainNearObj = terrain.mesh
       terrainFarObj = terrain.farMesh
+      lastWire = undefined // Progressive upgrades can add meshes to the same root.
       terrainDispose = () => {
         terrainNearObj = null
         terrainFarObj = null
@@ -2004,6 +2008,7 @@ export function ImmersiveView({
       setLocalHaloProbe(localHaloProbeRef.current?.(u, v) ?? null)
     }
     const onPointerLeave = () => setLocalHaloProbe(null)
+    let dragLookPending = false
     const onPointerMove = (event: PointerEvent) => {
       if (!activePointers.has(event.pointerId)) {
         if (lookPointerId == null) updateLocalHaloProbe(event)
@@ -2039,9 +2044,7 @@ export function ImmersiveView({
       )
       roll = 0
       lookRef.current = { yaw, pitch, roll }
-      setYawDeg(yaw)
-      setPitchDeg(pitch)
-      applyCamera()
+      if (dx !== 0 || dy !== 0) dragLookPending = true
       // Manual look breaks target follow (timeline lock).
       if (dx !== 0 || dy !== 0) unlockTargetFollowRef.current()
     }
@@ -2249,7 +2252,27 @@ export function ImmersiveView({
         raf = 0
         return
       }
+      // Leave room for CPU/GPU overlap, but don't queue several expensive
+      // views of an orientation the user has already rotated away from.
+      if (pendingVolumeFrames.length === 2) {
+        const oldest = pendingVolumeFrames[0]!
+        if (gl.clientWaitSync(oldest, 0, 0) === gl.TIMEOUT_EXPIRED) {
+          raf = window.requestAnimationFrame(tick)
+          return
+        }
+        gl.deleteSync(oldest)
+        pendingVolumeFrames.shift()
+      }
       const diag = renderDiagLiveRef.current.settings
+      // Consume every drag delta, but update the camera and React overlays
+      // together only when the GPU can accept the resulting frame.
+      const rotating = dragLookPending
+      if (rotating) {
+        dragLookPending = false
+        setYawDeg(yaw)
+        setPitchDeg(pitch)
+        applyCamera()
+      }
       if (lastCull !== diag.frustumCulling) {
         lastCull = diag.frustumCulling
         setFrustumCullingEnabled(diag.frustumCulling)
@@ -2268,14 +2291,10 @@ export function ImmersiveView({
       nightSky.root.visible = diag.showNightSky
       if (terrainNearObj) terrainNearObj.visible = diag.showTerrainNear
       if (terrainFarObj) terrainFarObj.visible = diag.showTerrainFar
-      if (diag.terrainWireframe) {
-        applyTerrainWireframe(terrainNearObj, true)
-        applyTerrainWireframe(terrainFarObj, true)
-        lastWire = true
-      } else if (lastWire) {
-        applyTerrainWireframe(terrainNearObj, false)
-        applyTerrainWireframe(terrainFarObj, false)
-        lastWire = false
+      if (lastWire !== diag.terrainWireframe) {
+        applyTerrainWireframe(terrainNearObj, diag.terrainWireframe)
+        applyTerrainWireframe(terrainFarObj, diag.terrainWireframe)
+        lastWire = diag.terrainWireframe
       }
 
       sky.mesh.position.copy(camera.position)
@@ -2381,7 +2400,6 @@ export function ImmersiveView({
       } else {
         stereoPass.setAtlasPreview(false)
         const haloTuning = localHaloTuning()
-        const haloTerrain = localHaloTerrainFrame()
         const cloudsForPass = !useCubemap && weatherLive.enabled
           ? weatherLive
           : null
@@ -2391,10 +2409,10 @@ export function ImmersiveView({
           localHaloPass.begin(renderer)
           renderer.render(scene, camera)
           renderImmersiveLightPollution(sky, renderer, camera)
-          localHaloPass.end(
+          const volumePasses = localHaloPass.end(
             renderer,
             camera,
-            haloTerrain,
+            localHaloTerrainFrame(),
             haloTuning,
             cloudsForPass && weatherWantsVolumePass(cloudsForPass)
               ? {
@@ -2411,13 +2429,16 @@ export function ImmersiveView({
                   dayFactor: getWeatherDayFactor(latestSunAltDeg),
                 }
               : null,
+            rotating,
           )
-          renderDiagLiveRef.current.stats.passes = 2
+          renderDiagLiveRef.current.stats.passes = 1 + volumePasses
           renderDiagLiveRef.current.stats.path = weatherWantsVolumePass(
             weatherLive,
           )
             ? 'direct-weather'
             : 'direct-local-halo'
+          const submitted = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+          if (submitted) pendingVolumeFrames.push(submitted)
         } else {
           renderer.render(scene, camera)
           renderImmersiveLightPollution(sky, renderer, camera)
@@ -2468,6 +2489,7 @@ export function ImmersiveView({
         lookAnimRef.current = null
       }
       window.cancelAnimationFrame(raf)
+      for (const fence of pendingVolumeFrames) gl.deleteSync(fence)
       raf = 0
       ro.disconnect()
       host.removeEventListener('pointerdown', onPointerDown)

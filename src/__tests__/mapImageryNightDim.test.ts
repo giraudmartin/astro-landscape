@@ -31,8 +31,7 @@ describe('mapImageryNightDim', () => {
   it('keeps deep-night imagery navigable but not noon-bright', () => {
     const dim = mapImageryNightDim(1, -20, 1)
     const paint = mapImageryNightPaint(dim, 1)
-    expect(paint.opacity).toBeGreaterThanOrEqual(0.78)
-    expect(paint.opacity).toBeLessThan(0.9)
+    expect(paint.opacity).toBe(1)
     expect(paint.brightnessMax).toBeGreaterThanOrEqual(0.42)
     expect(paint.brightnessMax).toBeLessThan(0.65)
   })
@@ -44,7 +43,7 @@ describe('mapImageryNightDim', () => {
     expect(mid).toBeLessThan(full)
     expect(mid).toBeLessThan(full * 0.6)
     const midPaint = mapImageryNightPaint(mid, 0.5)
-    expect(midPaint.opacity).toBeGreaterThan(0.88)
+    expect(midPaint.opacity).toBe(1)
     expect(midPaint.brightnessMax).toBeGreaterThan(0.55)
   })
 })

@@ -12,6 +12,42 @@ body,
   margin: 0;
 }
 
+/* No-JS / pre-boot readable summary (hidden when html.js-app is set). */
+.seo-fallback {
+  box-sizing: border-box;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  line-height: 1.55;
+  color: #f4f6fb;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+.seo-fallback h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.75rem;
+  font-weight: 650;
+}
+
+.seo-fallback h2 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.seo-fallback p {
+  margin: 0 0 0.75rem;
+}
+
+.seo-fallback ul {
+  margin: 0 0 1rem;
+  padding-left: 1.25rem;
+}
+
+.seo-fallback li {
+  margin-bottom: 0.35rem;
+}
+
 html {
   /* Kill iOS rubber-band / overscroll that fights map + immersive gestures. */
   overscroll-behavior: none;

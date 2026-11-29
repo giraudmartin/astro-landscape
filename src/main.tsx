@@ -10,6 +10,9 @@ import { installNetworkBytesMeter } from './networkBytesMeter'
 installNetworkBytesMeter()
 initAnalytics()
 
+// Mark the shell as interactive so the static SEO fallback can hide (see index.html).
+document.documentElement.classList.add('js-app')
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <LocaleProvider

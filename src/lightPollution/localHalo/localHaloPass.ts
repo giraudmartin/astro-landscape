@@ -13,7 +13,7 @@
  */
 
 /** Bump when the composite shader changes so ImmersiveView remounts the pass. */
-export const LOCAL_HALO_PASS_REV = 58
+export const LOCAL_HALO_PASS_REV = 59
 import * as THREE from 'three'
 import { EARTH_RADIUS_M } from '../../globeConstants'
 import { stelModeUniform } from '../../stelProjector'
@@ -198,6 +198,7 @@ vec3 toProtoKm(vec3 p) {
 }
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
 float srgbToLinear(float c) {
   return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
@@ -231,31 +232,45 @@ float cloudLayer(vec3 p, int k) {
   vec2 wind = vec2(0.00009, 0.000045) * uCloudTime * (1.0 + float(k) * 0.6);
   q.xz += wind;
   if (uReference < 0.5) {
+    float rangeKm = length(p.xz - (uEye.xz - uCenter) * 0.001);
     vec2 xy = p.xz + wind / 0.023;
     // Broad variations break up the deck into groups with their own orientation.
     vec2 warp = vec2(texture(uNoise, vec3(xy * 0.0027, 0.27)).r,
                      texture(uNoise, vec3(xy * 0.0039, 0.71)).r) - 0.5;
     vec2 local = vec2(dot(vec2(0.95, 0.31), xy), dot(vec2(-0.31, 0.95), xy));
     float envelope = texture(uNoise, vec3(xy * 0.006 + warp * 0.07, 0.38)).r;
+    // Soften 5 km envelope swings at horizon distance so grazing banks don't
+    // compress into alternating light/dark horizontal ribbons.
+    float envFar = smoothstep(32.0, 115.0, rangeKm);
+    envelope = mix(envelope, 0.5 + (envelope - 0.5) * 0.35, envFar);
     float threshold = mix(0.78, 0.18, layer.z);
     if (k == 1) {
       if (h <= 0.04) return 0.0; // Even the lowest possible bank base is above this sample.
+      float fineLod = 1.0 - smoothstep(20.0, 75.0, rangeKm);
+      float lobeLod = 1.0 - smoothstep(45.0, 150.0, rangeKm);
+      float coreLod = 1.0 - smoothstep(90.0, 240.0, rangeKm);
       // A broad footprint feeds several rising lobes above a common cloud base.
       // An oblique slice through the volume avoids repeating the same row of cells.
       vec2 footprint = (xy + 8.0 * warp) * 0.046;
       vec3 bankPos = vec3(0.86, 0.48, 0.17) * footprint.x
                    + vec3(-0.39, 0.83, -0.40) * footprint.y;
-      float core = texture(uNoise, bankPos + vec3(0.0, 0.0, 0.42 + h * 0.09)).g;
+      float core = coreLod > 0.0
+        ? mix(0.5, texture(uNoise, bankPos + vec3(0.0, 0.0, 0.42 + h * 0.09)).g, coreLod)
+        : 0.5;
       vec3 lobePos = bankPos.yzx * 2.65 + vec3(0.19, 0.37, 0.31 + h * 0.16);
-      float lobes = texture(uNoise, lobePos).g;
+      float lobes = lobeLod > 0.0
+        ? mix(core, texture(uNoise, lobePos).g, lobeLod)
+        : core;
       float surface = 0.44 * core + 0.23 * envelope + 0.33 * lobes;
       // Strong updrafts fill the slab vertically; their flanks taper sooner.
       float updraft = smoothstep(0.40, 0.77, 0.58 * core + 0.42 * lobes);
       float crownHeight = mix(0.44, 1.0, updraft);
       surface -= 0.21 * pow(h / crownHeight, 2.0);
       surface += 0.13 * updraft * smoothstep(0.15, 0.6, h);
-      vec2 detail = texture(uNoise, lobePos * 2.3).rg;
-      surface += 0.12 * (detail.g - 0.5) + 0.035 * (detail.r - 0.5);
+      if (fineLod > 0.0) {
+        vec2 detail = texture(uNoise, lobePos * 2.3).rg;
+        surface += fineLod * (0.12 * (detail.g - 0.5) + 0.035 * (detail.r - 0.5));
+      }
       // Moist regions sustain a lower base; drier gaps lift and fray the bank.
       float humidity = texture(uNoise, vec3(xy * 0.0013 + warp * 0.018, 0.63)).r;
       float dry = 1.0 - smoothstep(0.25, 0.72, humidity);
@@ -267,9 +282,17 @@ float cloudLayer(vec3 p, int k) {
     }
     if (k == 0) {
       // Rounded updrafts share a condensation level, but reach different tops.
+      // Filter sub-pixel cells at long range to prevent horizon ripple aliasing
+      // while saving 3D noise taps on distant samples.
+      float fineLod = 1.0 - smoothstep(14.0, 50.0, rangeKm);
+      float cellLod = 1.0 - smoothstep(28.0, 100.0, rangeKm);
       vec3 cellPos = vec3((xy + warp * 2.2) * 0.14, h * 0.14);
-      float turret = texture(uNoise, cellPos).g;
-      float smallLobes = texture(uNoise, cellPos * 2.13 + vec3(0.19, 0.33, 0.51)).g;
+      float turret = cellLod > 0.0
+        ? mix(0.5, texture(uNoise, cellPos).g, cellLod)
+        : 0.5;
+      float smallLobes = fineLod > 0.0
+        ? mix(turret, texture(uNoise, cellPos * 2.13 + vec3(0.19, 0.33, 0.51)).g, fineLod)
+        : turret;
       float billows = 0.72 * turret + 0.28 * smallLobes;
       float mass = 0.50 * envelope + 0.50 * billows;
       float cloudTop = clamp(0.20 + 0.90 * billows + 0.22 * (envelope - 0.5), 0.22, 1.0);
@@ -277,7 +300,9 @@ float cloudLayer(vec3 p, int k) {
       float profile = smoothstep(base, base + 0.12, h)
         * (1.0 - smoothstep(cloudTop - 0.19, cloudTop, h));
       if (profile == 0.0 || mass <= threshold - 0.09) return 0.0;
-      float erosion = texture(uNoise, cellPos * 1.7 + vec3(0.27)).r;
+      float erosion = fineLod > 0.0
+        ? mix(0.5, texture(uNoise, cellPos * 1.7 + vec3(0.27)).r, fineLod)
+        : 0.5;
       return smoothstep(threshold - 0.09, threshold + 0.14, mass - 0.09 * erosion)
         * profile * layer.w;
     }
@@ -299,7 +324,10 @@ float cloudLayer(vec3 p, int k) {
     float curl = texture(uNoise, vec3(oblique * 0.014, 0.72)).r - 0.5;
     vec2 fibrePos = vec2(flow.x, flow.y + 1.7 * curl + fall * warp.x);
     float coarse = noiseField(vec3(fibrePos * vec2(0.0057, 0.047), 0.21));
-    float fine = texture(uNoise, vec3(fibrePos * vec2(0.012, 0.12), 0.46)).r;
+    float fineLod = 1.0 - smoothstep(45.0, 140.0, rangeKm);
+    float fine = fineLod > 0.0
+      ? mix(coarse, texture(uNoise, vec3(fibrePos * vec2(0.012, 0.12), 0.46)).r, fineLod)
+      : coarse;
     float wisps = smoothstep(0.37, 0.72, coarse * 0.73 + fine * 0.27);
     float veil = smoothstep(0.26, 0.62, source);
     float profile = smoothstep(0.0, 0.23, h) * (1.0 - smoothstep(0.66, 1.0, h));
@@ -423,90 +451,125 @@ void main() {
   if (total > 0.0 && uHaloAir > 0.0) {
     float stride = total / float(${STEPS_HALO});
 #else
-  vec2 ranges[4];
-  ranges[0] = vec2(max(0.0, box.x), min(dist, box.y));
-  if (uHaloAir <= 0.0 && uReference < 0.5) ranges[0] = vec2(0.0);
+  vec2 ranges[7];
+  int nRanges = 0;
+  if (uHaloAir > 0.0 || uReference >= 0.5) {
+    vec2 hr = vec2(max(0.0, box.x), min(dist, box.y));
+    if (hr.y > hr.x) ranges[nRanges++] = hr;
+  }
   float farM = min(dist, uCloudFarM);
-  // Enclose each curved MSL slab with a ray interval. The tangent altitude
-  // underestimates the exact altitude by a positive quadratic remainder.
+  // Enclose each curved MSL slab with one or two ray intervals, skipping the
+  // empty air beneath a slab when a grazing ray dips below and re-enters it.
   float eyeKm = toProtoKm(uEye).y;
   float slope = (rd.y + dot(uEye.xz, rd.xz) / uEarthR) * 0.001 / uExag;
   float curve = dot(rd.xz, rd.xz) * 0.001 / (2.0 * uEarthR * uExag);
   for (int k = 0; k < 3; k++) {
     vec4 layer = uLayers[k];
-    vec2 r = vec2(0.0);
     if (uReference < 0.5 && uCloudOn > 0.5 && layer.z * layer.w > 0.0) {
-      // Intersect the upper surface exactly. Clip to the lower surface on
-      // monotonic segments; a ray crossing the tangent can visit a slab twice.
       float top = eyeKm - layer.x - layer.y;
       if (curve * farM * farM < 0.00001) {
+        vec2 r = vec2(0.0);
         if (abs(slope) * farM < 0.00001) {
           if (top <= 0.0 && top + layer.y >= 0.0) r.y = farM;
         } else {
           vec2 t = -vec2(top, top + layer.y) / slope;
-          r = vec2(max(0.0, min(t.x,t.y)), min(farM, max(t.x,t.y)));
+          r = vec2(max(0.0, min(t.x, t.y)), min(farM, max(t.x, t.y)));
         }
+        if (r.y > r.x) ranges[nRanges++] = r;
       } else {
         float d = slope * slope - 4.0 * curve * top;
         if (d >= 0.0) {
           float root = sqrt(d);
-          r = vec2(max(0.0, (-slope-root)/(2.0*curve)), min(farM, (-slope+root)/(2.0*curve)));
-          float lowerD = d - 4.0 * curve * layer.y;
-          if (lowerD > 0.0) {
-            vec2 gap = (-slope + vec2(-1.0,1.0)*sqrt(lowerD))/(2.0*curve);
-            if (r.x >= gap.x) r.x = max(r.x, gap.y);
-            else if (r.y <= gap.y) r.y = min(r.y, gap.x);
+          vec2 r = vec2(max(0.0, (-slope - root) / (2.0 * curve)), min(farM, (-slope + root) / (2.0 * curve)));
+          if (r.y > r.x) {
+            float lowerD = d - 4.0 * curve * layer.y;
+            if (lowerD > 0.0) {
+              vec2 gap = (-slope + vec2(-1.0, 1.0) * sqrt(lowerD)) / (2.0 * curve);
+              if (r.x >= gap.x) {
+                r.x = max(r.x, gap.y);
+                if (r.y > r.x) ranges[nRanges++] = r;
+              } else if (r.y <= gap.y) {
+                r.y = min(r.y, gap.x);
+                if (r.y > r.x) ranges[nRanges++] = r;
+              } else {
+                if (gap.x > r.x) ranges[nRanges++] = vec2(r.x, gap.x);
+                if (r.y > gap.y) ranges[nRanges++] = vec2(gap.y, r.y);
+              }
+            } else {
+              ranges[nRanges++] = r;
+            }
           }
         }
       }
     }
-    ranges[k + 1] = r;
   }
-  // Sort and remove overlap before distributing samples over occupied space.
-  for (int i = 1; i < 4; i++) {
+  // Sort and merge occupied intervals before distributing samples.
+  for (int i = 1; i < 7; i++) {
+    if (i >= nRanges) break;
     for (int j = i; j > 0; j--) {
-      if (ranges[j].x >= ranges[j-1].x) break;
-      vec2 tmp = ranges[j]; ranges[j] = ranges[j-1]; ranges[j-1] = tmp;
+      if (ranges[j].x >= ranges[j - 1].x) break;
+      vec2 tmp = ranges[j]; ranges[j] = ranges[j - 1]; ranges[j - 1] = tmp;
     }
   }
-  float last = 0.0;
+  int mRanges = 0;
   float total = 0.0;
-  for (int i = 0; i < 4; i++) {
-    ranges[i].x = max(last, ranges[i].x);
-    total += max(0.0, ranges[i].y - ranges[i].x);
-    last = max(last, ranges[i].y);
+  for (int i = 0; i < 7; i++) {
+    if (i >= nRanges) break;
+    vec2 cur = ranges[i];
+    if (mRanges > 0 && cur.x <= ranges[mRanges - 1].y) {
+      if (cur.y > ranges[mRanges - 1].y) {
+        total += cur.y - ranges[mRanges - 1].y;
+        ranges[mRanges - 1].y = cur.y;
+      }
+    } else {
+      ranges[mRanges] = cur;
+      total += cur.y - cur.x;
+      mRanges++;
+    }
   }
   if (total > 0.0 && (uHaloAir > 0.0 || uCloudOn > 0.5)) {
+    float rdScale = length(vec3(rd.x, rd.y / uExag, rd.z));
     int steps = int(uCloudSteps + 0.5);
     if (uCloudOn > 0.5 && uHaloAir <= 0.0 && uReference < 0.5) {
       // Short paths need fewer samples; grazing rays retain the full budget.
-      float metres = total * length(vec3(rd.x, rd.y / uExag, rd.z));
+      float metres = total * rdScale;
       steps = int(clamp(ceil(metres / 35.0), 40.0, uCloudSteps));
     }
     float stride = total / float(steps);
+    // Concentrate samples nearer the camera on long grazing paths (same step count).
+    float prog = (uReference < 0.5 && uCloudOn > 0.5)
+      ? clamp((total - 30000.0) / 150000.0, 0.0, 0.65)
+      : 0.0;
 #endif
-    float strideKm = stride * 0.001 * length(vec3(rd.x, rd.y / uExag, rd.z));
-    // A common midpoint keeps adjacent cloud rays coherent at grazing angles.
+    // Blue-noise-like IGN phase on coarse grazing steps breaks up slice banding
+    // without introducing white-noise grain on fine close-up clouds.
 #ifdef HALO_ONLY
+    float strideKm = stride * 0.001 * length(vec3(rd.x, rd.y / uExag, rd.z));
     float jitter = hash(vec2(pixel) + 0.5);
     for (int i = 0; i < ${STEPS_HALO}; i++) {
       if (trans < 0.002) break;
       float t = (float(i) + jitter) * stride;
       vec3 pScene = uEye + rd * (haloRange.x + t);
 #else
-    float jitter = uCloudOn > 0.5 ? 0.5 : hash(vec2(pixel) + 0.5);
+    float jitter = uCloudOn > 0.5
+      ? (uReference < 0.5 ? mix(0.5, ign(vec2(pixel) + 0.5), smoothstep(80.0, 320.0, stride)) : 0.5)
+      : hash(vec2(pixel) + 0.5);
+    float invSteps = 1.0 / float(steps);
     int band = 0;
     float offset = 0.0;
     for (int i = 0; i < ${STEPS_CLOUDS}; i++) {
       if (i >= steps || trans < 0.002) break;
-      float t = (float(i) + jitter) * stride;
-      while (band < 3) {
-        float span = max(0.0, ranges[band].y - ranges[band].x);
+      float u = (float(i) + jitter) * invSteps;
+      float t = total * ((1.0 - prog) * u + prog * u * u);
+      float strideKm = total * ((1.0 - prog) + 2.0 * prog * u) * invSteps * 0.001 * rdScale;
+      while (band < mRanges - 1) {
+        float span = ranges[band].y - ranges[band].x;
         if (t < offset + span) break;
         offset += span;
         band++;
       }
-      vec3 pScene = uEye + rd * (ranges[band].x + t - offset);
+      float distAlong = ranges[band].x + t - offset;
+      vec3 pScene = uEye + rd * distAlong;
 #endif
       vec3 p = toProtoKm(pScene);
       // Skip underground samples but KEEP marching. A ridge false-positive used
@@ -543,8 +606,13 @@ void main() {
       float cloudExt = cd * 2.2;
       vec3 cloudColour = vec3(0.0);
       if (cd > 0.001) {
-        vec2 occ = columnOcclusion(p);
-        float selfShade = exp(-cloudDensity(p + vec3(0.12, 0.18, 0.08)) * 0.8);
+        float farShade = uReference < 0.5 ? smoothstep(25.0, 95.0, rangeKm) : 0.0;
+        vec2 occ = farShade < 0.99
+          ? mix(columnOcclusion(p), vec2(0.60, 0.42), farShade)
+          : vec2(0.60, 0.42);
+        float selfShade = farShade < 0.99
+          ? mix(exp(-cloudDensity(p + vec3(0.12, 0.18, 0.08)) * 0.8), 0.72, farShade)
+          : 0.72;
         // Proto night sky #0b1423 — never the washed PL horizon (that → chalk white).
         vec3 nightSky = srgbToLinear(vec3(11., 20., 35.) / 255.);
         vec3 skyAmb = mix(nightSky, srgbToLinear(uSkyLight), clamp(uDayFactor, 0.0, 1.0));
@@ -594,7 +662,8 @@ void main() {
         }
         float under = exp(-max(p.y - uRefAltKm, 0.0) / max(uVertical, 1e-3));
         float cloudIll = ill;
-        if (uReference < 0.5 && uHasVolume > 0.5 && uPower * uHaloAir > 0.0)
+        if (uReference < 0.5 && uHasVolume > 0.5 && uPower * uHaloAir > 0.0
+            && max(abs(p.x), abs(p.z)) < 26.0)
           cloudIll = diffuseCloudLight(p);
         float cityAmt = cloudIll * uPower * uHaloAir + uSkyLp * 1.25 * under;
         vec3 city = uTint * cityAmt * 0.9 * mix(0.12, 1.0, occ.y);

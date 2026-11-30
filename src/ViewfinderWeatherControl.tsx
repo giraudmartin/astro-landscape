@@ -13,6 +13,8 @@ import {
   OPEN_SCENE_PANEL_EVENT,
   type ImmersiveScenePanelId,
 } from './onboarding/immersiveTourUi'
+import { requestCoachTip } from './onboarding/coach/coachEvents'
+import { useCoachTrigger } from './onboarding/coach/useCoachTrigger'
 import {
   clampCloudAltKm,
   clampCloudCoverPct,
@@ -592,6 +594,11 @@ export function ViewfinderWeatherControl(props: ViewfinderWeatherControlProps) {
   }
   const rootRef = useRef<HTMLDivElement | null>(null)
   const panelAnchor = anchorRef ?? rootRef
+  const coach = useCoachTrigger('weather')
+
+  useEffect(() => {
+    if (open) requestCoachTip('weather')
+  }, [open])
 
   useEffect(() => {
     const onOpen = (event: Event) => {
@@ -639,6 +646,9 @@ export function ViewfinderWeatherControl(props: ViewfinderWeatherControlProps) {
           aria-haspopup="dialog"
           title={t('viewfinder.weather.title')}
           aria-label={t('viewfinder.weather.title')}
+          data-tour-anchor="vf-weather"
+          onPointerEnter={coach.onPointerEnter}
+          onPointerLeave={coach.onPointerLeave}
           onClick={() => {
             if (open) {
               setOpen(false)

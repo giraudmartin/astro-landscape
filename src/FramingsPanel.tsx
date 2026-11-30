@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { intlLocale, useLocale, useT } from './i18n'
 import { MobileRailChrome } from './MobileRailChrome'
+import { requestCoachTip } from './onboarding/coach/coachEvents'
+import { useCoachTrigger } from './onboarding/coach/useCoachTrigger'
 import { FramingThumb } from './FramingThumb'
 import { shiftIsoDate } from './celestial'
 import {
@@ -230,6 +232,7 @@ export function FramingsToggle({
   onOpenChange: (open: boolean) => void
 }) {
   const t = useT()
+  const coach = useCoachTrigger('framings')
   return (
     <div className="my-events-control framings-control">
       <button
@@ -244,7 +247,12 @@ export function FramingsToggle({
         aria-controls="framings-rail"
         aria-label={t('framings.toggle')}
         title={t('framings.toggle')}
-        onClick={() => onOpenChange(!open)}
+        onPointerEnter={coach.onPointerEnter}
+        onPointerLeave={coach.onPointerLeave}
+        onClick={() => {
+          onOpenChange(!open)
+          coach.onActivate()
+        }}
       >
         <FramingsFocusIcon />
       </button>
@@ -298,6 +306,10 @@ export function FramingsPanel({
   useEffect(() => {
     if (!open) setSpotMenuOpen(false)
   }, [open])
+
+  useEffect(() => {
+    if (open && mode === 'immersive' && !editor) requestCoachTip('save')
+  }, [open, mode, editor])
 
   useEffect(() => {
     if (!spotMenuOpen) return

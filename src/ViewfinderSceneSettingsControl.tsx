@@ -26,6 +26,7 @@ import {
   OPEN_SCENE_PANEL_EVENT,
   type ImmersiveScenePanelId,
 } from './onboarding/immersiveTourUi'
+import { requestCoachTip } from './onboarding/coach/coachEvents'
 
 type ScenePanelId =
   | 'landscape'
@@ -182,9 +183,8 @@ export function ViewfinderSceneSettingsControl({
       if (!(target instanceof Element)) return
       if (rootRef.current?.contains(target)) return
       if (target.closest('[data-scene-settings-panel]')) return
-      // Immersive tour opens quality/sky/weather via events — do not dismiss
-      // those panels when the coach card / scrim receives the click.
-      if (target.closest('.onboarding-tour-root')) return
+      // "Compris" on the coach card explaining this panel must not close it.
+      if (target.closest('.coach-card')) return
       closeAll()
     }
     window.addEventListener('pointerdown', onPointerDown)
@@ -192,6 +192,10 @@ export function ViewfinderSceneSettingsControl({
       window.removeEventListener('pointerdown', onPointerDown)
     }
   }, [chromeOpen, closeAll])
+
+  useEffect(() => {
+    if (panel === 'quality' || panel === 'sky') requestCoachTip(panel)
+  }, [panel])
 
   useEffect(() => {
     if (!showingMenu) return

@@ -7,6 +7,7 @@ import {
   type PointerEvent,
 } from 'react'
 import { useT } from './i18n'
+import { useCoachTrigger } from './onboarding/coach/useCoachTrigger'
 
 type PlHeatmapControlProps = {
   enabled: boolean
@@ -61,6 +62,7 @@ export function PlHeatmapControl({
   onLegendOpenChange,
 }: PlHeatmapControlProps) {
   const tr = useT()
+  const coach = useCoachTrigger('pl')
   const trackRef = useRef<HTMLDivElement | null>(null)
   const draggingRef = useRef(false)
   // Local value so the thumb tracks the pointer without waiting on App re-render.
@@ -186,7 +188,12 @@ export function PlHeatmapControl({
               : tr('map.pl.toggleOff')
         }
         title={loading ? tr('map.pl.loading') : tr('map.pl.title')}
-        onClick={() => onEnabledChange(!enabled)}
+        onPointerEnter={coach.onPointerEnter}
+        onPointerLeave={coach.onPointerLeave}
+        onClick={() => {
+          onEnabledChange(!enabled)
+          coach.onActivate()
+        }}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="4" />

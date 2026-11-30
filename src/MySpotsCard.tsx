@@ -1,6 +1,7 @@
 import { useMemo, useState, type DragEvent, type MouseEvent } from 'react'
 import { useT } from './i18n'
 import { MobileRailChrome } from './MobileRailChrome'
+import { useCoachTrigger } from './onboarding/coach/useCoachTrigger'
 import type { PersonalSpot, PersonalSpotFolder } from './personalSpots'
 import { CompactCloseIcon } from './psIcons'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
@@ -194,6 +195,7 @@ function stopRowSideEffect(event: MouseEvent) {
 
 export function MySpotsToggle({ open, onOpenChange }: MySpotsToggleProps) {
   const t = useT()
+  const coach = useCoachTrigger('spots')
   return (
     <div className="my-spots-control">
       <button
@@ -208,7 +210,12 @@ export function MySpotsToggle({ open, onOpenChange }: MySpotsToggleProps) {
         aria-controls="my-spots-rail"
         aria-label={t('spots.title')}
         title={t('spots.title')}
-        onClick={() => onOpenChange(!open)}
+        onPointerEnter={coach.onPointerEnter}
+        onPointerLeave={coach.onPointerLeave}
+        onClick={() => {
+          onOpenChange(!open)
+          coach.onActivate()
+        }}
       >
         <MapIcon />
       </button>

@@ -1962,13 +1962,6 @@ html.is-rail-resizing .my-events-rail {
   display: none;
 }
 
-/* Onboarding tour: radial is illustrative only — no clicks on spokes / red X. */
-.spot-action-marker--locked button {
-  opacity: 0.72;
-  cursor: default;
-  pointer-events: none;
-}
-
 .spot-action-marker--open .spot-action-marker__veil {
   opacity: 1;
   pointer-events: auto;

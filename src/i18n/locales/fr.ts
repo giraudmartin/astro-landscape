@@ -76,12 +76,12 @@ export const fr = {
       p2: 'Même famille d’outils que Sadr3D Horizon (alignements Lune / Soleil avec le paysage). Ici l’accent est sur le ciel profond, le Bortle estimé et la composition terrain.',
     },
     onboarding: {
-      hint: 'Revois les slides de présentation ou le guidage complet (carte puis immersif).',
+      hint: 'Revois les slides de présentation ou réaffiche les conseils de la carte et de l’immersif.',
       replayIntro: 'Revoir l’introduction',
       replayIntroHint: 'Relance les 3 slides de présentation de Sphere.',
       replayTour: 'Revoir le guidage',
       replayTourHint:
-        'Relance le parcours complet : spot Mirador, panels, puis viseur et cadrage en immersif.',
+        'Réaffiche les conseils de la carte (marqueur, spots, cadrages, pollution lumineuse) et de l’immersif (viseur, modes, réglages, météo) au fil de tes actions.',
     },
     attributions: {
       hint: 'Sources de données et contenus tiers utilisés par l’app (cartes, catalogues, météo, licences).',
@@ -154,145 +154,88 @@ export const fr = {
     dotsAria: 'Progression de l’introduction',
     slideN: 'Slide {n}',
     tour: {
-      skip: 'Passer le guidage',
-      progress: 'Étape {current} / {total}',
       spotName: 'Mirador de Los Andenes',
-      cta: {
-        next: 'Continuer',
-        place: 'Placer le spot',
-        addFraming: 'Ajouter le cadrage',
-        immersive: 'Ouvrir l’immersif',
-        finish: 'Terminer',
-      },
       exampleFramingName: 'Mirador · exemple',
-      steps: {
-        welcome: {
-          title: 'Créons ton premier spot',
-          body: 'Pour l’onboarding, on t’emmène à La Palma, au Mirador de Los Andenes, sous l’un des ciels les plus sombres d’Europe !',
-          body2: 'Créons notre premier marqueur.',
-        },
-        place: {
-          title: 'Création du spot',
-          bodyDesktop:
-            'Sur ordinateur : clic droit sur la carte (Ctrl+clic sur Mac) pour poser le pin.',
-          bodyDesktop2:
-            'Ici on place Mirador de Los Andenes pour toi. Clique « Placer le spot ».',
-          bodyMobile: 'Sur mobile : appui long sur la carte pour poser le pin.',
-          bodyMobile2:
-            'Ici on place Mirador de Los Andenes pour toi. Touche « Placer le spot ».',
-          bodyAfter: 'Le marker est en place. Continue pour voir les actions autour.',
-        },
-        panels: {
-          title: 'Overview, météo et ciel',
-          body: 'À gauche : l’overview (lieu, date, heure), la météo, et l’indice Bortle / pollution lumineuse pour ce spot.',
-          bodyMobile:
-            'Le panneau du haut (glisse depuis le haut de l’écran) : overview (lieu, date, heure), météo, et indice Bortle / pollution lumineuse pour ce spot.',
-        },
-        pl: {
-          title: 'Pollution lumineuse sur la carte',
-          body: 'Ce bouton (à droite) active la heatmap de pollution lumineuse. Utile pour choisir un ciel vraiment sombre.',
-          bodyMobile:
-            'Ce bouton dans la pile à droite active la heatmap de pollution lumineuse. Utile pour choisir un ciel vraiment sombre.',
-        },
-        spots: {
-          title: 'Tes spots',
-          body: 'À droite, ouvre Mes spots pour retrouver, renommer ou masquer tes points enregistrés.',
-          bodyMobile:
-            'Voici ta liste en bas. Tu peux y retrouver, renommer ou masquer tes points enregistrés.',
-        },
-        framings: {
-          title: 'Tes cadrages',
-          body: 'Juste en dessous du bouton spots : les cadrages sauvegardés (composition, date, point de vue) pour rejouer une scène.',
-          bodyMobile:
-            'Voici tes cadrages sauvegardés (composition, date, point de vue) pour rejouer une scène.',
-        },
-        exampleFraming: {
-          title: 'Un cadrage d’exemple',
-          body: 'On ajoute un cadrage d’exemple sur Mirador de Los Andenes, pour voir comment les compositions sauvegardées apparaissent ici.',
-          bodyAfter:
-            'Le voici dans la liste. Tu pourras le rouvrir plus tard pour rejouer la scène.',
-        },
-        marker: {
-          title: 'Actions du marqueur',
-          body: 'Le menu radial est ouvert sur le marker. Voici ce que fait chaque action :',
-          bodyDesktop:
-            'Le menu radial est ouvert sur le marker. Voici ce que fait chaque action :',
-          actions: {
-            street: {
-              label: 'Street View',
-              hint: 'Ouvre Google Street View au sol, pour voir l’accès et le terrain.',
-            },
-            immersive: {
-              label: 'Immersif',
-              hint: 'Vue immersive en 3D avec le relief pour planifier tes photos.',
-            },
-            skyFlat: {
-              label: 'Ciel plat',
-              hint: 'La même vue, mais sans le sol : utile pour tester le ciel seul.',
-            },
-            edit: {
-              label: 'Modifier',
-              hint: 'Renomme ou ajuste le spot enregistré.',
-            },
+    },
+    coach: {
+      gotIt: 'Compris',
+      close: 'Fermer le conseil',
+      marker: {
+        title: 'Ton spot sur la carte',
+        body: 'Clique sur le marqueur pour ouvrir ses actions :',
+        bodyMobile: 'Touche le marqueur pour ouvrir ses actions :',
+        actions: {
+          street: {
+            label: 'Street View',
+            hint: 'Ouvre Google Street View au sol, pour voir l’accès et le terrain.',
+          },
+          immersive: {
+            label: 'Immersif',
+            hint: 'Vue immersive en 3D avec le relief pour planifier tes photos.',
+          },
+          skyFlat: {
+            label: 'Ciel plat',
+            hint: 'La même vue, mais sans le sol : utile pour tester le ciel seul.',
+          },
+          edit: {
+            label: 'Modifier',
+            hint: 'Renomme ou ajuste le spot enregistré.',
           },
         },
-        done: {
-          title: 'Direction l’immersif',
-          body: 'La carte est vue. Prochaine étape : la vue immersive pour cadrer avec le relief et le ciel.',
-          body2:
-            'On ouvre notre spot en immersif pour la suite du guidage (viseur, modes, réglages, sauvegarde).',
-        },
       },
-    },
-    immersiveTour: {
-      skip: 'Passer le guidage',
-      progress: 'Étape {current} / {total}',
-      cta: {
-        next: 'Continuer',
-        finish: 'Terminer',
+      spots: {
+        title: 'Mes spots',
+        body: 'Retrouve, renomme ou masque tes points enregistrés. Pour en créer un, clic droit sur la carte (Ctrl+clic sur Mac).',
+        bodyMobile:
+          'Retrouve, renomme ou masque tes points enregistrés. Pour en créer un, appui long sur la carte.',
       },
-      steps: {
-        viewfinder: {
-          title: 'Le viseur',
-          body: 'En haut : focale, format de capteur et orientation. C’est ici que tu règles le cadre optique de ta composition.',
-        },
-        modes: {
-          title: 'Explore les différents modes',
-          body: 'Mode libre pour explorer sans cadre. Photo pour un viseur DSLR. Pano pour un balayage multi-prises. Timelapse pour planifier, animer et voir le rendu vidéo !',
-        },
-        quality: {
-          title: 'Qualité du terrain',
-          body: 'Regarde en haut à droite : le bouton Réglages. On l’ouvre sur Qualité pour choisir la résolution du relief. Plus c’est fin, plus le téléchargement est lourd.',
-          bodyMobile:
-            'En haut dans la barre : le bouton Réglages. On l’ouvre sur Qualité pour choisir la résolution du relief. Plus c’est fin, plus le téléchargement est lourd.',
-        },
-        sky: {
-          title: 'Ciel et ambiance',
-          body: 'Toujours dans Réglages → Ciel : pollution lumineuse, atmosphère, lumière de la Lune, lumière zodiacale. Active ou ajuste ce que tu veux pour simuler la nuit au mieux.',
-          bodyMobile:
-            'Toujours dans Réglages, onglet Ciel : pollution lumineuse, atmosphère, lumière de la Lune, lumière zodiacale. Active ou ajuste ce que tu veux pour simuler la nuit au mieux.',
-        },
-        weather: {
-          title: 'Météo et nuages',
-          body: 'Regarde en haut à droite : le bouton Météo (nuage). On l’ouvre et on active une simulation avec des nuages bas en exemple : tu vois tout de suite l’effet sur le paysage et le ciel. Les nuages interagissent aussi avec la pollution lumineuse.',
-          bodyMobile:
-            'En haut dans la barre : le bouton Météo (nuage). On l’ouvre et on active une simulation avec des nuages bas en exemple : tu vois tout de suite l’effet sur le paysage et le ciel. Les nuages interagissent aussi avec la pollution lumineuse.',
-        },
-        save: {
-          title: 'Enregistre un cadrage',
-          body: 'Ouvre Cadrages, puis Enregistrer pour garder la composition (orientation, focale, date). Tu pourras la rejouer plus tard depuis la carte.',
-          bodyMobile:
-            'Ouvre Cadrages (en haut), puis Enregistrer pour garder la composition (orientation, focale, date). Tu pourras la rejouer plus tard depuis la carte.',
-        },
-        done: {
-          title: 'Guidage terminé',
-          body: 'Tu as le parcours complet : carte, viseur, modes, réglages et sauvegarde. Explore, compose, et reviens quand tu veux.',
-          body2: 'Tu peux tout relancer depuis Réglages → Onboarding.',
-          bodyMobile:
-            'Tu as le parcours complet : carte, viseur, modes, réglages et sauvegarde. Explore, compose, et reviens quand tu veux.',
-          bodyMobile2:
-            'Tu peux tout relancer depuis Paramètres → Onboarding (tiroir du haut).',
-        },
+      framings: {
+        title: 'Mes cadrages',
+        body: 'Tes compositions sauvegardées (date, heure, point de vue). Clique sur un cadrage pour rejouer la scène. Le Mirador en a un d’exemple.',
+        bodyMobile:
+          'Tes compositions sauvegardées (date, heure, point de vue). Touche un cadrage pour rejouer la scène. Le Mirador en a un d’exemple.',
+      },
+      pl: {
+        title: 'Pollution lumineuse',
+        body: 'Affiche la heatmap de pollution lumineuse sur la carte. Les zones les plus sombres donnent les meilleurs ciels.',
+        bodyMobile:
+          'Affiche la heatmap de pollution lumineuse sur la carte. Les zones les plus sombres donnent les meilleurs ciels.',
+      },
+      viewfinder: {
+        title: 'Le viseur',
+        body: 'En haut : focale, format de capteur et orientation. C’est le cadre optique de ta composition. Clique dessus pour le régler.',
+        bodyMobile:
+          'La pastille en haut montre focale, capteur et orientation. Touche-la pour ouvrir le viseur et ses modes.',
+      },
+      modes: {
+        title: 'Les modes de prise de vue',
+        body: 'Libre pour explorer sans cadre. Photo pour un viseur d’appareil. Pano pour un balayage multi-prises. Timelapse pour planifier et prévisualiser la séquence.',
+        bodyMobile:
+          'Libre pour explorer sans cadre. Photo pour un viseur d’appareil. Pano pour un balayage multi-prises. Timelapse pour planifier et prévisualiser la séquence.',
+      },
+      quality: {
+        title: 'Qualité du relief',
+        body: 'Choisis la résolution du terrain. Plus c’est fin, plus le téléchargement est lourd. Baisse-la si la scène met du temps à charger.',
+        bodyMobile:
+          'Choisis la résolution du terrain. Plus c’est fin, plus le téléchargement est lourd. Baisse-la si la scène met du temps à charger.',
+      },
+      sky: {
+        title: 'Ciel et ambiance',
+        body: 'Pollution lumineuse, atmosphère, lumière de la Lune, airglow et lumière zodiacale. Ajuste-les pour coller à la nuit que tu prépares.',
+        bodyMobile:
+          'Pollution lumineuse, atmosphère, lumière de la Lune, airglow et lumière zodiacale. Ajuste-les pour coller à la nuit que tu prépares.',
+      },
+      weather: {
+        title: 'Météo',
+        body: 'Active la simulation pour voir les nuages dans la scène. En mode Prévisions, ils suivent Open-Meteo pour la date et l’heure de la timeline. En mode Personnalisée, tu règles toi-même chaque couche. Les nuages interagissent aussi avec la pollution lumineuse.',
+        bodyMobile:
+          'Active la simulation pour voir les nuages dans la scène. En mode Prévisions, ils suivent Open-Meteo pour la date et l’heure de la timeline. En mode Personnalisée, tu règles toi-même chaque couche.',
+      },
+      save: {
+        title: 'Enregistre un cadrage',
+        body: 'Enregistrer garde la composition actuelle (orientation, focale, date et heure). Il faut être en Photo, Pano ou Timelapse. Tu la retrouves ensuite dans Cadrages, sur la carte comme ici.',
+        bodyMobile:
+          'Enregistrer garde la composition actuelle (orientation, focale, date et heure). Il faut être en Photo, Pano ou Timelapse. Tu la retrouves ensuite dans Cadrages, sur la carte comme ici.',
       },
     },
     slides: {

@@ -1,9 +1,8 @@
 import { civilDayStartUtcMs } from '../celestial'
 
 /**
- * Demo site for the interactive onboarding tour — Mirador de Los Andenes (La Palma).
- * Look matches the Mirador night composition used in the immersive guide
- * (valley to the south, Milky Way up).
+ * Demo spot seeded on first launch: Mirador de Los Andenes (La Palma).
+ * Look matches the example framing (valley to the south, Milky Way up).
  */
 export const TOUR_DEMO_SPOT = {
   lat: 28.7611,
@@ -14,19 +13,9 @@ export const TOUR_DEMO_SPOT = {
   zoom: 13.5,
 } as const
 
-/** Civil night for the tour scene + example framing (local at Mirador). */
+/** Civil night of the example framing (local at Mirador). */
 export const TOUR_DEMO_DATE = '2027-05-08'
 export const TOUR_DEMO_LOCAL_HOUR = 1
-
-/**
- * Airglow look for the immersive guide: on, green hue, structured waves.
- * Matches Settings → Ciel (Amount / Teinte Vert / Structure Vagues).
- */
-export const TOUR_DEMO_AIRGLOW = {
-  amount: 0.8,
-  hue: 0,
-  waves: 0.85,
-} as const
 
 /** UTC ms for TOUR_DEMO_DATE at TOUR_DEMO_LOCAL_HOUR, civil local at lon. */
 export function tourDemoUtcMs(lon: number = TOUR_DEMO_SPOT.lon): number {

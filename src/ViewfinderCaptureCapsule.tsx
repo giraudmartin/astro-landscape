@@ -22,7 +22,8 @@ import type { TimelapsePlan } from './timelapse'
 import { ViewfinderCameraPanel } from './ViewfinderCameraPanel'
 import { ViewfinderPanoramaPanel } from './ViewfinderPanoramaPanel'
 import { ViewfinderTimelapsePanel } from './ViewfinderTimelapsePanel'
-import { EXPAND_CAPTURE_BAR_EVENT } from './onboarding/immersiveTourUi'
+import { requestCoachTip } from './onboarding/coach/coachEvents'
+import { useCoachTrigger } from './onboarding/coach/useCoachTrigger'
 
 /** Opens / expands the existing TimelineDock (kept for other chrome). */
 export const EXPAND_TIMELINE_EVENT = 'astro-planner:expand-timeline'
@@ -107,14 +108,7 @@ export function ViewfinderCaptureCapsule({
   const frameModeRef = useRef(frameMode)
   frameModeRef.current = frameMode
   const showFullBar = !compact || barExpanded
-
-  useEffect(() => {
-    const onExpand = () => {
-      if (compact) setBarExpanded(true)
-    }
-    window.addEventListener(EXPAND_CAPTURE_BAR_EVENT, onExpand)
-    return () => window.removeEventListener(EXPAND_CAPTURE_BAR_EVENT, onExpand)
-  }, [compact])
+  const coach = useCoachTrigger('modes')
 
   const collapseChrome = () => {
     setSettingsPanel(null)
@@ -129,6 +123,10 @@ export function ViewfinderCaptureCapsule({
   useEffect(() => {
     if (!compact) setBarExpanded(false)
   }, [compact])
+
+  useEffect(() => {
+    if (compact && barExpanded) requestCoachTip('modes')
+  }, [compact, barExpanded])
 
   useEffect(() => {
     // Only notify on open — sticky Timelapse save kind lives in ImmersiveView.
@@ -146,6 +144,7 @@ export function ViewfinderCaptureCapsule({
       const target = event.target as Node | null
       if (!target) return
       if (rootRef.current?.contains(target)) return
+      if (target instanceof Element && target.closest('.coach-card')) return
       collapseChrome()
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -208,6 +207,7 @@ export function ViewfinderCaptureCapsule({
   }
 
   const applyFrameMode = (mode: ViewfinderFrameMode) => {
+    coach.onActivate()
     onFrameModeChange(mode)
     if (mode === 'pano') {
       // Pano → carte réglages panorama.
@@ -219,6 +219,7 @@ export function ViewfinderCaptureCapsule({
   }
 
   const openTimelapse = () => {
+    coach.onActivate()
     // Timelapse always frames a single photo shot — leave Libre / Pano.
     if (frameMode !== 'dslr') onFrameModeChange('dslr')
     openPanel('timelapse')
@@ -275,6 +276,7 @@ export function ViewfinderCaptureCapsule({
           }
           aria-haspopup="dialog"
           title={t('viewfinder.capture.cameraSettings', { summary })}
+          data-tour-anchor="vf-lens"
           onClick={openCameraFromPill}
         >
           <CameraBodyIcon size={16} />
@@ -304,6 +306,8 @@ export function ViewfinderCaptureCapsule({
           <div
             className="vf-capture-capsule__tour-modes"
             data-tour-anchor="vf-modes"
+            onPointerEnter={coach.onPointerEnter}
+            onPointerLeave={coach.onPointerLeave}
           >
             <div className="vf-capture-capsule__divider" aria-hidden="true" />
 

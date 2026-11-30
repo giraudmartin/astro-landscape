@@ -74,12 +74,12 @@ export const en = {
       p2: 'Same family of tools as Sadr3D Horizon (Moon / Sun alignments with the landscape). Here the focus is on deep sky, the estimated Bortle class and terrain composition.',
     },
     onboarding: {
-      hint: 'Replay the intro slides or the full guided tour (map then immersive).',
+      hint: 'Replay the intro slides or show the map and immersive tips again.',
       replayIntro: 'Replay the introduction',
       replayIntroHint: 'Opens Sphere’s three intro slides again.',
-      replayTour: 'Replay the guided tour',
+      replayTour: 'Replay the guidance',
       replayTourHint:
-        'Restarts the full walkthrough: Mirador spot, panels, then viewfinder and framing in immersive.',
+        'Shows the map tips (marker, spots, framings, light pollution) and immersive tips (viewfinder, modes, settings, weather) again as you use each feature.',
     },
     attributions: {
       hint: 'Data sources and third-party content used by the app (maps, catalogs, weather, licenses).',
@@ -152,145 +152,88 @@ export const en = {
     dotsAria: 'Introduction progress',
     slideN: 'Slide {n}',
     tour: {
-      skip: 'Skip the tour',
-      progress: 'Step {current} / {total}',
       spotName: 'Mirador de Los Andenes',
-      cta: {
-        next: 'Continue',
-        place: 'Place the spot',
-        addFraming: 'Add example framing',
-        immersive: 'Open immersive',
-        finish: 'Done',
-      },
       exampleFramingName: 'Mirador · example',
-      steps: {
-        welcome: {
-          title: 'Let’s create your first spot',
-          body: 'For the onboarding we’ll take you to La Palma at the Mirador de Los Andenes under one of the darkest skies in Europe!',
-          body2: 'Let’s create our first marker.',
-        },
-        place: {
-          title: 'Creating the spot',
-          bodyDesktop:
-            'On desktop: right-click the map (Control-click on Mac) to place the pin.',
-          bodyDesktop2:
-            'Here we’ll place Mirador de Los Andenes for you. Click “Place the spot”.',
-          bodyMobile: 'On mobile: long-press the map to place the pin.',
-          bodyMobile2:
-            'Here we’ll place Mirador de Los Andenes for you. Tap “Place the spot”.',
-          bodyAfter: 'The marker is in place. Continue to see the actions around it.',
-        },
-        panels: {
-          title: 'Overview, weather, and sky',
-          body: 'On the left: overview (place, date, time), weather, and the Bortle / light-pollution index for this spot.',
-          bodyMobile:
-            'The top panel (swipe down from the top of the screen): overview (place, date, time), weather, and the Bortle / light-pollution index for this spot.',
-        },
-        pl: {
-          title: 'Light pollution on the map',
-          body: 'This control (on the right) toggles the light-pollution heatmap. Handy when you want a truly dark sky.',
-          bodyMobile:
-            'This control in the right-hand stack toggles the light-pollution heatmap. Handy when you want a truly dark sky.',
-        },
-        spots: {
-          title: 'Your spots',
-          body: 'On the right, open My spots to find, rename, or hide your saved locations.',
-          bodyMobile:
-            'Here is your list at the bottom. You can find, rename, or hide your saved locations.',
-        },
-        framings: {
-          title: 'Your framings',
-          body: 'Just below the spots button: saved framings (composition, date, viewpoint) so you can replay a scene later.',
-          bodyMobile:
-            'Here are your saved framings (composition, date, viewpoint) so you can replay a scene.',
-        },
-        exampleFraming: {
-          title: 'An example framing',
-          body: 'We’ll add a sample framing on Mirador de Los Andenes so you can see how saved compositions show up here.',
-          bodyAfter:
-            'There it is in the list. You can reopen it later to replay the scene.',
-        },
-        marker: {
-          title: 'Marker actions',
-          body: 'The radial menu is open on the marker. Here’s what each action does:',
-          bodyDesktop:
-            'The radial menu is open on the marker. Here’s what each action does:',
-          actions: {
-            street: {
-              label: 'Street View',
-              hint: 'Opens Google Street View at ground level. Check access and terrain.',
-            },
-            immersive: {
-              label: 'Immersive',
-              hint: '3D immersive view with terrain to plan your shots.',
-            },
-            skyFlat: {
-              label: 'Flat sky',
-              hint: 'Same view, but without the ground. Useful to test the sky alone.',
-            },
-            edit: {
-              label: 'Edit',
-              hint: 'Rename or adjust the saved spot.',
-            },
+    },
+    coach: {
+      gotIt: 'Got it',
+      close: 'Close tip',
+      marker: {
+        title: 'Your spot on the map',
+        body: 'Click the marker to open its actions:',
+        bodyMobile: 'Tap the marker to open its actions:',
+        actions: {
+          street: {
+            label: 'Street View',
+            hint: 'Opens Google Street View at ground level. Check access and terrain.',
+          },
+          immersive: {
+            label: 'Immersive',
+            hint: '3D immersive view with terrain to plan your shots.',
+          },
+          skyFlat: {
+            label: 'Flat sky',
+            hint: 'Same view, but without the ground. Useful to test the sky alone.',
+          },
+          edit: {
+            label: 'Edit',
+            hint: 'Rename or adjust the saved spot.',
           },
         },
-        done: {
-          title: 'Next: immersive',
-          body: 'You’ve seen the map. Next up: the immersive view to frame with terrain and sky.',
-          body2:
-            'We’ll open our spot in immersive for the rest of the guide (viewfinder, modes, settings, save).',
-        },
       },
-    },
-    immersiveTour: {
-      skip: 'Skip the guide',
-      progress: 'Step {current} / {total}',
-      cta: {
-        next: 'Continue',
-        finish: 'Done',
+      spots: {
+        title: 'My spots',
+        body: 'Find, rename or hide your saved locations. To create one, right-click the map (Control-click on Mac).',
+        bodyMobile:
+          'Find, rename or hide your saved locations. To create one, long-press the map.',
       },
-      steps: {
-        viewfinder: {
-          title: 'The viewfinder',
-          body: 'At the top: focal length, sensor format, and orientation. This is where you set the optical frame for your composition.',
-        },
-        modes: {
-          title: 'Explore the different modes',
-          body: 'Free mode to explore without a frame. Photo for a DSLR viewfinder. Pano for a multi-shot sweep. Timelapse to plan, animate, and preview the video look!',
-        },
-        quality: {
-          title: 'Terrain quality',
-          body: 'Look top-right: the Settings button. We open Quality so you can pick terrain resolution. Finer detail means a heavier download.',
-          bodyMobile:
-            'In the top bar: the Settings button. We open Quality so you can pick terrain resolution. Finer detail means a heavier download.',
-        },
-        sky: {
-          title: 'Sky and atmosphere',
-          body: 'Still in Settings → Sky: light pollution, atmosphere, moonlight, and zodiacal light. Turn on or tweak what you want to best simulate the night.',
-          bodyMobile:
-            'Still in Settings, Sky tab: light pollution, atmosphere, moonlight, and zodiacal light. Turn on or tweak what you want to best simulate the night.',
-        },
-        weather: {
-          title: 'Weather and clouds',
-          body: 'Look at the top right: the Weather button (cloud). We open it and turn on a simulation with low clouds as an example so you can see the effect on landscape and sky right away. Clouds also interact with light pollution.',
-          bodyMobile:
-            'At the top of the bar: the Weather button (cloud). We open it and turn on a simulation with low clouds as an example so you can see the effect on landscape and sky right away. Clouds also interact with light pollution.',
-        },
-        save: {
-          title: 'Save a framing',
-          body: 'Open Framings, then Save to keep the composition (look, focal length, date). You can replay it later from the map.',
-          bodyMobile:
-            'Open Framings (at the top), then Save to keep the composition (look, focal length, date). You can replay it later from the map.',
-        },
-        done: {
-          title: 'Tour complete',
-          body: 'You’ve finished the full guide: map, viewfinder, modes, settings, and save. Explore, compose, and come back anytime.',
-          body2: 'You can replay it all from Settings → Onboarding.',
-          bodyMobile:
-            'You’ve finished the full guide: map, viewfinder, modes, settings, and save. Explore, compose, and come back anytime.',
-          bodyMobile2:
-            'You can replay it all from Settings → Onboarding (top drawer).',
-        },
+      framings: {
+        title: 'My framings',
+        body: 'Your saved compositions (date, time, viewpoint). Click a framing to replay the scene. The Mirador comes with an example.',
+        bodyMobile:
+          'Your saved compositions (date, time, viewpoint). Tap a framing to replay the scene. The Mirador comes with an example.',
+      },
+      pl: {
+        title: 'Light pollution',
+        body: 'Shows the light-pollution heatmap on the map. The darkest areas give the best skies.',
+        bodyMobile:
+          'Shows the light-pollution heatmap on the map. The darkest areas give the best skies.',
+      },
+      viewfinder: {
+        title: 'The viewfinder',
+        body: 'At the top: focal length, sensor format and orientation. This is the optical frame of your composition. Click it to adjust.',
+        bodyMobile:
+          'The pill at the top shows focal length, sensor and orientation. Tap it to open the viewfinder and its modes.',
+      },
+      modes: {
+        title: 'Shooting modes',
+        body: 'Free to explore without a frame. Photo for a camera viewfinder. Pano for a multi-shot sweep. Timelapse to plan and preview the sequence.',
+        bodyMobile:
+          'Free to explore without a frame. Photo for a camera viewfinder. Pano for a multi-shot sweep. Timelapse to plan and preview the sequence.',
+      },
+      quality: {
+        title: 'Terrain quality',
+        body: 'Pick the terrain resolution. Finer detail means a heavier download. Lower it if the scene takes long to load.',
+        bodyMobile:
+          'Pick the terrain resolution. Finer detail means a heavier download. Lower it if the scene takes long to load.',
+      },
+      sky: {
+        title: 'Sky and mood',
+        body: 'Light pollution, atmosphere, moonlight, airglow and zodiacal light. Tune them to match the night you are planning.',
+        bodyMobile:
+          'Light pollution, atmosphere, moonlight, airglow and zodiacal light. Tune them to match the night you are planning.',
+      },
+      weather: {
+        title: 'Weather',
+        body: 'Turn on the simulation to see clouds in the scene. In Forecast mode they follow Open-Meteo for the timeline date and time. In Custom mode you set each layer yourself. Clouds also interact with light pollution.',
+        bodyMobile:
+          'Turn on the simulation to see clouds in the scene. In Forecast mode they follow Open-Meteo for the timeline date and time. In Custom mode you set each layer yourself.',
+      },
+      save: {
+        title: 'Save a framing',
+        body: 'Save keeps the current composition (orientation, focal length, date and time). It needs Photo, Pano or Timelapse mode. You find it again in Framings, on the map as well as here.',
+        bodyMobile:
+          'Save keeps the current composition (orientation, focal length, date and time). It needs Photo, Pano or Timelapse mode. You find it again in Framings, on the map as well as here.',
       },
     },
     slides: {

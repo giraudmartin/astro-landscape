@@ -133,8 +133,6 @@ import {
 import {
   CLOSE_CELESTIAL_SEARCH_EVENT,
   openImmersiveScenePanel,
-  TOUR_DEMO_SKY_EVENT,
-  TOUR_DEMO_WEATHER_EVENT,
 } from './onboarding/immersiveTourUi'
 import { fetchWeatherForecast } from './weatherForecast'
 import {
@@ -711,56 +709,9 @@ export function ImmersiveView({
 
   useEffect(() => {
     if (!active) return
-    const onTourWeather = () => {
-      setWeatherSettings((prev) => ({
-        ...prev,
-        enabled: true,
-        followForecast: false,
-        animateClouds: true,
-        low: {
-          ...prev.low,
-          enabled: true,
-          cover: Math.max(prev.low.cover, 70),
-          densityPct: Math.max(prev.low.densityPct, 100),
-          /* Tour demo: keep low deck at 1 km so it reads against the ridges. */
-          altKm: 1,
-        },
-        mid: { ...prev.mid, enabled: false, cover: 0 },
-        high: { ...prev.high, enabled: false, cover: 0 },
-        forecast: null,
-      }))
-    }
-    const onTourSky = (event: Event) => {
-      const detail = (event as CustomEvent<{
-        amount?: number
-        hue?: number
-        waves?: number
-      }>).detail
-      const amount = clampAirglowAmount(detail?.amount ?? 0.8)
-      const hue = clampAirglowHue(detail?.hue ?? 0)
-      const waves = clampAirglowWaves(detail?.waves ?? 0.85)
-      setAirglowAmount(amount)
-      setAirglowHue(hue)
-      setAirglowWaves(waves)
-      setShowMilkyWay(true)
-      setShowConstellations(true)
-      patchAppSettings({
-        immersive: {
-          airglowAmount: amount,
-          airglowHue: hue,
-          airglowWaves: waves,
-          showMilkyWay: true,
-          showConstellations: true,
-        },
-      })
-    }
     const onCloseCelestialSearch = () => setCelestialSearchOpen(false)
-    window.addEventListener(TOUR_DEMO_WEATHER_EVENT, onTourWeather)
-    window.addEventListener(TOUR_DEMO_SKY_EVENT, onTourSky)
     window.addEventListener(CLOSE_CELESTIAL_SEARCH_EVENT, onCloseCelestialSearch)
     return () => {
-      window.removeEventListener(TOUR_DEMO_WEATHER_EVENT, onTourWeather)
-      window.removeEventListener(TOUR_DEMO_SKY_EVENT, onTourSky)
       window.removeEventListener(
         CLOSE_CELESTIAL_SEARCH_EVENT,
         onCloseCelestialSearch,

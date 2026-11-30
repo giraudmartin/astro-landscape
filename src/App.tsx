@@ -13,46 +13,12 @@ import {
   OPEN_BUG_REPORT_EVENT,
   OPEN_MAP_SETTINGS_EVENT,
 } from './MapSettingsPanel'
-import {
-  hasSeenOnboardingIntro,
-  ONBOARDING_INTRO_COMPLETE_EVENT,
-  openOnboardingIntro,
-  openOnboardingTour,
-  type OnboardingCompleteReason,
-} from './onboarding'
-import { OnboardingTour } from './onboarding/OnboardingTour'
-import { OnboardingImmersiveTour } from './onboarding/OnboardingImmersiveTour'
-import {
-  findExistingTourDemoSpot,
-  isSameTourDemoPlace,
-  TOUR_DEMO_DATE,
-  TOUR_DEMO_SPOT,
-  tourDemoUtcMs,
-} from './onboarding/tourDemoSpot'
-import {
-  clearTourMapFrame,
-  OPEN_ONBOARDING_TOUR_EVENT,
-  shouldStartTourAfterIntro,
-} from './onboarding/tourEvents'
-import {
-  PENDING_IMMERSIVE_TOUR_EVENT,
-  START_IMMERSIVE_TOUR_EVENT,
-  requestImmersiveTour,
-} from './onboarding/immersiveTourEvents'
-import {
-  applyImmersiveTourDemoSky,
-  openImmersiveScenePanel,
-} from './onboarding/immersiveTourUi'
-import {
-  hasSeenImmersiveTour,
-  markImmersiveTourSeen,
-} from './onboarding/immersiveTourStorage'
-import type { ImmersiveTourStepId } from './onboarding/immersiveTourSteps'
-import {
-  hasSeenOnboardingTour,
-  markOnboardingTourSeen,
-} from './onboarding/tourStorage'
-import type { TourStepId } from './onboarding/tourSteps'
+import { openOnboardingIntro, replayMapGuidance } from './onboarding'
+import { CoachHost } from './onboarding/coach/CoachHost'
+import { requestCoachTip } from './onboarding/coach/coachEvents'
+import { seedDemoIfFirstLaunch } from './onboarding/seedDemo'
+import { DEMO_FRAMING_NOTE } from './onboarding/seedDemoRules'
+import { TOUR_DEMO_SPOT } from './onboarding/tourDemoSpot'
 import {
   FramingsPanel,
   type FramingsEditorDraft,
@@ -110,12 +76,6 @@ import {
   type PersonalFraming,
 } from './personalFramings'
 import {
-  DEFAULT_FOCAL_LENGTH_MM,
-  DEFAULT_FRAME_ROLL_DEG,
-  DEFAULT_ORIENTATION,
-  DEFAULT_SENSOR_FORMAT,
-} from './lensFov'
-import {
   createPersonalSpot,
   createPersonalSpotFolder,
   loadPersonalSpotsState,
@@ -130,7 +90,7 @@ import {
   type PersonalSpot,
   type PersonalSpotFolder,
 } from './personalSpots'
-import { DEFAULT_MAP_VIEW, TRIPOD_HEIGHT_M } from './presets'
+import { DEFAULT_MAP_VIEW } from './presets'
 import {
   installThreeGameTestHooks,
   qaUtcForSite,
@@ -264,16 +224,23 @@ export default function App() {
   const [plHeatmapEnabled, setPlHeatmapEnabled] = useState(
     savedMap.plHeatmapEnabled,
   )
-  const plHeatmapEnabledRef = useRef(plHeatmapEnabled)
-  plHeatmapEnabledRef.current = plHeatmapEnabled
-  /** Snapshot PL toggle when a map tour starts — restore on close. */
-  const plHeatmapBeforeTourRef = useRef<boolean | null>(null)
   const [plHeatmapOpacity, setPlHeatmapOpacity] = useState(
     savedMap.plHeatmapOpacity,
   )
   const [plLegendOpen, setPlLegendOpen] = useState(false)
   const [addressSearchOpen, setAddressSearchOpen] = useState(false)
-  const [spot, setSpot] = useState<SpotState | null>(null)
+  const [demoSeed] = useState(seedDemoIfFirstLaunch)
+  const [spot, setSpot] = useState<SpotState | null>(() =>
+    demoSeed
+      ? {
+          lat: demoSeed.spot.lat,
+          lon: demoSeed.spot.lon,
+          heightM: demoSeed.spot.heightM ?? TOUR_DEMO_SPOT.heightM,
+          bearingDeg: demoSeed.spot.bearingDeg,
+          pitchDeg: demoSeed.spot.pitchDeg,
+        }
+      : null,
+  )
   const [bortleSample, setBortleSample] = useState<LightPollutionSample | null>(
     null,
   )
@@ -285,7 +252,10 @@ export default function App() {
   const [mySpotsOpen, setMySpotsOpen] = useState(false)
   const [framingsOpen, setFramingsOpen] = useState(false)
   const [mapRailWidthPx, setMapRailWidthPx] = useState(loadMapRailWidthPx)
-  const [initialPersonalSpots] = useState(loadPersonalSpotsState)
+  const [initialPersonalSpots] = useState(() => {
+    const state = loadPersonalSpotsState()
+    return demoSeed ? { ...state, spots: [demoSeed.spot, ...state.spots] } : state
+  })
   const [personalSpots, setPersonalSpots] = useState<PersonalSpot[]>(
     initialPersonalSpots.spots,
   )
@@ -294,9 +264,15 @@ export default function App() {
   >(initialPersonalSpots.folders)
   const [selectedPersonalSpotId, setSelectedPersonalSpotId] = useState<
     string | null
-  >(null)
+  >(() => demoSeed?.spot.id ?? null)
   const [personalFramings, setPersonalFramings] = useState<PersonalFraming[]>(
-    () => loadPersonalFramings(),
+    () => {
+      const rows = loadPersonalFramings()
+      if (!demoSeed || rows.some((row) => row.note === DEMO_FRAMING_NOTE)) {
+        return rows
+      }
+      return upsertPersonalFraming(rows, demoSeed.framing)
+    },
   )
   const [framingsDisplay, setFramingsDisplay] = useState<'list' | 'calendar'>(
     'list',
@@ -326,10 +302,6 @@ export default function App() {
     null,
   )
   const [markerMenuOpen, setMarkerMenuOpen] = useState(false)
-  const [tourOpen, setTourOpen] = useState(false)
-  const [tourStepId, setTourStepId] = useState<TourStepId | null>(null)
-  const [immersiveTourPending, setImmersiveTourPending] = useState(false)
-  const [immersiveTourOpen, setImmersiveTourOpen] = useState(false)
 
   const [pendingSave, setPendingSave] = useState<PendingSave | null>(null)
   const [pendingSaveName, setPendingSaveName] = useState('')
@@ -411,7 +383,9 @@ export default function App() {
   const timelineLon = spot ? spot.lon : 0
   const clockIsUtc = spot == null
 
-  const [date, setDate] = useState(() => civilDateFromUtc(Date.now(), 0))
+  const [date, setDate] = useState(() =>
+    civilDateFromUtc(Date.now(), timelineLon),
+  )
   /** Wall-clock UTC (minute floor) — never a fixed 18:00, or globe/map disagree with “now”. */
   const [playheadUtcMs, setPlayheadUtcMs] = useState(() => {
     const now = Date.now()
@@ -454,307 +428,11 @@ export default function App() {
     })
   }, [personalSpots, personalSpotFolders])
 
-  useEffect(() => {
-    const onIntroComplete = (event: Event) => {
-      const reason = (event as CustomEvent<{ reason: OnboardingCompleteReason }>)
-        .detail?.reason
-      if (
-        reason &&
-        shouldStartTourAfterIntro(reason, hasSeenOnboardingTour())
-      ) {
-        window.setTimeout(() => setTourOpen(true), 280)
-      }
-    }
-    const onOpenTour = () => setTourOpen(true)
-    window.addEventListener(ONBOARDING_INTRO_COMPLETE_EVENT, onIntroComplete)
-    window.addEventListener(OPEN_ONBOARDING_TOUR_EVENT, onOpenTour)
-
-    // Intro already dismissed (pre-tour builds / prior visit): still offer the tour once.
-    let pending: number | undefined
-    if (hasSeenOnboardingIntro() && !hasSeenOnboardingTour()) {
-      pending = window.setTimeout(() => setTourOpen(true), 600)
-    }
-
-    return () => {
-      window.removeEventListener(
-        ONBOARDING_INTRO_COMPLETE_EVENT,
-        onIntroComplete,
-      )
-      window.removeEventListener(OPEN_ONBOARDING_TOUR_EVENT, onOpenTour)
-      if (pending != null) window.clearTimeout(pending)
-    }
-  }, [])
-
-  const onTourStepEnter = useCallback(
-    (stepId: TourStepId) => {
-      setTourStepId(stepId)
-      // Phone: top info drawer only on the panels step — always close otherwise.
-      if (isPhone) setInfoDrawerOpen(stepId === 'panels')
-      switch (stepId) {
-        case 'welcome':
-        case 'place':
-          if (plHeatmapBeforeTourRef.current === null) {
-            plHeatmapBeforeTourRef.current = plHeatmapEnabledRef.current
-          }
-          setMarkerMenuOpen(false)
-          setMySpotsOpen(false)
-          setFramingsOpen(false)
-          break
-        case 'panels':
-          setMarkerMenuOpen(false)
-          setMySpotsOpen(false)
-          setFramingsOpen(false)
-          setOverviewCollapsed(false)
-          break
-        case 'pl':
-          setMarkerMenuOpen(false)
-          setMySpotsOpen(false)
-          setFramingsOpen(false)
-          setPlHeatmapEnabled(true)
-          break
-        case 'spots':
-          setMarkerMenuOpen(false)
-          setFramingsOpen(false)
-          // Phone: tour points at the Mes spots icon first, then opens the sheet.
-          setMySpotsOpen(!isPhone)
-          break
-        case 'framings':
-          setMarkerMenuOpen(false)
-          setMySpotsOpen(false)
-          // Phone: same icon → sheet beat as spots.
-          setFramingsOpen(!isPhone)
-          break
-        case 'exampleFraming':
-          setMarkerMenuOpen(false)
-          setMySpotsOpen(false)
-          setFramingsOpen(true)
-          break
-        case 'marker':
-          setMySpotsOpen(false)
-          setFramingsOpen(false)
-          // Live radial on the map (phone + desktop). Card is explanations only.
-          setMarkerMenuOpen(true)
-          break
-        case 'done':
-          setMarkerMenuOpen(false)
-          setMySpotsOpen(false)
-          setFramingsOpen(false)
-          break
-        default:
-          break
-      }
-    },
-    [isPhone],
-  )
-
-  const onPhoneOpenSpots = useCallback(() => {
-    setMySpotsOpen(true)
-  }, [])
-
-  const onPhoneOpenFramings = useCallback(() => {
-    setFramingsOpen(true)
-  }, [])
-
-  /** Immersive night scene (Mirador demo look). Not used on the map — Open-Meteo needs “today”. */
-  const applyTourDemoClock = useCallback(() => {
-    const utcMs = tourDemoUtcMs(TOUR_DEMO_SPOT.lon)
-    setDate(TOUR_DEMO_DATE)
-    setPlayheadUtcMs(utcMs)
-  }, [])
-
-  /** Map half of the guide: civil “now” so weather / forecast panels populate. */
-  const applyTourMapClock = useCallback(() => {
-    const now = Math.floor(Date.now() / 60_000) * 60_000
-    setPlayheadUtcMs(now)
-    setDate(civilDateFromUtc(now, TOUR_DEMO_SPOT.lon))
-  }, [])
-
-  /** Tour immersive: Standard (one below Élevée) — lighter download for the guide. */
-  const applyTourTerrainQuality = useCallback(() => {
-    if (isPhone) return
-    patchAppSettings({
-      immersive: { terrainQuality: 'standard', terrainQualityChosen: true },
-    })
-    setTerrainQuality('standard')
-    setTerrainQualityChosen(true)
-    emitTerrainQualityChange('standard')
-  }, [isPhone])
-
-  const addTourExampleFraming = useCallback(() => {
-    const saved = findExistingTourDemoSpot(personalSpots)
-    if (!saved) return
-    // Keep the tour step, but never insert a second example (note or same name@Mirador).
-    const exampleName = t('onboarding.tour.exampleFramingName')
-    const already = personalFramings.some(
-      (row) =>
-        row.note === 'tour-example' ||
-        (row.name === exampleName && isSameTourDemoPlace(row.lat, row.lon)),
-    )
-    setFramingsOpen(true)
-    if (already) return
-    applyTourDemoClock()
-    const utcMs = tourDemoUtcMs(saved.lon)
-    const peakLocal = formatCivilLocalTimestamp(utcMs, saved.lon)
-    const framing = createPersonalFraming({
-      name: exampleName,
-      lat: saved.lat,
-      lon: saved.lon,
-      peakUtc: new Date(utcMs).toISOString(),
-      peakLocal,
-      localDate: civilDateFromUtc(utcMs, saved.lon),
-      spotId: saved.id,
-      spotName: saved.name,
-      heightM: saved.heightM,
-      view: {
-        frameMode: 'dslr',
-        focalMm: DEFAULT_FOCAL_LENGTH_MM,
-        orientation: DEFAULT_ORIENTATION,
-        sensorFormat: DEFAULT_SENSOR_FORMAT,
-        frameRollDeg: DEFAULT_FRAME_ROLL_DEG,
-        bearingDeg: TOUR_DEMO_SPOT.bearingDeg,
-        pitchDeg: TOUR_DEMO_SPOT.pitchDeg,
-        eyeHeightM: TRIPOD_HEIGHT_M,
-        panorama: null,
-        timelapse: null,
-      },
-      source: 'manual',
-      note: 'tour-example',
-    })
-    setPersonalFramings((prev) => {
-      const exists = prev.some(
-        (row) =>
-          row.note === 'tour-example' ||
-          (row.name === exampleName && isSameTourDemoPlace(row.lat, row.lon)),
-      )
-      if (exists) return prev
-      return upsertPersonalFraming(prev, framing)
-    })
-  }, [personalSpots, personalFramings, t, applyTourDemoClock])
-
-  const openTourImmersive = useCallback(() => {
-    requestImmersiveTour()
-    applyTourDemoClock()
-    applyTourTerrainQuality()
-    setSpot({
-      lat: TOUR_DEMO_SPOT.lat,
-      lon: TOUR_DEMO_SPOT.lon,
-      heightM: TOUR_DEMO_SPOT.heightM,
-      bearingDeg: TOUR_DEMO_SPOT.bearingDeg,
-      pitchDeg: TOUR_DEMO_SPOT.pitchDeg,
-    })
-    gateImmersiveEnter(() => {
-      setImmersiveLook({
-        bearingDeg: TOUR_DEMO_SPOT.bearingDeg,
-        pitchDeg: TOUR_DEMO_SPOT.pitchDeg,
-      })
-      setFlatTerrain(false)
-      setMode('ground')
-    })
-  }, [gateImmersiveEnter, applyTourDemoClock, applyTourTerrainQuality])
-
-  const onTourClose = useCallback((reason: 'skip' | 'finish') => {
-    markOnboardingTourSeen()
-    // One guide: skipping the map half abandons the whole walkthrough.
-    if (reason === 'skip') markImmersiveTourSeen()
-    track('onboarding_tour_done', { reason, half: 'map' })
-    setTourOpen(false)
-    setTourStepId(null)
-    setMarkerMenuOpen(false)
-    setInfoDrawerOpen(false)
-    setMySpotsOpen(false)
-    setFramingsOpen(false)
-    if (plHeatmapBeforeTourRef.current !== null) {
-      setPlHeatmapEnabled(plHeatmapBeforeTourRef.current)
-      plHeatmapBeforeTourRef.current = null
-    }
-    clearTourMapFrame()
-  }, [])
-
-  const onImmersiveTourStepEnter = useCallback(
-    (stepId: ImmersiveTourStepId) => {
-      if (stepId === 'save') {
-        setMySpotsOpen(false)
-        setFramingsEditor(null)
-        setFramingsOpen(true)
-        return
-      }
-      setFramingsOpen(false)
-    },
-    [],
-  )
-
-  const onImmersiveTourClose = useCallback((reason: 'skip' | 'finish') => {
-    // End of the single guide (map already marked when immersive opened).
-    markOnboardingTourSeen()
-    markImmersiveTourSeen()
-    track('onboarding_tour_done', { reason, half: 'immersive' })
-    setImmersiveTourOpen(false)
-    setImmersiveTourPending(false)
-    openImmersiveScenePanel(null)
-  }, [])
-
-  useEffect(() => {
-    const onPending = () => setImmersiveTourPending(true)
-    const onStart = () => {
-      setImmersiveTourPending(true)
-      applyTourDemoClock()
-      applyTourTerrainQuality()
-      // Always open the guide on Mirador with the demo look.
-      setSpot({
-        lat: TOUR_DEMO_SPOT.lat,
-        lon: TOUR_DEMO_SPOT.lon,
-        heightM: TOUR_DEMO_SPOT.heightM,
-        bearingDeg: TOUR_DEMO_SPOT.bearingDeg,
-        pitchDeg: TOUR_DEMO_SPOT.pitchDeg,
-      })
-      if (mode === 'ground') return
-      gateImmersiveEnter(() => {
-        setImmersiveLook({
-          bearingDeg: TOUR_DEMO_SPOT.bearingDeg,
-          pitchDeg: TOUR_DEMO_SPOT.pitchDeg,
-        })
-        setFlatTerrain(false)
-        setMode('ground')
-      })
-    }
-    window.addEventListener(PENDING_IMMERSIVE_TOUR_EVENT, onPending)
-    window.addEventListener(START_IMMERSIVE_TOUR_EVENT, onStart)
-    return () => {
-      window.removeEventListener(PENDING_IMMERSIVE_TOUR_EVENT, onPending)
-      window.removeEventListener(START_IMMERSIVE_TOUR_EVENT, onStart)
-    }
-  }, [mode, spot, gateImmersiveEnter, applyTourDemoClock, applyTourTerrainQuality])
-
-  useEffect(() => {
-    if (!immersiveTourPending) return
-    if (mode !== 'ground' || !immersiveTerrainReady) return
-    setImmersiveTourPending(false)
-    setImmersiveTourOpen(true)
-  }, [immersiveTourPending, mode, immersiveTerrainReady])
-
-  // Immersive guide: lock Mirador night (8 May 2027 01:00) + green structured airglow.
-  useEffect(() => {
-    if (!immersiveTourOpen) return
-    applyTourDemoClock()
-    const id = window.setTimeout(() => applyImmersiveTourDemoSky(), 120)
-    return () => window.clearTimeout(id)
-  }, [immersiveTourOpen, applyTourDemoClock])
-
-  // First-time: after map tour CTA we already set pending. Also catch
-  // users who open immersive once without having seen the immersive tour.
+  // Immersive coach: first look at the viewfinder once the terrain is up.
   useEffect(() => {
     if (mode !== 'ground' || !immersiveTerrainReady) return
-    if (immersiveTourOpen || immersiveTourPending) return
-    if (hasSeenImmersiveTour()) return
-    // Only auto-start if the map tour was already completed (intro path).
-    if (!hasSeenOnboardingTour()) return
-    setImmersiveTourPending(true)
-  }, [
-    mode,
-    immersiveTerrainReady,
-    immersiveTourOpen,
-    immersiveTourPending,
-  ])
+    requestCoachTip('viewfinder')
+  }, [mode, immersiveTerrainReady])
 
   useEffect(() => {
     savePersonalFramings(personalFramings)
@@ -890,26 +568,6 @@ export default function App() {
     setMode('orbit')
     setFlyToPersonalSpotId(saved.id)
   }, [])
-
-  /** Tour place step: create Mirador spot only if none already sits at that place. */
-  const placeTourDemoSpot = useCallback(() => {
-    applyTourMapClock()
-    const existing = findExistingTourDemoSpot(personalSpots)
-    if (existing) {
-      selectPersonalSpot(existing)
-      return
-    }
-    const saved = createPersonalSpot({
-      name: t('onboarding.tour.spotName'),
-      lat: TOUR_DEMO_SPOT.lat,
-      lon: TOUR_DEMO_SPOT.lon,
-      heightM: TOUR_DEMO_SPOT.heightM,
-      bearingDeg: TOUR_DEMO_SPOT.bearingDeg,
-      pitchDeg: TOUR_DEMO_SPOT.pitchDeg,
-    })
-    setPersonalSpots((prev) => upsertPersonalSpot(prev, saved))
-    selectPersonalSpot(saved)
-  }, [personalSpots, t, selectPersonalSpot, applyTourMapClock])
 
   /** Opening the pin panel: bind list selection if this pin matches a saved spot. */
   const activateWorkingPin = useCallback(() => {
@@ -1650,7 +1308,6 @@ export default function App() {
           onRequestEditSpot={onRequestEditSpot}
           markerMenuOpen={markerMenuOpen}
           onMarkerMenuOpenChange={setMarkerMenuOpen}
-          markerActionsLocked={tourOpen && tourStepId === 'marker'}
         />
       </div>
       {mountImmersive && spot != null ? (
@@ -1708,8 +1365,6 @@ export default function App() {
               setFramingsOpen(false)
               setFramingsEditor(null)
               mapFramingsReturnRef.current = null
-              setImmersiveTourOpen(false)
-              setImmersiveTourPending(false)
               setMode('orbit')
             }}
           />
@@ -1794,7 +1449,7 @@ export default function App() {
                 className="mobile-top-drawer__action"
                 onClick={() => {
                   setInfoDrawerOpen(false)
-                  openOnboardingTour()
+                  replayMapGuidance()
                 }}
               >
                 {t('settings.onboarding.replayTour')}
@@ -1816,7 +1471,7 @@ export default function App() {
 
       {!immersive && !isPhone ? (
         <div className="map-ui" aria-label={t('map.uiAria')}>
-          <div className="ov-anchor" data-tour-anchor="ov-anchor">
+          <div className="ov-anchor">
             <OverviewCard
               lat={observer.lat}
               lon={observer.lon}
@@ -2017,21 +1672,20 @@ export default function App() {
         onCancel={onTerrainQualityCancel}
       />
 
-      <OnboardingTour
-        open={tourOpen}
-        onClose={onTourClose}
-        onPlaceDemoSpot={placeTourDemoSpot}
-        onAddExampleFraming={addTourExampleFraming}
-        onOpenImmersive={openTourImmersive}
-        onStepEnter={onTourStepEnter}
-        onPhoneOpenSpots={onPhoneOpenSpots}
-        onPhoneOpenFramings={onPhoneOpenFramings}
-      />
-
-      <OnboardingImmersiveTour
-        open={immersiveTourOpen}
-        onClose={onImmersiveTourClose}
-        onStepEnter={onImmersiveTourStepEnter}
+      <CoachHost
+        scope={
+          terrainQualityPromptOpen ||
+          pendingSave != null ||
+          editingSpot != null ||
+          confirmDialog != null ||
+          folderDialog != null
+            ? null
+            : immersive
+              ? immersiveTerrainReady
+                ? 'immersive'
+                : null
+              : 'map'
+        }
       />
     </div>
   )

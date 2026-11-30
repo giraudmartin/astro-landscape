@@ -12,7 +12,7 @@ import { APP_COPYRIGHT, APP_NAME, APP_VERSION } from './appMeta'
 import { loadAppSettings, patchAppSettings } from './appSettings'
 import { BugReportCard } from './BugReportCard'
 import { LOCALES, useLocale } from './i18n'
-import { openOnboardingIntro, openOnboardingTour } from './onboarding'
+import { openOnboardingIntro, replayMapGuidance } from './onboarding'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 
 /** Open the map settings dialog (e.g. from the phone top drawer). */
@@ -433,7 +433,7 @@ export function MapSettingsPanel() {
                         className="settings-panel__intro-action"
                         onClick={() => {
                           setOpen(false)
-                          openOnboardingTour()
+                          replayMapGuidance()
                         }}
                       >
                         {t('settings.onboarding.replayTour')}

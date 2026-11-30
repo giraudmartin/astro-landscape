@@ -73,7 +73,8 @@ Pageviews are automatic. Product events (no coords, no PII):
 | `spot_save` | Save a personal spot | — |
 | `framing_save` | Save / update a framing | `is_new` |
 | `bug_report` | Bug form submitted successfully | — |
-| `onboarding_tour_done` | Map or immersive guide closed | `reason`, `half` |
+| `onboarding_coach_shown` | Coach card displayed | `id` (map: `marker`, `spots`, `framings`, `pl` · immersive: `viewfinder`, `modes`, `quality`, `sky`, `weather`, `save`) |
+| `onboarding_coach_dismissed` | Coach card consumed | `id`, `reason` (`gotIt`, `close`, `lost`) |
 | `pl_heatmap_toggle` | PL heatmap on/off | `enabled` |
 | `basemap_change` | Basemap mode changed | `mode` |
 | `map_3d_toggle` | Map 2D/3D tilt toggled | `enabled` |

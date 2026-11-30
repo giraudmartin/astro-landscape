@@ -350,11 +350,12 @@ export function TimelineDock({
             <button
               type="button"
               className="moon-timeline-dock__date"
+              aria-label={t('timeline.calendar')}
+              title={t('timeline.calendar')}
+              aria-pressed={calendarOpen}
               onClick={() => {
-                if (focusUtc) {
-                  onPlayheadChange(Date.parse(focusUtc))
-                  setJumpRequest((n) => n + 1)
-                }
+                setEditingClock(false)
+                setCalendarOpen((open) => !open)
               }}
             >
               {formatDockDate(date, isPhone)}

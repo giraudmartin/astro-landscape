@@ -177,6 +177,10 @@ export function DayTimeline({
     onZoomIndexChange,
   })
   zoomRef.current = { zoomIndex, onZoomIndexChange }
+  const playheadRef = useRef(playheadUtcMs)
+  playheadRef.current = playheadUtcMs
+  const wheelAccRef = useRef(0)
+  const wheelScrubEndRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const radius =
     TIMELINE_VISIBLE_RADIUS_STEPS_MS[
@@ -351,6 +355,69 @@ export function DayTimeline({
   }
 
   scrubRef.current = { pxPerMs, setUtcMs }
+
+  // Mouse wheel / trackpad over the strip scrubs time (not map / stage FOV).
+  // Listener is on the viewport only so the rest of the app keeps its wheel.
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+
+    const WHEEL_PX_PER_STEP = 40
+    const endWheelScrub = () => {
+      if (wheelScrubEndRef.current != null) {
+        clearTimeout(wheelScrubEndRef.current)
+        wheelScrubEndRef.current = null
+      }
+      // Pointer drag owns scrubbing if both overlap.
+      if (dragRef.current.active) return
+      onScrubbingChange?.(false)
+      setScrubbing(false)
+    }
+
+    const onWheel = (event: WheelEvent) => {
+      // Trackpad pinch arrives as ctrl+wheel — leave browser / stage alone;
+      // only plain scroll over the strip moves the clock.
+      if (event.ctrlKey) return
+
+      event.preventDefault()
+      event.stopPropagation()
+
+      let dy = event.deltaY
+      if (event.deltaMode === 1) dy *= 16
+      else if (event.deltaMode === 2) dy *= el.clientHeight || 100
+
+      wheelAccRef.current += dy
+      const stepMs = event.shiftKey ? 15 * 60_000 : 60_000
+      let moved = false
+      while (Math.abs(wheelAccRef.current) >= WHEEL_PX_PER_STEP) {
+        const dir = Math.sign(wheelAccRef.current) as 1 | -1
+        wheelAccRef.current -= dir * WHEEL_PX_PER_STEP
+        // Scroll down → later (same sense as ArrowRight).
+        playheadRef.current += dir * stepMs
+        moved = true
+      }
+      if (!moved) return
+
+      if (!dragRef.current.active) {
+        onScrubbingChange?.(true)
+        setScrubbing(true)
+      }
+      scrubRef.current.setUtcMs(playheadRef.current)
+      if (wheelScrubEndRef.current != null) {
+        clearTimeout(wheelScrubEndRef.current)
+      }
+      wheelScrubEndRef.current = setTimeout(endWheelScrub, 140)
+    }
+
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      if (wheelScrubEndRef.current != null) {
+        clearTimeout(wheelScrubEndRef.current)
+        wheelScrubEndRef.current = null
+      }
+    }
+  }, [onScrubbingChange])
 
   useEffect(() => {
     const endScrub = () => {

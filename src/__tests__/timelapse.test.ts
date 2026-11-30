@@ -4,6 +4,7 @@ import {
   formatTimelapseVideoSeconds,
   normalizeTimelapsePlan,
   SIDEREAL_DEG_PER_S,
+  timelapseCameraRollFromFrameDeg,
   timelapseFieldRollDeg,
   timelapsePreviewFrameDelayMs,
   timelapseRuleOf500PoseS,
@@ -12,6 +13,7 @@ import {
   timelapseStarTrailArcRad,
   timelapseVideoSeconds,
 } from '../timelapse'
+import * as THREE from 'three'
 import { parallacticAngleRad } from '../moonGlobe'
 import {
   horizontalToJ2000,
@@ -101,6 +103,34 @@ describe('horizontalToJ2000 (equatorial lock)', () => {
       ((((moved.azimuthDeg - hor.azimuthDeg) % 360) + 540) % 360) - 180,
     )
     expect(dAz).toBeGreaterThan(5)
+  })
+})
+
+describe('timelapseCameraRollFromFrameDeg (preview keeps tilted cadrage)', () => {
+  it.each([30, -30, 12, -75])(
+    'frame roll %d° → frame up axis lands straight up on screen',
+    (frameRollDeg) => {
+      const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100)
+      camera.position.set(0, 0, 0)
+      camera.lookAt(0, 0, -1)
+      // SVG rotate(+θ) turns the frame clockwise: its up axis points up-right
+      // (y-up NDC: (sin θ, cos θ)). Pick the world point under that axis.
+      const th = (frameRollDeg * Math.PI) / 180
+      camera.updateMatrixWorld()
+      const ndc = new THREE.Vector3(Math.sin(th) * 0.5, Math.cos(th) * 0.5, 0.5)
+      const world = ndc.clone().unproject(camera)
+
+      camera.rotateZ((timelapseCameraRollFromFrameDeg(frameRollDeg) * Math.PI) / 180)
+      camera.updateMatrixWorld()
+      const p = world.clone().project(camera)
+      expect(p.x).toBeCloseTo(0, 5)
+      expect(p.y).toBeGreaterThan(0)
+    },
+  )
+
+  it('is 0 for a level frame', () => {
+    expect(timelapseCameraRollFromFrameDeg(0)).toBe(0)
+    expect(timelapseCameraRollFromFrameDeg(Number.NaN)).toBe(0)
   })
 })
 

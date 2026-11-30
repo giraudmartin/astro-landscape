@@ -105,6 +105,7 @@ import { type PanoramaPlan } from './panorama'
 import {
   DEFAULT_TIMELAPSE_PLAN,
   normalizeTimelapsePlan,
+  timelapseCameraRollFromFrameDeg,
   timelapseStarTrailArcRad,
   type TimelapsePlan,
 } from './timelapse'
@@ -2713,11 +2714,12 @@ export function ImmersiveView({
         const fromSettings = clampFrameRollDeg(compositionFrameRollRef.current)
         compositionFrameRollRef.current = fromSettings
         savedFrameRollRef.current = fromSettings
-        previewSceneRollRef.current = fromSettings
+        previewSceneRollRef.current =
+          timelapseCameraRollFromFrameDeg(fromSettings)
         setFrameRollDeg(0)
         setTimelapseFrameRollDeg(0)
         const look = lookRef.current
-        apiRef.current?.setLook(look.yaw, look.pitch, fromSettings)
+        apiRef.current?.setLook(look.yaw, look.pitch, previewSceneRollRef.current)
         timelapsePreviewApiRef.current.start(next)
       },
       seekTimelapse: (shotIndex) => {
@@ -3190,11 +3192,16 @@ export function ImmersiveView({
             const fromSettings = clampFrameRollDeg(frameRollDeg)
             compositionFrameRollRef.current = fromSettings
             savedFrameRollRef.current = fromSettings
-            previewSceneRollRef.current = fromSettings
+            previewSceneRollRef.current =
+              timelapseCameraRollFromFrameDeg(fromSettings)
             setFrameRollDeg(0)
             setTimelapseFrameRollDeg(0)
             const look = lookRef.current
-            apiRef.current?.setLook(look.yaw, look.pitch, fromSettings)
+            apiRef.current?.setLook(
+              look.yaw,
+              look.pitch,
+              previewSceneRollRef.current,
+            )
             timelapsePreview.start(timelapse)
           }}
           timelapsePreviewPlaying={timelapsePreviewActive}

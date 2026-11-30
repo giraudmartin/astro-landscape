@@ -122,6 +122,15 @@ export function timelapseFieldRollDeg(q0Rad: number, qRad: number): number {
   return ((q0Rad - qRad) * 180) / Math.PI
 }
 
+/**
+ * Camera roll (deg, `camera.rotateZ` convention) that shows a photo frame
+ * tilted by `frameRollDeg` (SVG `rotate`, clockwise on screen) upright:
+ * the landscape counter-rotates so the content of the tilted frame is kept.
+ */
+export function timelapseCameraRollFromFrameDeg(frameRollDeg: number): number {
+  return Number.isFinite(frameRollDeg) && frameRollDeg !== 0 ? -frameRollDeg : 0
+}
+
 /** Shot count from capture window ÷ interval between starts. */
 export function timelapseShotCount(
   durationMin: number,

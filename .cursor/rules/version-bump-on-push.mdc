@@ -1,0 +1,31 @@
+---
+description: Bump the app version on every push / release merge
+alwaysApply: true
+---
+
+# Version bump — every push
+
+The in-app version (`AppBrandMark`, settings, bug reports) comes from
+`package.json` via `__APP_VERSION__`. It must move every time work is pushed.
+
+## Workflow (each push of `develop`, and each merge `develop` → `main`)
+
+1. On `develop`, after the work commits: `npm version <level> --no-git-tag-version`
+2. Commit `package.json` + `package-lock.json` alone: `Bump version to X.Y.Z`
+3. Merge `develop` → `main` (if asked), then `git tag -a vX.Y.Z -m vX.Y.Z` on `main` (annotated, so `--follow-tags` pushes it)
+4. Push branches **and** the tag: `git push origin develop main --follow-tags` (or `git push origin vX.Y.Z`)
+5. Return to `develop`
+
+## Level
+
+| Change | Level |
+|---|---|
+| Fixes / tweaks only | `patch` |
+| New user-facing feature | `minor` |
+| Breaking data / storage migration | ask the user |
+
+## Forbidden
+
+- Pushing without a version bump
+- Bumping inside a commit mixed with feature code
+- Staging unrelated WIP into the bump commit

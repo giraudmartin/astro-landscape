@@ -653,14 +653,14 @@ export const fr = {
     },
     tipLabel: 'Le saviez-vous ?',
     move: {
-      group: 'Déplacement, {m} m',
+      group: 'Déplacement, {m} m/s',
       up: 'Haut',
       down: 'Bas',
       left: 'Gauche',
       right: 'Droite',
       stepBadge: '×{mult}',
       stepAria:
-        'Pas de déplacement : {m} m (×{mult}). Cliquer pour passer à ×{next}.',
+        'Vitesse de déplacement : {m} m/s (×{mult}). Cliquer pour passer à ×{next}.',
       toggle: 'Déplacement et élévation',
       toggleHide: 'Masquer déplacement et élévation',
     },
@@ -706,11 +706,11 @@ export const fr = {
     hint: {
       zoom: 'Molette pour zoomer',
       look: 'Drag pour regarder',
-      arrows: 'Flèches : 1 m',
+      arrows: 'Maintenir les flèches pour se déplacer',
       focal: 'Focale = cadre photo seulement',
       zoomTouch: 'Pincer pour zoomer',
       lookTouch: 'Glisser pour regarder',
-      arrowsTouch: 'Pad : 1 m',
+      arrowsTouch: 'Maintenir une flèche pour se déplacer',
     },
     tlapse: {
       pause: 'Pause',

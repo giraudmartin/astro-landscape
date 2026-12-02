@@ -1,3 +1,4 @@
+import { cacheSetBounded } from './lruMap'
 export const OPEN_METEO_FORECAST_URL =
   import.meta.env.VITE_OPEN_METEO_FORECAST_URL ??
   'https://api.open-meteo.com/v1/forecast'
@@ -172,8 +173,10 @@ export function fetchWeatherForecast({
       })
     }
   })()
-  cache.set(key, request)
-  request.catch(() => cache.delete(key))
+  cacheSetBounded(cache, key, request, 16)
+  request.catch(() => {
+    if (cache.get(key) === request) cache.delete(key)
+  })
   return request
 }
 

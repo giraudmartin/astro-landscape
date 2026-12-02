@@ -14,13 +14,13 @@ export const EYE_HEIGHT_STEP_M = 0.5
 /** Floor for eye / tripod elevation above ground (m). Never below this. */
 export const EYE_HEIGHT_MIN_M = 1.0
 
-/** Base horizontal step distance in immersive 3D (m) at ×1. */
-export const MOVE_STEP_BASE_M = 1
+/** Base horizontal speed in immersive 3D (m/s) at ×1. */
+export const MOVE_BASE_SPEED_MPS = 4
 /** Cycle of horizontal movement step multipliers in immersive 3D. */
-export const MOVE_STEP_MULTIPLIERS = [1, 2, 5, 10] as const
+export const MOVE_STEP_MULTIPLIERS = [1, 2, 4, 10] as const
 export type MoveStepMultiplier = (typeof MOVE_STEP_MULTIPLIERS)[number]
 
-/** Return the next movement multiplier in the ×1 → ×2 → ×5 → ×10 → ×1 cycle. */
+/** Return the next movement multiplier in the ×1 → ×2 → ×4 → ×10 → ×1 cycle. */
 export function nextMoveStepMultiplier(
   current: MoveStepMultiplier,
 ): MoveStepMultiplier {

@@ -96,7 +96,7 @@ import {
   clampEyeHeightM,
   EYE_HEIGHT_MIN_M,
   EYE_HEIGHT_STEP_M,
-  MOVE_STEP_BASE_M,
+  MOVE_BASE_SPEED_MPS,
   nextMoveStepMultiplier,
   type MoveStepMultiplier,
 } from './presets'
@@ -255,7 +255,6 @@ const LOCAL_HALO_DEBUG_IDLE: LocalHaloDebug = {
 }
 
 const MOVE_DIRS: MoveDir[] = ['up', 'down', 'left', 'right']
-const MOVE_STEP_MS = 160
 const MOVE_KEYS: Record<string, MoveDir> = {
   ArrowUp: 'up',
   ArrowDown: 'down',
@@ -365,6 +364,10 @@ export function ImmersiveView({
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
   const onTerrainReadyChangeRef = useRef(onTerrainReadyChange)
   onTerrainReadyChangeRef.current = onTerrainReadyChange
+  const [travelSite, setTravelSite] = useState<{lat: number; lon: number; elevation: number} | null>(null)
+  const observerLat = travelSite?.lat ?? lat
+  const observerLon = travelSite?.lon ?? lon
+  const observerElevation = travelSite?.elevation ?? groundElevationM
   const activeRef = useRef(active)
   activeRef.current = active
   /** Restart the Three RAF after park (active false→true) without remounting. */
@@ -560,7 +563,8 @@ export function ImmersiveView({
   const [pointerHeld, setPointerHeld] = useState(emptyMoveHeld)
   const [moveStepMult, setMoveStepMult] = useState<MoveStepMultiplier>(1)
   const moveStepMultRef = useRef<MoveStepMultiplier>(1)
-  const moveRepeatRef = useRef<Partial<Record<MoveDir, number>>>({})
+  const keyboard = useRef(emptyMoveHeld())
+  const pad = useRef(emptyMoveHeld())
   const [showMilkyWay, setShowMilkyWay] = useState(savedImmersive.showMilkyWay)
   const [milkyWayNebLook, setMilkyWayNebLook] = useState<MilkyWayNebLook>(
     DEFAULT_MILKY_WAY_NEB_LOOK,
@@ -864,8 +868,8 @@ export function ImmersiveView({
     end.setUTCDate(end.getUTCDate() + 1)
     const endDate = end.toISOString().slice(0, 10)
     void fetchWeatherForecast({
-      latitude: lat,
-      longitude: lon,
+      latitude: observerLat,
+      longitude: observerLon,
       startDate: date,
       endDate,
     })
@@ -882,7 +886,7 @@ export function ImmersiveView({
     return () => {
       cancelled = true
     }
-  }, [weatherSettings.followForecast, date, lat, lon])
+  }, [weatherSettings.followForecast, date, observerLat, observerLon])
 
   const renderDiagLiveRef = useRef<RenderDiagLive>(createRenderDiagLive())
 
@@ -891,7 +895,6 @@ export function ImmersiveView({
     setSkyUtc: (utcMs: number) => void
     setStageFov: (vfovDeg: number) => void
     setEyeHeight: (meters: number) => void
-    step: (dir: MoveDir) => void
   } | null>(null)
 
   const cropFactor = SENSOR_CROP_FACTOR[sensorFormat]
@@ -1034,9 +1037,9 @@ export function ImmersiveView({
   }
 
   const timelapsePreview = useTimelapsePreview({
-    lat,
-    lon,
-    elevationM: groundElevationM,
+    lat: observerLat,
+    lon: observerLon,
+    elevationM: observerElevation,
     selectedCelestial,
     getLook: () => lookRef.current,
     getSkyUtcMs: () => skyUtcLiveRef.current,
@@ -1131,8 +1134,11 @@ export function ImmersiveView({
     const host = hostRef.current
     if (!host) return
 
-    // Freeze elev for this scene — later map DEM corrections must not remount.
-    const sceneGroundElevM = groundElevationRef.current
+    // Keep the map elevation stable until a walking region replaces it.
+    let sceneGroundElevM = groundElevationRef.current
+    setTravelSite(null)
+    let origin = { lat, lon }
+    const sceneLoads = new AbortController()
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -1144,7 +1150,8 @@ export function ImmersiveView({
       // Needed so cadrage thumbnails can read the last presented frame.
       preserveDrawingBuffer: true,
     })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    const nativePixelRatio = Math.min(window.devicePixelRatio || 1, 2)
+    renderer.setPixelRatio(nativePixelRatio)
     renderer.setClearColor(0x000000, 1)
     renderer.outputColorSpace = THREE.SRGBColorSpace
     host.appendChild(renderer.domElement)
@@ -1264,7 +1271,7 @@ export function ImmersiveView({
       const datasetPromise: Promise<HaloDataset | null> =
         source === 'reference'
           ? loadReferenceHaloDataset()
-          : loadAppHaloDataset(lat, lon)
+          : loadAppHaloDataset(origin.lat, origin.lon)
       void datasetPromise
         .then(async (dataset) => {
           if (disposed || gen !== localHaloGen) return
@@ -1294,7 +1301,7 @@ export function ImmersiveView({
           )
           const field = await request.field
           if (disposed || gen !== localHaloGen) return
-          const cos0 = Math.cos((lat * Math.PI) / 180)
+          const cos0 = Math.cos((origin.lat * Math.PI) / 180)
           localHaloField = {
             field,
             raster: dataset.raster,
@@ -1304,8 +1311,8 @@ export function ImmersiveView({
             yMaxKm: prepared.bounds.yMaxKm,
             referenceAltitudeKm: prepared.referenceAltitudeKm,
             centerScene: {
-              x: (dataset.center.lon - lon) * ENU_M_PER_DEG * cos0,
-              z: -(dataset.center.lat - lat) * ENU_M_PER_DEG,
+              x: (dataset.center.lon - origin.lon) * ENU_M_PER_DEG * cos0,
+              z: -(dataset.center.lat - origin.lat) * ENU_M_PER_DEG,
             },
           }
           localHaloPass.setField(localHaloField)
@@ -1381,6 +1388,9 @@ export function ImmersiveView({
       setWeatherActivation(null)
       event.preventDefault()
       disposed = true
+      sceneLoads.abort()
+      if (building !== activeTerrain) building?.dispose()
+      candidate?.dispose()
       parkOnRelease = false
       clearParkedLocalTerrain()
       terrainDispose?.()
@@ -1435,7 +1445,7 @@ export function ImmersiveView({
 
     const applySky = (utcMs: number) => {
       latestSkyUtc = utcMs
-      const sun = sunPositionAt(lat, lon, sceneGroundElevM, utcMs)
+      const sun = sunPositionAt(origin.lat, origin.lon, sceneGroundElevM, utcMs)
       const alt = sun.altitudeDeg
       latestSunAltDeg = alt
       const dir = sunDirectionFromAltAz(alt, sun.azimuthDeg)
@@ -1471,13 +1481,13 @@ export function ImmersiveView({
       )
       eclipticNorthPoleThreeLocal(
         new Date(utcMs),
-        lat,
-        lon,
+        origin.lat,
+        origin.lon,
         eyeGroundElevMsl + eyeHeightRef.current,
         eclipticPoleLocal,
       )
 
-      const moon = sampleMoonSkyAt({ latitude: lat, longitude: lon, elevationMeters: sceneGroundElevM, utcMs })
+      const moon = sampleMoonSkyAt({ latitude: origin.lat, longitude: origin.lon, elevationMeters: sceneGroundElevM, utcMs })
       cloudMoonDirection.copy(sunDirectionFromAltAz(moon.altitudeApparentDeg, moon.azimuthDeg))
       cloudMoonStrength = Number(skyTogglesRef.current.moonlightEnabled) * Math.pow(moon.illuminationFraction, 2.5)
         * THREE.MathUtils.smoothstep(cloudMoonDirection.y, 0, 0.25)
@@ -1682,24 +1692,28 @@ export function ImmersiveView({
     }
 
     // Bortle + directional PL dome (sample rings → azimuth texture).
-    void sampleLightPollution(lat, lon, {
-      observerElevM: sceneGroundElevM,
-    }).then((sample) => {
-      if (disposed || !sample) return
-      lightPollutionBortleFactorRef.current = bortlePollutionFactor(
-        sample.bortle,
-      )
-      applySky(latestSkyUtc)
-    })
-    void buildHorizonGlowProfile(lat, lon, {
-      observerElevM: sceneGroundElevM,
-    }).then((profile) => {
-      if (disposed) return
-      setLightPollutionProfile(sky, profile.azimuth, profile.mean)
-      lightPollutionMeanRef.current = profile.mean
-      lightPollutionPeakIntensityRef.current = peakIntensity01(profile.peak)
-      applySky(latestSkyUtc)
-    })
+    const refreshSiteLight = () => {
+      const site = origin
+      void sampleLightPollution(site.lat, site.lon, {
+        observerElevM: sceneGroundElevM,
+      }).then((sample) => {
+        if (disposed || site !== origin || !sample) return
+        lightPollutionBortleFactorRef.current = bortlePollutionFactor(
+          sample.bortle,
+        )
+        applySky(latestSkyUtc)
+      })
+      void buildHorizonGlowProfile(site.lat, site.lon, {
+        observerElevM: sceneGroundElevM,
+      }).then((profile) => {
+        if (disposed || site !== origin) return
+        setLightPollutionProfile(sky, profile.azimuth, profile.mean)
+        lightPollutionMeanRef.current = profile.mean
+        lightPollutionPeakIntensityRef.current = peakIntensity01(profile.peak)
+        applySky(latestSkyUtc)
+      })
+    }
+    refreshSiteLight()
 
     let activeTerrain: LocalTerrainHandle | null = null
     const isFlatTerrainHandle = (terrain: LocalTerrainHandle): boolean => {
@@ -1712,7 +1726,7 @@ export function ImmersiveView({
       // Flat discs are disposable stubs — never park them as DEM cache.
       // Same spot quit→relaunch: keep GPU mesh. Incomplete builds still die.
       if (parkOnRelease && terrain.ready && !isFlatTerrainHandle(terrain)) {
-        parkLocalTerrain(lat, lon, sceneGroundElevM, terrain, terrainQuality)
+        parkLocalTerrain(origin.lat, origin.lon, sceneGroundElevM, terrain, terrainQuality)
       } else {
         terrain.dispose()
       }
@@ -1809,6 +1823,88 @@ export function ImmersiveView({
       })
     }
 
+    // A single replacement may be preparing. Keep drawing the outgoing region
+    // until the new foreground imagery has reached the selected quality.
+    let preparing = false
+    let retryAfter = 0
+    let candidate: LocalTerrainHandle | null = null
+    let building: LocalTerrainHandle | null = null
+    let nextCenter: { x: number; z: number; lat: number; lon: number } | null = null
+    const updateWalkingRegion = () => {
+      if (!activeTerrain || !activeTerrain.ready) return
+      const { x, z } = camera.position
+      const distance = Math.hypot(x, z)
+      if (nextCenter && candidate) {
+        const remaining = Math.hypot(x - nextCenter.x, z - nextCenter.z)
+        if (remaining + 100 < distance) {
+          const previous = activeTerrain
+          const next = candidate
+          const oldCos = Math.cos(origin.lat * Math.PI / 180)
+          origin = { lat: nextCenter.lat, lon: nextCenter.lon }
+          camera.position.x = (x - nextCenter.x) * Math.cos(origin.lat * Math.PI / 180) / oldCos
+          camera.position.z = z - nextCenter.z
+          sceneGroundElevM = next.baseElevationM
+          setTravelSite({ ...origin, elevation: sceneGroundElevM })
+          candidate = null
+          nextCenter = null
+          previous.dispose()
+          localHaloStarted = false
+          localHaloGen++
+          localHaloField = null
+          localHaloPass.setField(null)
+          mountTerrain(next)
+          refreshSiteLight()
+        } else if (!preparing && (distance < 300 || (distance > 800 && remaining > 1400))) {
+          // A reversal can leave the prefetched region behind the observer.
+          candidate.dispose()
+          candidate = null
+          nextCenter = null
+        }
+      }
+      if (preparing || nextCenter || distance < 700 || performance.now() < retryAfter) return
+      const ahead = 450 / distance
+      const east = x * (1 + ahead)
+      const north = -z * (1 + ahead)
+      const nextLat = Math.max(-85, Math.min(85, origin.lat + north / 111320))
+      const nextLon = ((origin.lon + east / (111320 * Math.cos(origin.lat * Math.PI / 180)) + 540) % 360) - 180
+      const target = { x: east, z: (origin.lat - nextLat) * 111320, lat: nextLat, lon: nextLon }
+      nextCenter = target
+      const elevation = groundElevMslAt?.(east, -target.z) ?? sceneGroundElevM
+      if (flatTerrain) {
+        candidate = createFlatLocalTerrainMesh({ centerElevationM: elevation })
+        return
+      }
+      preparing = true
+      const update = (terrain: LocalTerrainHandle) => {
+        if (disposed) {
+          terrain.dispose()
+          return
+        }
+        if (activeTerrain === terrain) mountTerrain(terrain)
+        else if (terrain.stats.progress >= 0.58) candidate = terrain
+      }
+      void createLocalTerrainMesh({
+        lat: nextLat,
+        lon: nextLon,
+        centerElevationM: elevation,
+        quality: terrainQuality,
+        signal: sceneLoads.signal,
+        onPreview: terrain => {
+          building = terrain
+          if (disposed) terrain.dispose()
+        },
+        onUpgrade: update,
+      }).then(update).catch(() => {
+        if (activeTerrain !== building) building?.dispose()
+        candidate = null
+        nextCenter = null
+        retryAfter = performance.now() + 10000
+      }).finally(() => {
+        preparing = false
+        building = null
+      })
+    }
+
     if (flatTerrain) {
       clearParkedLocalTerrain()
       const flat = createFlatLocalTerrainMesh({
@@ -1862,6 +1958,7 @@ export function ImmersiveView({
           centerElevationM: sceneGroundElevM,
           radiusM: NEAR_TERRAIN_RADIUS_M,
           quality: terrainQuality,
+          signal: sceneLoads.signal,
           onPreview: (terrain) => mountTerrain(terrain),
           onUpgrade: (terrain) => mountTerrain(terrain),
           onProgress: ({ phase, progress, cacheHitRatio }) => {
@@ -1888,8 +1985,8 @@ export function ImmersiveView({
             mountTerrain(terrain)
           })
           .catch((err: unknown) => {
-            console.error('[terrain]', err)
             if (!disposed) {
+              console.error('[terrain]', err)
               setTerrainLabel({ key: 'immersive.terrain.label.unavailable' })
               terrainUnlockedRef.current = true
               setTerrainUnlocked(true)
@@ -2112,26 +2209,6 @@ export function ImmersiveView({
         syncEyeUniform()
         applyCamera()
       },
-      step: (dir) => {
-        if (!terrainUnlockedRef.current) return
-        const yawRad = (yaw * Math.PI) / 180
-        const forwardX = Math.sin(yawRad)
-        const forwardZ = -Math.cos(yawRad)
-        const rightX = Math.cos(yawRad)
-        const rightZ = Math.sin(yawRad)
-        const along =
-          dir === 'left' || dir === 'right'
-            ? { x: rightX, z: rightZ }
-            : { x: forwardX, z: forwardZ }
-        const sign = dir === 'down' || dir === 'left' ? -1 : 1
-        const stepM = MOVE_STEP_BASE_M * moveStepMultRef.current
-        camera.position.x += along.x * sign * stepM
-        camera.position.z += along.z * sign * stepM
-        // Follow DEM so cliffs / ridges don't leave the eye floating.
-        snapEyeToGround()
-        syncEyeUniform()
-        applyCamera()
-      },
     }
     if (import.meta.env.DEV) {
       ;(
@@ -2171,6 +2248,15 @@ export function ImmersiveView({
             color: 'color' in m ? m.color.getHexString() : null,
           }
         })
+      Object.assign(window, {
+        __astroTravelDebug: () => ({
+          ...origin, east: camera.position.x, north: -camera.position.z,
+          preparing, ready: activeTerrain?.ready,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+        }),
+      })
+
     }
     function syncEyeUniform() {
       const uniform = landscapeMat?.userData.eyeHeight as
@@ -2220,6 +2306,8 @@ export function ImmersiveView({
       })
     }
 
+    let lastInteraction = -Infinity
+    let lastWalkFrame = performance.now()
     const tick = () => {
       if (disposed) return
       // Parked same-spot scene stays mounted but must NOT spin empty RAF —
@@ -2239,10 +2327,35 @@ export function ImmersiveView({
         gl.deleteSync(oldest)
         pendingVolumeFrames.shift()
       }
+      const walkTime = performance.now()
+      const frameMs = walkTime - lastWalkFrame
+      const elapsed = Math.min(frameMs, 100) / 1000
+      let walking = false
+      lastWalkFrame = walkTime
+      if (terrainUnlockedRef.current) {
+        const keys = keyboard.current
+        const buttons = pad.current
+        const forward = Number(keys.up || buttons.up) - Number(keys.down || buttons.down)
+        const right = Number(keys.right || buttons.right) - Number(keys.left || buttons.left)
+        if (forward || right) {
+          walking = true
+          const distance = MOVE_BASE_SPEED_MPS * moveStepMultRef.current * elapsed / Math.hypot(forward, right)
+          const heading = yaw * Math.PI / 180
+          camera.position.x += (forward * Math.sin(heading) + right * Math.cos(heading)) * distance
+          camera.position.z += (right * Math.sin(heading) - forward * Math.cos(heading)) * distance
+          camera.position.z = THREE.MathUtils.clamp(camera.position.z,
+            (origin.lat - 85) * 111320, (origin.lat + 85) * 111320)
+          snapEyeToGround()
+          syncEyeUniform()
+        }
+      }
+      updateWalkingRegion()
       const diag = renderDiagLiveRef.current.settings
       // Consume every drag delta, but update the camera and React overlays
       // together only when the GPU can accept the resulting frame.
       const rotating = dragLookPending
+      if (walking || rotating) lastInteraction = walkTime
+      const settled = walkTime - lastInteraction > 250
       if (rotating) {
         dragLookPending = false
         setYawDeg(yaw)
@@ -2278,7 +2391,7 @@ export function ImmersiveView({
       // Drift airglow phase each frame (living folds / mist).
       const skyPhaseSec = performance.now() * 0.001
       sky.material.uniforms.uAirglowTime.value = skyPhaseSec
-      adaptTerrain?.(camera.position.x, camera.position.y, camera.position.z)
+      if (settled) adaptTerrain?.(camera.position.x, camera.position.y, camera.position.z)
       const skyToggles = skyTogglesRef.current
       const lpAmt = skyToggles.lightPollutionAmount
       const lpBortle = lightPollutionBortleFactorRef.current
@@ -2291,8 +2404,7 @@ export function ImmersiveView({
       lpMat.uniforms.uSunAltitude.value = latestSunAltDeg
       nightSky.update({
         utcMs: latestSkyUtc,
-        lat,
-        lon,
+        ...origin,
         elevationM: sceneGroundElevM,
         sunAltitudeDeg: latestSunAltDeg,
         camera,
@@ -2339,8 +2451,7 @@ export function ImmersiveView({
       })
       skyBodies.update({
         utcMs: latestSkyUtc,
-        lat,
-        lon,
+        ...origin,
         elevationM: sceneGroundElevM,
         camera,
         showTrajectories: skyTogglesRef.current.showTrajectories,
@@ -2405,7 +2516,6 @@ export function ImmersiveView({
                   dayFactor: getWeatherDayFactor(latestSunAltDeg),
                 }
               : null,
-            rotating,
           )
           renderDiagLiveRef.current.stats.passes = 1 + volumePasses
           renderDiagLiveRef.current.stats.path = weatherWantsVolumePass(
@@ -2452,15 +2562,20 @@ export function ImmersiveView({
 
     return () => {
       disposed = true
+      sceneLoads.abort()
+      if (building !== activeTerrain) building?.dispose()
+      candidate?.dispose()
       wakeRenderLoopRef.current = () => {}
       if (import.meta.env.DEV) {
         const w = window as unknown as {
           __astroSetLook?: unknown
           __astroSetStageFov?: unknown
+          __astroTravelDebug?: unknown
           __astroTerrainDebug?: unknown
         }
         delete w.__astroSetLook
         delete w.__astroSetStageFov
+        delete w.__astroTravelDebug
         delete w.__astroTerrainDebug
       }
       if (lookAnimRef.current != null) {
@@ -2546,9 +2661,9 @@ export function ImmersiveView({
     if (!targetLocked || !selectedCelestial) return
     const pos = objectHorizontalAt(
       selectedCelestial,
-      lat,
-      lon,
-      groundElevationM,
+      observerLat,
+      observerLon,
+      observerElevation,
       skyUtcMs,
     )
     if (!pos) return
@@ -2567,9 +2682,9 @@ export function ImmersiveView({
     targetLocked,
     selectedCelestial,
     skyUtcMs,
-    lat,
-    lon,
-    groundElevationM,
+    observerLat,
+    observerLon,
+    observerElevation,
   ])
 
   useEffect(() => {
@@ -2737,15 +2852,9 @@ export function ImmersiveView({
   }, [eyeHeightM])
 
   useEffect(() => {
-    const lastStep: Record<MoveDir, number> = {
-      up: 0,
-      down: 0,
-      left: 0,
-      right: 0,
-    }
     const onKeyDown = (event: KeyboardEvent) => {
       const dir = MOVE_KEYS[event.key]
-      if (!dir) return
+      if (!active || !dir || event.defaultPrevented) return
       if (!terrainUnlockedRef.current) return
       const target = event.target
       if (
@@ -2758,18 +2867,22 @@ export function ImmersiveView({
         return
       }
       event.preventDefault()
-      setKeyHeld((held) => (held[dir] ? held : { ...held, [dir]: true }))
-      const now = performance.now()
-      if (now - lastStep[dir] < MOVE_STEP_MS) return
-      lastStep[dir] = now
-      apiRef.current?.step(dir)
+      if (keyboard.current[dir]) return
+      keyboard.current[dir] = true
+      setKeyHeld({ ...keyboard.current })
     }
     const onKeyUp = (event: KeyboardEvent) => {
       const dir = MOVE_KEYS[event.key]
-      if (!dir) return
-      setKeyHeld((held) => (held[dir] ? { ...held, [dir]: false } : held))
+      if (!dir || !keyboard.current[dir]) return
+      keyboard.current[dir] = false
+      setKeyHeld({ ...keyboard.current })
     }
-    const clearKeys = () => setKeyHeld(emptyMoveHeld())
+    const clearKeys = () => {
+      keyboard.current = emptyMoveHeld()
+      pad.current = emptyMoveHeld()
+      setKeyHeld(keyboard.current)
+      setPointerHeld(pad.current)
+    }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', clearKeys)
@@ -2777,17 +2890,9 @@ export function ImmersiveView({
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', clearKeys)
+      clearKeys()
     }
-  }, [])
-
-  useEffect(() => {
-    const repeats = moveRepeatRef.current
-    return () => {
-      for (const id of Object.values(repeats)) {
-        if (id !== undefined) window.clearInterval(id)
-      }
-    }
-  }, [])
+  }, [active])
 
   setStageProjection(projection)
 
@@ -3210,9 +3315,9 @@ export function ImmersiveView({
               object={selectedCelestial}
               date={date}
               playheadUtcMs={skyUtcMs}
-              lat={lat}
-              lon={lon}
-              elevationM={groundElevationM}
+              lat={observerLat}
+              lon={observerLon}
+              elevationM={observerElevation}
               canCenter
               targetLocked={targetLocked}
               onClose={() => onSelectCelestial(null)}
@@ -3223,9 +3328,9 @@ export function ImmersiveView({
                 }
                 const pos = objectHorizontalAt(
                   selectedCelestial,
-                  lat,
-                  lon,
-                  groundElevationM,
+                  observerLat,
+                  observerLon,
+                  observerElevation,
                   skyUtcMs,
                 )
                 if (!pos) return
@@ -3246,9 +3351,9 @@ export function ImmersiveView({
               onCenter={() => {
                 const pos = objectHorizontalAt(
                   selectedCelestial,
-                  lat,
-                  lon,
-                  groundElevationM,
+                  observerLat,
+                  observerLon,
+                  observerElevation,
                   skyUtcMs,
                 )
                 if (!pos) return
@@ -3650,7 +3755,7 @@ export function ImmersiveView({
           className="move-pad"
           role="group"
           aria-label={t('immersive.move.group', {
-            m: MOVE_STEP_BASE_M * moveStepMult,
+            m: MOVE_BASE_SPEED_MPS * moveStepMult,
           })}
         >
           {MOVE_DIRS.map((dir) => {
@@ -3672,28 +3777,12 @@ export function ImmersiveView({
                   if (!terrainUnlockedRef.current) return
                   event.preventDefault()
                   event.currentTarget.setPointerCapture(event.pointerId)
-                  setPointerHeld((held) => ({ ...held, [dir]: true }))
-                  apiRef.current?.step(dir)
-                  window.clearInterval(moveRepeatRef.current[dir])
-                  moveRepeatRef.current[dir] = window.setInterval(() => {
-                    apiRef.current?.step(dir)
-                  }, MOVE_STEP_MS)
+                  pad.current[dir] = true
+                  setPointerHeld({ ...pad.current })
                 }}
-                onPointerUp={(event) => {
-                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                    event.currentTarget.releasePointerCapture(event.pointerId)
-                  }
-                  setPointerHeld((held) => ({ ...held, [dir]: false }))
-                  window.clearInterval(moveRepeatRef.current[dir])
-                  delete moveRepeatRef.current[dir]
-                }}
-                onPointerCancel={(event) => {
-                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                    event.currentTarget.releasePointerCapture(event.pointerId)
-                  }
-                  setPointerHeld((held) => ({ ...held, [dir]: false }))
-                  window.clearInterval(moveRepeatRef.current[dir])
-                  delete moveRepeatRef.current[dir]
+                onLostPointerCapture={() => {
+                  pad.current[dir] = false
+                  setPointerHeld({ ...pad.current })
                 }}
               >
                 <MoveArrow dir={dir} />
@@ -3709,12 +3798,12 @@ export function ImmersiveView({
             }
             disabled={!terrainUnlocked}
             title={t('immersive.move.stepAria', {
-              m: MOVE_STEP_BASE_M * moveStepMult,
+              m: MOVE_BASE_SPEED_MPS * moveStepMult,
               mult: moveStepMult,
               next: nextMoveStepMultiplier(moveStepMult),
             })}
             aria-label={t('immersive.move.stepAria', {
-              m: MOVE_STEP_BASE_M * moveStepMult,
+              m: MOVE_BASE_SPEED_MPS * moveStepMult,
               mult: moveStepMult,
               next: nextMoveStepMultiplier(moveStepMult),
             })}

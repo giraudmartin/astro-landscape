@@ -199,7 +199,7 @@ describe('refineTerrainEdges', () => {
     )
     expect(out).not.toBeNull()
     expect(ref.positions.length).toBeGreaterThan(disc.positions.length * 2)
-    expect(out!.indices).toEqual(ref.indices)
+    expect(Array.from(out!.indices)).toEqual(ref.indices)
     expect(out!.positions).toEqual(ref.positions)
     expect(out!.uvs).toEqual(ref.uvs)
   }, 120_000)
@@ -209,7 +209,7 @@ describe('refineTerrainEdges', () => {
     const mesh = await refineTerrainEdges(pos, new Float32Array(8),
       [0, 3, 1, 3, 0, 2], () => 0, () => false, 1)
     expect(mesh!.positions.length / 3).toBe(5)
-    expect(mesh!.indices).toEqual([0, 4, 1, 4, 3, 1, 3, 4, 2, 4, 0, 2])
+    expect(Array.from(mesh!.indices)).toEqual([0, 4, 1, 4, 3, 1, 3, 4, 2, 4, 0, 2])
   })
 
   it('stops when cancelled during a yield', async () => {
@@ -232,10 +232,10 @@ describe('refineTerrainEdges', () => {
   })
 })
 
-it('keeps both triangles joined across each interior edge as the eye moves', () => {
+it('keeps both triangles joined across each interior edge as the eye moves', async () => {
   const geometry = new THREE.PlaneGeometry(40, 40, 4, 4)
   geometry.rotateX(-Math.PI / 2)
-  const refine = createAdaptiveRefine(geometry, 20, () => 0)
+  const refine = await createAdaptiveRefine(geometry, 20, () => 0)
   for (const x of [0, 5, -4]) {
     refine(x, 2, 0)
     const index = geometry.getIndex()!

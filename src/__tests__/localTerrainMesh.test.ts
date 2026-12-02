@@ -7,6 +7,7 @@ import {
   FAR_TERRAIN_RADIUS_M,
   hasParkedLocalTerrainForTests,
   NEAR_TERRAIN_RADIUS_M,
+  packTerrainElevations,
   parkLocalTerrain,
   PLANET_DEM_MAX_ZOOM,
   pruneTileCachesToWorkingSet,
@@ -216,5 +217,20 @@ describe('createFlatLocalTerrainMesh', () => {
       100,
     )
     terrain.dispose()
+  })
+})
+
+describe('lossless DEM storage', () => {
+  it.each([
+    { raw: [0x800000, 0x800000], bytes: 0 },
+    { raw: [0x800000, 0x800100, 0x80ff00], bytes: 3 },
+    { raw: [0x7fffff, 0x800100, 0x800001], bytes: 6 },
+    { raw: [0, 0x800001, 0xffffff], bytes: 12 },
+  ])('preserves exact heights with $bytes sample bytes', ({ raw, bytes }) => {
+    const rgba = Uint8ClampedArray.from(raw.flatMap(v => [v >>> 16, (v >>> 8) & 255, v & 255, 255]))
+    const tile = packTerrainElevations(rgba)
+    expect(tile.samples?.byteLength ?? 0).toBe(bytes)
+    expect(raw.map((_, i) => tile.base + tile.step * (tile.samples?.[i] ?? 0)))
+      .toEqual(raw.map(v => v / 256 - 32768))
   })
 })

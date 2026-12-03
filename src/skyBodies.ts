@@ -24,9 +24,6 @@ import {
   createMoonGlowMaterial,
   createMoonOrientationRig,
   setMoonGlobePhase,
-  setMoonGlowTurbulence,
-  setMoonGlobeTurbulence,
-  setMoonTurbulenceSettings,
 } from './moonGlobe'
 import {
   displayExtinctionRgb,
@@ -40,11 +37,6 @@ import {
   sampleMoonSkyPath,
   type SkySample,
 } from './skySamples'
-import {
-  DEFAULT_HORIZON_TURBULENCE_SETTINGS,
-  horizonTurbulenceAmount,
-  type HorizonTurbulenceSettings,
-} from './horizonTurbulence'
 import {
   attachStelProjector,
   attachStelProjectorMv,
@@ -177,7 +169,6 @@ export function createSkyBodies(): SkyBodiesHandle {
   let moonRig: ReturnType<typeof createMoonOrientationRig> | null = null
   let moonAlbedoReady = false
   let disposed = false
-  let turbSettings: HorizonTurbulenceSettings = DEFAULT_HORIZON_TURBULENCE_SETTINGS
 
   const applyMoonGlobe = (
     texture: THREE.Texture | null,
@@ -191,7 +182,6 @@ export function createSkyBodies(): SkyBodiesHandle {
     moonRig.root.name = 'immersiveMoonGlobe'
     moonRig.root.visible = false
     root.add(moonRig.root)
-    setMoonTurbulenceSettings([moonMat, moonGlowMat], turbSettings)
     moonAlbedoReady = true
   }
 
@@ -325,17 +315,6 @@ export function createSkyBodies(): SkyBodiesHandle {
           localToWorld: identityWorld,
         })
       }
-
-      const timeSec = performance.now() / 1000
-      const moonTurb = horizonTurbulenceAmount(sample.altitudeApparentDeg, true)
-      if (moonMat) {
-        setMoonGlobeTurbulence(moonMat, { timeSec, amount: moonTurb })
-      }
-      setMoonGlowTurbulence(moonGlowMat, { timeSec, amount: moonTurb })
-      sunRig.setTurbulence({
-        timeSec,
-        amount: horizonTurbulenceAmount(sample.sunAltitudeDeg, true),
-      })
 
       const centreT = displayExtinctionRgb(
         transmittanceRgb(

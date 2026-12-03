@@ -1,11 +1,7 @@
 import * as THREE from 'three'
-import type { HorizonTurbulenceSettings } from './horizonTurbulence'
 
 export type SunDiscHandle = {
   root: THREE.Group
-  /** Kept for API parity with the Moon — sun disc is not mesh-warped. */
-  setTurbulence: (input: { timeSec: number; amount: number }) => void
-  setTurbulenceSettings: (settings: HorizonTurbulenceSettings) => void
   /** Photosphere + aureole warm with falling altitude (day → sunset). */
   setAltitudeDeg: (altitudeDeg: number) => void
   faceCamera: (camera: THREE.Camera) => void
@@ -148,12 +144,6 @@ export function createSunDisc(): SunDiscHandle {
 
   return {
     root,
-    setTurbulence: () => {
-      // no-op: mesh shimmer reads as broken facets on the Sun.
-    },
-    setTurbulenceSettings: () => {
-      // no-op
-    },
     setAltitudeDeg: setWarmthFromAltitude,
     faceCamera: (camera) => {
       billboard.lookAt(camera.position)

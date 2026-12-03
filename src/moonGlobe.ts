@@ -10,12 +10,6 @@ import {
   Rotation_EQJ_HOR,
   RotationAxis,
 } from 'astronomy-engine'
-import {
-  applyHorizonTurbulenceSettings,
-  createHorizonTurbulenceUniforms,
-  HORIZON_TURBULENCE_GLSL,
-  type HorizonTurbulenceSettings,
-} from './horizonTurbulence'
 import { totalOpticalDepthRgb } from './moonHorizonExtinction'
 
 /** −1 new → 0 quarter → +1 full (same as API terminatorCos). */
@@ -327,15 +321,6 @@ export type MoonGlobeUniforms = {
   uTopoRelief: { value: number }
   uMap: { value: THREE.Texture | null }
   uHasMap: { value: number }
-  /** Seconds — drives horizon shimmer animation. */
-  uTime: { value: number }
-  /** 0…1 horizon turbulence (toggle × altitude fade). */
-  uTurbulence: { value: number }
-  uTurbStrength: { value: number }
-  uTurbSize: { value: number }
-  uTurbSpeed: { value: number }
-  uTurbLimb: { value: number }
-  uTurbVertical: { value: number }
 }
 
 function createMoonUniforms(map: THREE.Texture | null): MoonGlobeUniforms {
@@ -347,7 +332,6 @@ function createMoonUniforms(map: THREE.Texture | null): MoonGlobeUniforms {
     map.anisotropy = 4
     map.needsUpdate = true
   }
-  const turb = createHorizonTurbulenceUniforms()
   return {
     uTerminatorCos: { value: 1 },
     uWaxing: { value: 1 },
@@ -362,7 +346,6 @@ function createMoonUniforms(map: THREE.Texture | null): MoonGlobeUniforms {
     uTopoRelief: { value: 0 },
     uMap: { value: map },
     uHasMap: { value: map ? 1 : 0 },
-    ...turb,
   }
 }
 
@@ -389,8 +372,6 @@ export function createMoonGlobeMaterial(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
     vertexShader: /* glsl */ `
-      ${HORIZON_TURBULENCE_GLSL}
-
       uniform float uTopoRelief;
 
       varying vec3 vViewNormal;
@@ -401,7 +382,7 @@ export function createMoonGlobeMaterial(
       void main() {
         vUv = uv;
         vec3 radial = normalize(position);
-        // Radial from authored position (pre-turbulence) for sphere-vs-mesh shade.
+        // Radial from authored position for sphere-vs-mesh shade.
         vRadialView = normalize(normalMatrix * radial);
         // Limb only: pull silhouette toward the mean sphere; keep centre relief.
         vec3 shadedPos = position;
@@ -411,12 +392,8 @@ export function createMoonGlobeMaterial(
           float r = length(position);
           shadedPos = radial * mix(1.0, r, keep);
         }
-        // Topo mesh normals are not radial — displacing along them spikes the limb.
-        // Keep seeing shimmer along the mean sphere only.
-        vec3 turbDir = uTopoRelief > 0.5 ? radial : normal;
-        vec3 pos = applyHorizonTurbulence(shadedPos, turbDir);
-        vLocalPos = pos;
-        vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+        vLocalPos = shadedPos;
+        vec4 mv = modelViewMatrix * vec4(shadedPos, 1.0);
         vViewNormal = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * mv;
       }
@@ -586,8 +563,6 @@ export function createMoonGlowMaterial(): THREE.ShaderMaterial {
       uBrightness: { value: 1 },
       uLit: { value: 1 },
       uGlowTint: { value: new THREE.Color(1, 0.97, 0.9) },
-      uTime: { value: 0 },
-      uTurbulence: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -600,40 +575,15 @@ export function createMoonGlowMaterial(): THREE.ShaderMaterial {
       uniform float uBrightness;
       uniform float uLit;
       uniform vec3 uGlowTint;
-      uniform float uTime;
-      uniform float uTurbulence;
       varying vec2 vUv;
-
-      float glowHash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-      }
-      float glowNoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        float a = glowHash(i);
-        float b = glowHash(i + vec2(1.0, 0.0));
-        float c = glowHash(i + vec2(0.0, 1.0));
-        float d = glowHash(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-      }
 
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
-        float turb = uTurbulence;
-        if (turb > 0.001) {
-          float t = uTime;
-          float ang = atan(p.y, p.x);
-          float n1 = glowNoise(vec2(ang * 6.0, t * 1.8)) * 2.0 - 1.0;
-          float n2 = glowNoise(vec2(ang * 11.0 - t * 2.2, t * 2.6)) * 2.0 - 1.0;
-          p *= 1.0 + (n1 * 0.028 + n2 * 0.018) * turb;
-        }
         float r = length(p);
         // Quiet atmospheric spill only — do not stamp a loud orange disc.
         float halo = exp(-r * r * 3.2) * 0.22;
         float rim = smoothstep(1.05, 0.5, r) * 0.06;
-        float glowScale = mix(1.0, 0.72, turb);
-        float a = (halo + rim) * uBrightness * mix(0.25, 0.7, uLit) * glowScale;
+        float a = (halo + rim) * uBrightness * mix(0.25, 0.7, uLit);
         gl_FragColor = vec4(uGlowTint * a, a);
       }
     `,
@@ -670,42 +620,6 @@ export function setMoonGlobePhase(
   } else {
     // Lab / callers that drive phase from illumination alone.
     u.uUseSunLight.value = 0
-  }
-}
-
-/** Animate horizon shimmer on the lunar disc (and keep altitude fade in sync). */
-export function setMoonGlobeTurbulence(
-  material: THREE.ShaderMaterial,
-  input: { timeSec: number; amount: number },
-): void {
-  const amount = Math.min(1, Math.max(0, input.amount))
-  const u = material.uniforms as unknown as MoonGlobeUniforms
-  u.uTime.value = input.timeSec
-  u.uTurbulence.value = amount
-}
-
-/** Same seeing amount on the bloom sprite so it does not mask the limb. */
-export function setMoonGlowTurbulence(
-  material: THREE.ShaderMaterial,
-  input: { timeSec: number; amount: number },
-): void {
-  const amount = Math.min(1, Math.max(0, input.amount))
-  if (material.uniforms.uTime) material.uniforms.uTime.value = input.timeSec
-  if (material.uniforms.uTurbulence) {
-    material.uniforms.uTurbulence.value = amount
-  }
-}
-
-/** Live-tune form / animation from the Viewfinder sliders. */
-export function setMoonTurbulenceSettings(
-  materials: readonly THREE.ShaderMaterial[],
-  settings: HorizonTurbulenceSettings,
-): void {
-  for (const material of materials) {
-    applyHorizonTurbulenceSettings(
-      material.uniforms as Record<string, { value: unknown }>,
-      settings,
-    )
   }
 }
 

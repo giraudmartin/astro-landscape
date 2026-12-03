@@ -262,3 +262,20 @@ it('keeps both triangles joined across each interior edge as the eye moves', asy
   }
   geometry.dispose()
 })
+
+it('limits new vertices per frame while refining a continuous walk', async () => {
+  const geometry = new THREE.PlaneGeometry(1200, 1200, 256, 256)
+  geometry.rotateX(-Math.PI / 2)
+  const refine = await createAdaptiveRefine(geometry, 600, () => 0)
+  const positions = geometry.getAttribute('position') as THREE.BufferAttribute
+  let total = 0
+  for (let frame = 0; frame < 60; frame++) {
+    positions.clearUpdateRanges()
+    refine(frame * 1.5, 1.7, 0)
+    const added = positions.updateRanges.reduce((n, range) => n + range.count / 3, 0)
+    expect(added).toBeLessThanOrEqual(64)
+    total += added
+  }
+  expect(total).toBeGreaterThan(0)
+  geometry.dispose()
+})

@@ -29,13 +29,11 @@ let activeFetchConcurrency = DEFAULT_FETCH_CONCURRENCY
 let activeDemZoomOffset = 0
 let activeImageryZoomOffset = 0
 let activeImageryMaxZoom = IMAGERY_MAX_ZOOM
-let activeQualityId: TerrainQuality = DEFAULT_TERRAIN_QUALITY
 /** Bumps on each createLocalTerrainMesh — stale builds must not reset a newer preset. */
 let activeQualityGen = 0
 
 function applyTerrainQualityPreset(preset: TerrainQualityPreset): number {
   const gen = ++activeQualityGen
-  activeQualityId = preset.id
   activeDemZoomOffset = preset.demZoomOffset
   activeImageryZoomOffset = preset.imageryZoomOffset
   activeImageryMaxZoom = preset.imageryMaxZoom
@@ -46,7 +44,6 @@ function applyTerrainQualityPreset(preset: TerrainQualityPreset): number {
 function releaseTerrainQualityPreset(gen: number): void {
   // Only the latest in-flight build may clear globals (quality-switch race).
   if (gen !== activeQualityGen) return
-  activeQualityId = DEFAULT_TERRAIN_QUALITY
   activeDemZoomOffset = 0
   activeImageryZoomOffset = 0
   activeImageryMaxZoom = IMAGERY_MAX_ZOOM
@@ -528,24 +525,28 @@ async function resolveDemTileUncached(
 }
 
 /** Request z plus planet parents so bilinear fallback always has data. */
+// Tile widths shrink with cos(latitude). Match the ground sampling distance
+// of the requested equatorial zoom, including the coarse horizon rings.
+export function terrainZoomAtLatitude(zoom: number, latitude: number): number {
+  if (Math.abs(latitude) < 60) return zoom
+  const cos = Math.cos(clamp(latitude, -85, 85) * Math.PI / 180)
+  return Math.max(0, zoom + Math.round(Math.log2(cos)))
+}
+
 function addDemTileKeys(
   tileKeys: Set<string>,
   lat: number,
   lon: number,
   z: number,
 ) {
-  const { x, y } = latLonToTile(lat, lon, z)
-  tileKeys.add(`${z}/${Math.floor(x)}/${Math.floor(y)}`)
-  if (z > PLANET_DEM_MAX_ZOOM) {
-    const p = latLonToTile(lat, lon, PLANET_DEM_MAX_ZOOM)
-    tileKeys.add(
-      `${PLANET_DEM_MAX_ZOOM}/${Math.floor(p.x)}/${Math.floor(p.y)}`,
-    )
+  const add = (zoom: number) => {
+    const { x, y } = latLonToTile(lat, lon, zoom)
+    tileKeys.add(`${zoom}/${Math.floor(x)}/${Math.floor(y)}`)
   }
-  if (z > 10) {
-    const p = latLonToTile(lat, lon, 10)
-    tileKeys.add(`10/${Math.floor(p.x)}/${Math.floor(p.y)}`)
-  }
+  const zoom = terrainZoomAtLatitude(z, lat)
+  add(zoom)
+  if (zoom > PLANET_DEM_MAX_ZOOM) add(PLANET_DEM_MAX_ZOOM)
+  if (zoom > 10) add(10)
 }
 
 async function resolveDemTile(
@@ -597,7 +598,7 @@ export async function sampleDemGridMslM(input: {
   size: number
   zoom?: number
 }): Promise<Float32Array> {
-  const z = input.zoom ?? PLANET_DEM_MAX_ZOOM
+  const z = terrainZoomAtLatitude(input.zoom ?? PLANET_DEM_MAX_ZOOM, input.lat0)
   const n = input.size
   const coords = new Float64Array(n * n * 2)
   const keys = new Set<string>()
@@ -660,13 +661,14 @@ function elevationFromCache(
   fallback: number,
   z = demZoomActive(distM),
 ): number {
+  z = terrainZoomAtLatitude(z, lat)
   const { x, y } = latLonToTile(lat, lon, z)
   const tx = Math.floor(x)
   const ty = Math.floor(y)
   const tile = cache.get(`${z}/${tx}/${ty}`)
   if (!tile) {
     // Fall back through lower zooms already in cache.
-    for (let zz = z - 1; zz >= DEM_MIN_FALLBACK_Z; zz--) {
+    for (let zz = z - 1; zz >= 0; zz--) {
       const scale = 2 ** (zz - z)
       const t = { x: x * scale, y: y * scale }
       const parent = cache.get(`${zz}/${Math.floor(t.x)}/${Math.floor(t.y)}`)
@@ -927,11 +929,12 @@ async function buildImageryTexture(
   lat0: number,
   lon0: number,
   radiusM: number,
+  maxSize: number,
 ): Promise<THREE.CanvasTexture | null> {
   try {
     // Prefer 4096 for ≤16 km cores (~3–8 m/px). Fall back to 2048 if alloc fails.
     const prefer4096 = radiusM <= 16_000 && activeImageryMaxZoom >= 16
-    let size = prefer4096 ? 4096 : 2048
+    let size = Math.min(maxSize, prefer4096 ? 4096 : 2048)
     const canvas = document.createElement('canvas')
     canvas.width = size
     canvas.height = size
@@ -1090,9 +1093,10 @@ async function buildForegroundImageryTexture(
   lat0: number,
   lon0: number,
   radiusM: number,
+  maxSize: number,
 ): Promise<THREE.CanvasTexture | null> {
   try {
-    let size = radiusM <= 1_500 ? 4096 : 4096
+    let size = maxSize
     const canvas = document.createElement('canvas')
     canvas.width = size
     canvas.height = size
@@ -1123,14 +1127,6 @@ async function buildForegroundImageryTexture(
   } catch {
     return null
   }
-}
-
-function buildNearImageryTexture(lat0: number, lon0: number) {
-  return buildForegroundImageryTexture(lat0, lon0, NEAR_RADIUS_M)
-}
-
-function buildUltraNearImageryTexture(lat0: number, lon0: number) {
-  return buildForegroundImageryTexture(lat0, lon0, ULTRA_NEAR_RADIUS_M)
 }
 
 async function buildRingImageryTexture(
@@ -1438,7 +1434,8 @@ export async function createAdaptiveRefine(
   const baseVerts = tightPos.length / 3
   const maxVerts = baseVerts + ADAPT_EXTRA_VERTS
   const baseTris = srcIndex.length / 3
-  const maxTris = baseTris + ADAPT_EXTRA_VERTS * 6
+  // One midpoint produces at most four new faces (two per adjacent face).
+  const maxTris = baseTris + ADAPT_EXTRA_VERTS * 4
 
   const posBuf = new Float32Array(maxVerts * 3)
   const uvBuf = new Float32Array(maxVerts * 2)
@@ -1634,6 +1631,9 @@ export async function createAdaptiveRefine(
   const candCos: number[] = []
 
   return (ex, ey, ez) => {
+    const frameStart = performance.now()
+    const scanDeadline = frameStart + 0.7
+    const splitDeadline = frameStart + 1.8
     const moved =
       !Number.isFinite(lastX) ||
       (ex - lastX) * (ex - lastX) + (ez - lastZ) * (ez - lastZ) > 0.16 ||
@@ -1678,15 +1678,22 @@ export async function createAdaptiveRefine(
         const row = j * gridN
         for (let i = i0; i <= i1; i += 1) cellIds.push(row + i)
       }
+      // Walking can restart the time-sliced scan every frame. Visit the cells
+      // beneath the observer first, where edges span the largest visual angle.
+      const cellDistance2 = (id: number) => {
+        const dx = gridOrigin + (id % gridN + 0.5) * ADAPT_CELL_M - ex
+        const dz = gridOrigin + (Math.floor(id / gridN) + 0.5) * ADAPT_CELL_M - ez
+        return dx * dx + dz * dz
+      }
+      cellIds.sort((a, b) => cellDistance2(a) - cellDistance2(b))
     }
 
-    const tScan = performance.now()
-    while (cellCursor < cellIds.length && performance.now() - tScan < 6) {
+    while (cellCursor < cellIds.length && candIds.length < 128 && performance.now() < scanDeadline) {
       const bucket = buckets[cellIds[cellCursor]!]!
       const limit = bucket.length
       let n = bucketCursor
       for (; n < limit; n += 1) {
-        if ((n & 2047) === 0 && performance.now() - tScan > 6) break
+        if (candIds.length >= 128 || ((n & 31) === 0 && performance.now() >= scanDeadline)) break
         const id = bucket[n]!
         if (alive[id] === 0 || seen[id] === scanGen) continue
         seen[id] = scanGen
@@ -1734,7 +1741,7 @@ export async function createAdaptiveRefine(
 
     const order = candIds.map((_, index) => index)
     order.sort((p, q) => candCos[p]! - candCos[q]!)
-    const budget = Math.min(2200, maxVerts - vertCount, maxTris - triCount)
+    const budget = Math.min(64, maxVerts - vertCount, maxTris - triCount)
     const dirty: number[] = []
     const failed = new Set<number>()
     let added = 0
@@ -1800,6 +1807,7 @@ export async function createAdaptiveRefine(
     }
 
     for (let k = 0; k < order.length && added < budget; k += 1) {
+      if (k > 0 && performance.now() >= splitDeadline) break
       const id = candIds[order[k]!]!
       if (alive[id] === 0) continue
       const o = id * 3
@@ -2300,18 +2308,19 @@ async function buildDetailTerrainDisc(input: {
  * Curved MSL sea disc under DEM. Quads under land (DEM Â» 0) are omitted so the
  * blue mesh can't z-fight through ridges (the salt-and-pepper overlay).
  */
-function buildSeaMesh(input: {
+async function buildSeaMesh(input: {
   baseElev: number
   radiusM: number
   lat: number
   lon: number
   cache: Map<string, DemTile | null>
-}): {
+}): Promise<{
   mesh: THREE.Mesh
   material: THREE.MeshBasicMaterial
   dispose: () => void
-} {
+}> {
   const { baseElev, radiusM, cache } = input
+  let sliceStarted = performance.now()
   const resolution = 320
   const vertCount = (resolution + 1) * (resolution + 1)
   const positions = new Float32Array(vertCount * 3)
@@ -2319,6 +2328,10 @@ function buildSeaMesh(input: {
   const elevs = new Float32Array(vertCount)
   const indices: number[] = []
   for (let j = 0; j <= resolution; j++) {
+    if (performance.now() - sliceStarted > 5) {
+      await yieldToMain()
+      sliceStarted = performance.now()
+    }
     for (let i = 0; i <= resolution; i++) {
       const u = i / resolution
       const v = j / resolution
@@ -2345,6 +2358,10 @@ function buildSeaMesh(input: {
   // Keep a sea quad only if at least one corner is open water (= ~3 m ASL).
   const LAND_CUT_M = 3
   for (let j = 0; j < resolution; j++) {
+    if (performance.now() - sliceStarted > 5) {
+      await yieldToMain()
+      sliceStarted = performance.now()
+    }
     for (let i = 0; i < resolution; i++) {
       const a = j * (resolution + 1) + i
       const b = a + 1
@@ -2406,7 +2423,23 @@ function buildSeaMesh(input: {
  * Background LOD rings with Earth curvature â mid ridges â far â horizon
  * silhouettes out to ~300 km, plus a curved MSL sea underlay.
  */
+export function farTerrainRings(farMode: TerrainQualityPreset['farRings']): readonly TerrainLodRing[] {
+  if (farMode === 'full') return TERRAIN_LOD_RINGS
+  const coarse = farMode === 'coarse'
+  // The wide disc (or its preview) ends at 32 km in every preset.
+  return TERRAIN_LOD_RINGS.slice(coarse ? 2 : 1).map((ring, i) => ({
+    ...ring,
+    innerM: i === 0 ? FAR_TERRAIN_INNER_M : ring.innerM,
+    ...(coarse && {
+      resolution: Math.min(ring.resolution, 200),
+      atlasSize: Math.min(ring.atlasSize ?? 1536, 1024),
+      imageryZooms: ring.imageryZooms.map(z => Math.max(7, z - 1)),
+    }),
+  }))
+}
+
 async function buildFarTerrainMesh(input: {
+  farMode: TerrainQualityPreset['farRings']
   lat: number
   lon: number
   baseElev: number
@@ -2422,7 +2455,7 @@ async function buildFarTerrainMesh(input: {
   group.frustumCulled = false
 
   // Sea underlay â carved under land so blue never z-fights ridges.
-  const sea = buildSeaMesh({
+  const sea = await buildSeaMesh({
     baseElev: input.baseElev,
     radiusM: FAR_TERRAIN_RADIUS_M,
     lat: input.lat,
@@ -2431,20 +2464,7 @@ async function buildFarTerrainMesh(input: {
   })
   group.add(sea.mesh)
 
-  const farMode = getTerrainQualityPreset(activeQualityId).farRings
-  const rings =
-    farMode === 'full'
-      ? TERRAIN_LOD_RINGS
-      : farMode === 'reduced'
-        ? TERRAIN_LOD_RINGS.filter((ring) => ring.name !== 'second')
-        : TERRAIN_LOD_RINGS.filter(
-            (ring) => ring.name === 'far' || ring.name === 'horizon',
-          ).map((ring) => ({
-            ...ring,
-            resolution: Math.min(ring.resolution, 200),
-            atlasSize: Math.min(ring.atlasSize ?? 1536, 1024),
-            imageryZooms: ring.imageryZooms.map((z) => Math.max(7, z - 1)),
-          }))
+  const rings = farTerrainRings(input.farMode)
   const builtRings = await Promise.all(
     rings.map((ring, i) =>
       buildTerrainLodRing({
@@ -2713,6 +2733,7 @@ type LocalTerrainInput = {
   resolution?: number
   /** DEM / ortho download budget (default = full quality). */
   quality?: TerrainQuality
+  mobileTerrain?: boolean
   /** Fires as soon as a coarse mesh+ortho is drawable (progressive load). */
   onPreview?: (handle: LocalTerrainHandle) => void
   /** Fires again when sharp core / detail / far layers attach. */
@@ -2735,6 +2756,9 @@ export async function createLocalTerrainMesh(input: LocalTerrainInput): Promise<
   try {
     return await buildLocalTerrain(input, qualityPreset, sessionGen)
   } finally {
+    if (input.mobileTerrain && input.signal?.aborted && tileSession?.gen === sessionGen) {
+      pruneTileCachesToWorkingSet([], [])
+    }
     commitTerrainTileSession(sessionGen)
     releaseTerrainQualityPreset(qualityGen)
   }
@@ -2746,7 +2770,8 @@ async function buildLocalTerrain(
   sessionGen: number,
 ): Promise<LocalTerrainHandle> {
   const radiusM = input.radiusM ?? NEAR_TERRAIN_RADIUS_M
-  const resolution = input.resolution ?? qualityPreset.nearResolution
+  const requestedResolution = input.resolution ?? qualityPreset.nearResolution
+  const resolution = input.mobileTerrain ? Math.min(requestedResolution, 640) : requestedResolution
   const cache = new Map<string, DemTile | null>()
   let sliceStarted = performance.now()
   const yieldRow = async () => {
@@ -2803,6 +2828,8 @@ async function buildLocalTerrain(
   }
   notifyProgress('dem', 0.08)
 
+  let completedTiles = 0
+  let lastProgressAt = performance.now()
   await mapPool([...tileKeys], activeFetchConcurrency, async (key) => {
     input.signal?.throwIfAborted()
     const parts = key.split('/')
@@ -2812,6 +2839,12 @@ async function buildLocalTerrain(
       Number(parts[2]),
     )
     cache.set(key, tile)
+    completedTiles++
+    const now = performance.now()
+    if (now - lastProgressAt >= 200) {
+      notifyProgress('dem', 0.08 + 0.14 * completedTiles / tileKeys.size)
+      lastProgressAt = now
+    }
   })
   const demTouch =
     (tileSession?.gen === sessionGen
@@ -3158,7 +3191,12 @@ async function buildLocalTerrain(
   handle.materials = [material, ...previewMaterials()]
   progressHandle = handle
   notifyProgress('preview', 0.32)
+  if (input.signal?.aborted) {
+    handle.dispose()
+    input.signal.throwIfAborted()
+  }
   input.onPreview?.(handle)
+  if (disposed) return handle
 
   // ?? Upgrade path (full ortho + nested discs + refine + far LOD) ??
   const enableAtlas = (
@@ -3189,7 +3227,8 @@ async function buildLocalTerrain(
   // Sequential (not Promise.all): waiting on full+near+ultra together left the
   // loader frozen at 40% for minutes while ~6k Esri tiles downloaded.
   notifyProgress('ortho', 0.4)
-  const fullMap = await buildImageryTexture(input.lat, input.lon, radiusM)
+  const maxAtlasSize = input.mobileTerrain ? 2048 : 4096
+  const fullMap = await buildImageryTexture(input.lat, input.lon, radiusM, maxAtlasSize)
   if (disposed) {
     fullMap?.dispose()
     return handle
@@ -3207,7 +3246,7 @@ async function buildLocalTerrain(
   input.onUpgrade?.(handle)
 
   if (qualityPreset.loadNearAtlas) {
-    const nearMap = await buildNearImageryTexture(input.lat, input.lon)
+    const nearMap = await buildForegroundImageryTexture(input.lat, input.lon, NEAR_RADIUS_M, maxAtlasSize)
     if (disposed) {
       nearMap?.dispose()
       return handle
@@ -3217,7 +3256,7 @@ async function buildLocalTerrain(
   }
 
   if (qualityPreset.loadUltraNear) {
-    const ultraMap = await buildUltraNearImageryTexture(input.lat, input.lon)
+    const ultraMap = await buildForegroundImageryTexture(input.lat, input.lon, ULTRA_NEAR_RADIUS_M, maxAtlasSize)
     if (disposed) {
       ultraMap?.dispose()
       return handle
@@ -3263,12 +3302,12 @@ async function buildLocalTerrain(
         cache,
         radiusM: MID_DETAIL_RADIUS_M,
         innerRadiusM: MID_DETAIL_INNER_M,
-        resolution: qualityPreset.detailMid.resolution,
+        resolution: Math.min(qualityPreset.detailMid.resolution, input.mobileTerrain ? 384 : Infinity),
         imageryZooms: qualityPreset.detailMid.imageryZooms,
-        atlasSize: qualityPreset.detailMid.atlasSize,
+        atlasSize: Math.min(qualityPreset.detailMid.atlasSize, maxAtlasSize),
         name: 'mid',
         renderOrder: 2,
-        buildTexture: qualityPreset.useHighDetailBake
+        buildTexture: !input.mobileTerrain && qualityPreset.useHighDetailBake
           ? buildMidDetailImageryTexture
           : undefined,
       })
@@ -3286,8 +3325,6 @@ async function buildLocalTerrain(
     } catch (err) {
       console.error('[terrain:detail-mid]', err)
     }
-  } else {
-    retirePreview(0)
   }
 
   if (qualityPreset.loadDetailWide) {
@@ -3299,12 +3336,12 @@ async function buildLocalTerrain(
         cache,
         radiusM: WIDE_DETAIL_RADIUS_M,
         innerRadiusM: WIDE_DETAIL_INNER_M,
-        resolution: qualityPreset.detailWide.resolution,
+        resolution: Math.min(qualityPreset.detailWide.resolution, input.mobileTerrain ? 384 : Infinity),
         imageryZooms: qualityPreset.detailWide.imageryZooms,
-        atlasSize: qualityPreset.detailWide.atlasSize,
+        atlasSize: Math.min(qualityPreset.detailWide.atlasSize, maxAtlasSize),
         name: 'wide',
         renderOrder: 1,
-        buildTexture: qualityPreset.useHighDetailBake
+        buildTexture: !input.mobileTerrain && qualityPreset.useHighDetailBake
           ? buildWideDetailImageryTexture
           : undefined,
       })
@@ -3322,8 +3359,6 @@ async function buildLocalTerrain(
     } catch (err) {
       console.error('[terrain:detail-wide]', err)
     }
-  } else {
-    retirePreview(1)
   }
 
   if (disposed) {
@@ -3337,6 +3372,7 @@ async function buildLocalTerrain(
 
   try {
     const far = await buildFarTerrainMesh({
+      farMode: qualityPreset.farRings,
       lat: input.lat,
       lon: input.lon,
       baseElev,
@@ -3360,6 +3396,14 @@ async function buildLocalTerrain(
     notifyProgress('ready', 1)
   }
 
+  if (input.mobileTerrain) {
+    // Far-ring samples are baked into meshes. Only near DEM tiles are
+    // queried by the walking camera after construction.
+    for (const key of cache.keys()) {
+      if (!tileKeys.has(key)) cache.delete(key)
+    }
+    if (tileSession?.gen === sessionGen) pruneTileCachesToWorkingSet(tileKeys, [])
+  }
   handle.ready = true
   handle.stats.phase = 'ready'
   handle.stats.progress = 1

@@ -23,8 +23,8 @@ import { APP_PRIVACY_POINTS } from './privacy'
 import { getApproxTerrainDownloadMb } from './terrainDownloadEstimate'
 import {
   emitTerrainQualityChange,
-  TERRAIN_QUALITY_IDS,
-  type TerrainQuality,
+  availableTerrainQualities,
+  resolveEffectiveTerrainQuality,
 } from './terrainQuality'
 
 type SettingsSection =
@@ -121,9 +121,12 @@ export function MapSettingsPanel() {
   const [langMenuOpen, setLangMenuOpen] = useState(false)
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false)
   const [railObscured, setRailObscured] = useState(false)
-  const [terrainQuality, setTerrainQuality] = useState<TerrainQuality>(
-    () => loadAppSettings().immersive.terrainQuality,
-  )
+  const [immersiveSettings, setImmersiveSettings] = useState(() => loadAppSettings().immersive)
+  const terrainQuality = resolveEffectiveTerrainQuality({
+    quality: immersiveSettings.terrainQuality,
+    chosen: immersiveSettings.terrainQualityChosen,
+    isPhone,
+  })
   const titleId = useId()
   const langLabelId = useId()
   const qualityLabelId = useId()
@@ -287,7 +290,7 @@ export function MapSettingsPanel() {
     if (!open) return
     setLangMenuOpen(false)
     setQualityMenuOpen(false)
-    setTerrainQuality(loadAppSettings().immersive.terrainQuality)
+    setImmersiveSettings(loadAppSettings().immersive)
     contentRef.current?.scrollTo({ top: 0 })
   }, [open, section])
 
@@ -554,7 +557,7 @@ export function MapSettingsPanel() {
                             role="listbox"
                             aria-labelledby={qualityLabelId}
                           >
-                            {TERRAIN_QUALITY_IDS.map((id) => {
+                            {availableTerrainQualities(isPhone).map((id) => {
                               const active = id === terrainQuality
                               const mb = getApproxTerrainDownloadMb(id)
                               return (
@@ -569,7 +572,7 @@ export function MapSettingsPanel() {
                                         : 'moon-preview-select-option'
                                     }
                                     onClick={() => {
-                                      setTerrainQuality(id)
+                                      setImmersiveSettings(previous => ({ ...previous, terrainQuality: id, terrainQualityChosen: true }))
                                       patchAppSettings({
                                         immersive: {
                                           terrainQuality: id,

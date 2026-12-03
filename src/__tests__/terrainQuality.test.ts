@@ -97,7 +97,7 @@ describe('resolveEffectiveTerrainQuality', () => {
         chosen: true,
         isPhone: true,
       }),
-    ).toBe('high')
+    ).toBe('low')
     expect(
       resolveEffectiveTerrainQuality({
         quality: 'high',

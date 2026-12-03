@@ -1,9 +1,10 @@
+import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 import { useRef, useState, type RefObject } from 'react'
 import { useT } from './i18n'
 import { ViewfinderFloatPanel } from './ViewfinderFloatPanel'
 import { getApproxTerrainDownloadMb } from './terrainDownloadEstimate'
 import {
-  TERRAIN_QUALITY_IDS,
+  availableTerrainQualities,
   type TerrainQuality,
 } from './terrainQuality'
 
@@ -41,6 +42,7 @@ export function ViewfinderQualityControl({
   embed = false,
 }: ViewfinderQualityControlProps) {
   const t = useT()
+  const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = openProp ?? uncontrolledOpen
   const setOpen = (next: boolean) => {
@@ -61,7 +63,7 @@ export function ViewfinderQualityControl({
           role="radiogroup"
           aria-label={t('viewfinder.quality.section')}
         >
-          {TERRAIN_QUALITY_IDS.map((id) => {
+          {availableTerrainQualities(isPhone).map((id) => {
             const active = id === quality
             const mb = getApproxTerrainDownloadMb(id)
             return (

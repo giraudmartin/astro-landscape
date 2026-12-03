@@ -5012,10 +5012,12 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   cursor: pointer;
 }
 
-.move-pad__key:hover:not(:disabled) {
-  border-color: var(--ui-accent-border);
-  background: var(--ui-accent-soft);
-  color: var(--ui-accent-muted);
+@media (hover: hover) {
+  .move-pad__key:hover:not(:disabled) {
+    border-color: var(--ui-accent-border);
+    background: var(--ui-accent-soft);
+    color: var(--ui-accent-muted);
+  }
 }
 
 .move-pad__key--up {
@@ -5982,7 +5984,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   font-weight: 500;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
   .tlapse-hud {
     width: min(640px, calc(100vw - 16px));
     padding: 8px 10px;
@@ -7044,7 +7046,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   border: 0;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
   .vf-weather-panel__hours {
     gap: 3px;
   }
@@ -7098,7 +7100,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
   /* Phone capture capsule: one icon row — never wrap into Free/Photo/Pano mess. */
   .vf-capture-capsule {
     max-width: min(100%, calc(100vw - 56px));
@@ -7450,18 +7452,6 @@ html[data-qa-hide-chrome='1'] .render-diag {
   color: var(--ui-text-muted);
   pointer-events: none;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
-}
-
-.immersive__input-lock {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  cursor: wait;
-  background: rgba(5, 7, 12, 0.18);
-}
-
-.immersive--terrain-locked .immersive__canvas canvas {
-  cursor: wait;
 }
 
 .immersive__loader {
@@ -8486,7 +8476,7 @@ html[data-qa-hide-chrome='1'] .render-diag {
   font-size: 0.66rem;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
   .immersive-dock {
     width: min(188px, calc(100vw - 20px));
   }
@@ -10522,7 +10512,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   background: rgba(255, 255, 255, 0.28);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
   :root {
     --map-ui-reserve: 0px;
     --timeline-dock-max: 100%;
@@ -11247,7 +11237,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
 
 /* —— Phone Operate terminal overrides (must win over earlier base rules) ——
    Keep in sync with OPERATE_PHONE_MQ / earlier @media (max-width: 720px). */
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
   :root {
     /* Compact phone dock + grab handle. */
     --mobile-above-dock: calc(
@@ -12547,3 +12537,14 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   }
 }
 
+.immersive--recentering .immersive__loader {
+  animation: none;
+}
+.immersive__graphics-error {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: #10141b;
+}

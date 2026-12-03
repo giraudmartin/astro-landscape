@@ -3,7 +3,9 @@ import {
   clearParkedLocalTerrain,
   createFlatLocalTerrainMesh,
   demZoomForDistance,
+  terrainZoomAtLatitude,
   enhanceOceanPixelData,
+  farTerrainRings,
   FAR_TERRAIN_RADIUS_M,
   hasParkedLocalTerrainForTests,
   NEAR_TERRAIN_RADIUS_M,
@@ -43,6 +45,18 @@ describe('demZoomForDistance', () => {
     expect(demZoomForDistance(100_000)).toBe(10)
     expect(demZoomForDistance(200_000)).toBe(8)
     expect(demZoomForDistance(280_000)).toBe(7)
+  })
+})
+
+describe('far terrain coverage', () => {
+  it.each(['coarse', 'reduced', 'full'] as const)('covers the horizon in %s mode', mode => {
+    let coveredRadius = 32_000
+    for (const ring of farTerrainRings(mode)) {
+      expect(ring.innerM).toBeLessThan(coveredRadius)
+      expect(ring.outerM).toBeGreaterThan(coveredRadius)
+      coveredRadius = ring.outerM
+    }
+    expect(coveredRadius).toBe(FAR_TERRAIN_RADIUS_M)
   })
 })
 
@@ -232,5 +246,16 @@ describe('lossless DEM storage', () => {
     expect(tile.samples?.byteLength ?? 0).toBe(bytes)
     expect(raw.map((_, i) => tile.base + tile.step * (tile.samples?.[i] ?? 0)))
       .toEqual(raw.map(v => v / 256 - 32768))
+  })
+})
+
+describe('terrain zoom at high latitudes', () => {
+  it('keeps alpine detail and bounds polar tile density in both hemispheres', () => {
+    expect(terrainZoomAtLatitude(17, 45.92)).toBe(17)
+    expect(terrainZoomAtLatitude(17, 78)).toBe(15)
+    for (const lat of [84.98, -84.98]) {
+      expect(terrainZoomAtLatitude(17, lat)).toBe(13)
+      expect(terrainZoomAtLatitude(7, lat)).toBe(3)
+    }
   })
 })

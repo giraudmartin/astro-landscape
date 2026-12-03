@@ -14,6 +14,10 @@ export const TERRAIN_QUALITY_IDS = [
 ] as const
 export type TerrainQuality = (typeof TERRAIN_QUALITY_IDS)[number]
 
+export function availableTerrainQualities(isPhone: boolean): readonly TerrainQuality[] {
+  return isPhone ? TERRAIN_QUALITY_IDS.slice(1) : TERRAIN_QUALITY_IDS
+}
+
 /** Notify live React trees after Settings / popup write terrainQuality. */
 export function emitTerrainQualityChange(quality: TerrainQuality): void {
   if (typeof window === 'undefined') return
@@ -39,8 +43,9 @@ export function resolveEffectiveTerrainQuality(opts: {
   chosen: boolean
   isPhone: boolean
 }): TerrainQuality {
-  if (opts.chosen) return opts.quality
-  if (opts.isPhone) return DEFAULT_PHONE_TERRAIN_QUALITY
+  if (opts.isPhone && (!opts.chosen || opts.quality === 'high')) {
+    return DEFAULT_PHONE_TERRAIN_QUALITY
+  }
   return opts.quality
 }
 

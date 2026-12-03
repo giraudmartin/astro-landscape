@@ -1,8 +1,9 @@
+import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 import { useId } from 'react'
 import { useT } from './i18n'
 import { getApproxTerrainDownloadMb } from './terrainDownloadEstimate'
 import {
-  TERRAIN_QUALITY_IDS,
+  availableTerrainQualities,
   type TerrainQuality,
 } from './terrainQuality'
 
@@ -18,6 +19,7 @@ export function TerrainQualityDialog({
   onCancel,
 }: TerrainQualityDialogProps) {
   const t = useT()
+  const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
   const titleId = useId()
   if (!open) return null
 
@@ -71,7 +73,7 @@ export function TerrainQualityDialog({
               {t('terrainQuality.dialog.body')}
             </p>
             <div className="terrain-quality-dialog__options" role="list">
-              {TERRAIN_QUALITY_IDS.map((id) => {
+              {availableTerrainQualities(isPhone).map((id) => {
                 const mb = getApproxTerrainDownloadMb(id)
                 return (
                   <button

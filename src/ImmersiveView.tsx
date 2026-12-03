@@ -38,6 +38,7 @@ import {
   NEAR_TERRAIN_RADIUS_M,
   OFFSHORE_ALBEDO,
   parkLocalTerrain,
+  pruneTileCachesToWorkingSet,
   takeParkedLocalTerrain,
   reviveLocalTerrainTextures,
   type LocalTerrainHandle,
@@ -473,6 +474,9 @@ export function ImmersiveView({
   /** First DEM+preview mesh mounted — user may look / walk; upgrades continue. */
   const [terrainUnlocked, setTerrainUnlocked] = useState(false)
   const terrainUnlockedRef = useRef(false)
+  const [sceneFailure, setSceneFailure] = useState<'graphicsLost' | 'loadFailed' | null>(null)
+  const [sceneAttempt, setSceneAttempt] = useState(0)
+  const [reloadingRegion, setReloadingRegion] = useState(false)
   const [loaderVisible, setLoaderVisible] = useState(true)
   const [movePadOpen, setMovePadOpen] = useState(false)
   const [loaderTip, setLoaderTip] = useState('')
@@ -1136,12 +1140,16 @@ export function ImmersiveView({
 
     // Keep the map elevation stable until a walking region replaces it.
     let sceneGroundElevM = groundElevationRef.current
+    setSceneFailure(null)
     setTravelSite(null)
+    setReloadingRegion(false)
     let origin = { lat, lon }
     const sceneLoads = new AbortController()
 
+    const mobileTerrain = window.matchMedia(OPERATE_PHONE_MQ).matches ||
+      window.matchMedia('(pointer: coarse)').matches
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !mobileTerrain,
       alpha: false,
       powerPreference: 'high-performance',
       // near=0.08 / far=450km without log depth punches white holes through
@@ -1150,7 +1158,7 @@ export function ImmersiveView({
       // Needed so cadrage thumbnails can read the last presented frame.
       preserveDrawingBuffer: true,
     })
-    const nativePixelRatio = Math.min(window.devicePixelRatio || 1, 2)
+    const nativePixelRatio = Math.min(window.devicePixelRatio || 1, mobileTerrain ? 1 : 2)
     renderer.setPixelRatio(nativePixelRatio)
     renderer.setClearColor(0x000000, 1)
     renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -1387,10 +1395,14 @@ export function ImmersiveView({
     const onWebglContextLost = (event: Event) => {
       setWeatherActivation(null)
       event.preventDefault()
+      setSceneFailure('graphicsLost')
+      terrainUnlockedRef.current = false
+      setTerrainUnlocked(false)
+      setTerrainReady(false)
+      onTerrainReadyChangeRef.current?.(false)
       disposed = true
       sceneLoads.abort()
       if (building !== activeTerrain) building?.dispose()
-      candidate?.dispose()
       parkOnRelease = false
       clearParkedLocalTerrain()
       terrainDispose?.()
@@ -1768,8 +1780,7 @@ export function ImmersiveView({
       eyeXZ?.value.set(camera.position.x, camera.position.z)
       applyCamera()
       applySky(latestSkyUtc)
-      // First drawable relief (DEM + preview ortho) — hand control back.
-      if (!terrainUnlockedRef.current) {
+      if (terrain.ready && !terrainUnlockedRef.current) {
         terrainUnlockedRef.current = true
         setTerrainUnlocked(true)
       }
@@ -1795,7 +1806,7 @@ export function ImmersiveView({
               },
         )
         window.setTimeout(() => {
-          if (!disposed) setLoaderVisible(false)
+          if (!disposed && !preparing && terrainUnlockedRef.current && activeTerrain?.ready) setLoaderVisible(false)
         }, 650)
         return
       }
@@ -1823,85 +1834,110 @@ export function ImmersiveView({
       })
     }
 
-    // A single replacement may be preparing. Keep drawing the outgoing region
-    // until the new foreground imagery has reached the selected quality.
+    // Walking past this radius reloads the whole scene around the observer.
+    // Stay well inside the 3.2 km near ortho so the horizon ahead is sharp.
+    const TRAVEL_RELOAD_RADIUS_M = 2_000
     let preparing = false
-    let retryAfter = 0
-    let candidate: LocalTerrainHandle | null = null
     let building: LocalTerrainHandle | null = null
-    let nextCenter: { x: number; z: number; lat: number; lon: number } | null = null
     const updateWalkingRegion = () => {
-      if (!activeTerrain || !activeTerrain.ready) return
       const { x, z } = camera.position
-      const distance = Math.hypot(x, z)
-      if (nextCenter && candidate) {
-        const remaining = Math.hypot(x - nextCenter.x, z - nextCenter.z)
-        if (remaining + 100 < distance) {
-          const previous = activeTerrain
-          const next = candidate
-          const oldCos = Math.cos(origin.lat * Math.PI / 180)
-          origin = { lat: nextCenter.lat, lon: nextCenter.lon }
-          camera.position.x = (x - nextCenter.x) * Math.cos(origin.lat * Math.PI / 180) / oldCos
-          camera.position.z = z - nextCenter.z
-          sceneGroundElevM = next.baseElevationM
-          setTravelSite({ ...origin, elevation: sceneGroundElevM })
-          candidate = null
-          nextCenter = null
-          previous.dispose()
-          localHaloStarted = false
-          localHaloGen++
-          localHaloField = null
-          localHaloPass.setField(null)
-          mountTerrain(next)
-          refreshSiteLight()
-        } else if (!preparing && (distance < 300 || (distance > 800 && remaining > 1400))) {
-          // A reversal can leave the prefetched region behind the observer.
-          candidate.dispose()
-          candidate = null
-          nextCenter = null
-        }
+      if (preparing || !activeTerrain) return
+      if (Math.hypot(x, z) < TRAVEL_RELOAD_RADIUS_M) return
+      const nextSite = {
+        lat: Math.max(-85, Math.min(85, origin.lat - z / 111320)),
+        lon: ((origin.lon + x / (111320 * Math.cos(origin.lat * Math.PI / 180)) + 540) % 360) - 180,
       }
-      if (preparing || nextCenter || distance < 700 || performance.now() < retryAfter) return
-      const ahead = 450 / distance
-      const east = x * (1 + ahead)
-      const north = -z * (1 + ahead)
-      const nextLat = Math.max(-85, Math.min(85, origin.lat + north / 111320))
-      const nextLon = ((origin.lon + east / (111320 * Math.cos(origin.lat * Math.PI / 180)) + 540) % 360) - 180
-      const target = { x: east, z: (origin.lat - nextLat) * 111320, lat: nextLat, lon: nextLon }
-      nextCenter = target
-      const elevation = groundElevMslAt?.(east, -target.z) ?? sceneGroundElevM
+      const elevation = eyeGroundElevMsl
+      // Free the outgoing region before building the next one: two DEM scenes
+      // at once is what exhausts phone GPUs.
+      adaptTerrain = null
+      groundYAt = null
+      groundElevMslAt = null
+      landscapeMats = []
+      landscapeMat = null
+      activeTerrain.dispose()
+      activeTerrain = null
+      terrainNearObj = null
+      terrainFarObj = null
+      camera.position.x = 0
+      camera.position.z = 0
+      origin = nextSite
+      localHaloStarted = false
+      localHaloGen++
+      localHaloField = null
+      localHaloPass.setField(null)
+      const settle = (terrain: LocalTerrainHandle) => {
+        sceneGroundElevM = terrain.baseElevationM
+        setTravelSite({ ...origin, elevation: sceneGroundElevM })
+        mountTerrain(terrain)
+        refreshSiteLight()
+      }
       if (flatTerrain) {
-        candidate = createFlatLocalTerrainMesh({ centerElevationM: elevation })
+        settle(createFlatLocalTerrainMesh({ centerElevationM: elevation }))
         return
       }
       preparing = true
-      const update = (terrain: LocalTerrainHandle) => {
+      terrainUnlockedRef.current = false
+      setTerrainUnlocked(false)
+      setTerrainReady(false)
+      onTerrainReadyChangeRef.current?.(false)
+      setReloadingRegion(true)
+      setLoaderVisible(true)
+      setTerrainDemFromCache(false)
+      setTerrainPhase('dem')
+      setTerrainProgress(0)
+      netBytesBaseRef.current = getNetworkBytesTotal()
+      setNetBytes(0)
+      // Let the loading screen paint before allocating the next mesh.
+      const afterPaint = new Promise<void>(resolve => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      })
+      void afterPaint.then(() => {
+        sceneLoads.signal.throwIfAborted()
+        return createLocalTerrainMesh({
+          ...nextSite,
+          centerElevationM: elevation,
+          radiusM: NEAR_TERRAIN_RADIUS_M,
+          quality: terrainQuality,
+          mobileTerrain,
+          signal: sceneLoads.signal,
+          onProgress: ({ phase, progress, cacheHitRatio }) => {
+            if (disposed) return
+            setTerrainPhase(phase)
+            setTerrainProgress(progress)
+            if (cacheHitRatio != null && cacheHitRatio >= 0.7) {
+              setTerrainDemFromCache(true)
+            }
+          },
+          onPreview: terrain => {
+            if (disposed) {
+              terrain.dispose()
+              return
+            }
+            building = terrain
+            settle(terrain)
+            wakeRenderLoopRef.current()
+          },
+          onUpgrade: mountTerrain,
+        })
+      }).then(terrain => {
         if (disposed) {
           terrain.dispose()
           return
         }
-        if (activeTerrain === terrain) mountTerrain(terrain)
-        else if (terrain.stats.progress >= 0.58) candidate = terrain
-      }
-      void createLocalTerrainMesh({
-        lat: nextLat,
-        lon: nextLon,
-        centerElevationM: elevation,
-        quality: terrainQuality,
-        signal: sceneLoads.signal,
-        onPreview: terrain => {
-          building = terrain
-          if (disposed) terrain.dispose()
-        },
-        onUpgrade: update,
-      }).then(update).catch(() => {
-        if (activeTerrain !== building) building?.dispose()
-        candidate = null
-        nextCenter = null
-        retryAfter = performance.now() + 10000
+        if (terrain === building) mountTerrain(terrain)
+        else settle(terrain)
+      }).catch((error: unknown) => {
+        if (disposed) return
+        console.error('[terrain:walking]', error)
+        setSceneFailure('loadFailed')
       }).finally(() => {
         preparing = false
         building = null
+        if (!disposed) {
+          setReloadingRegion(false)
+          wakeRenderLoopRef.current()
+        }
       })
     }
 
@@ -1958,6 +1994,7 @@ export function ImmersiveView({
           centerElevationM: sceneGroundElevM,
           radiusM: NEAR_TERRAIN_RADIUS_M,
           quality: terrainQuality,
+          mobileTerrain,
           signal: sceneLoads.signal,
           onPreview: (terrain) => mountTerrain(terrain),
           onUpgrade: (terrain) => mountTerrain(terrain),
@@ -1972,7 +2009,7 @@ export function ImmersiveView({
               setTerrainReady(true)
               onTerrainReadyChangeRef.current?.(true)
               window.setTimeout(() => {
-                if (!disposed) setLoaderVisible(false)
+                if (!disposed && !preparing && terrainUnlockedRef.current && activeTerrain?.ready) setLoaderVisible(false)
               }, 650)
             }
           },
@@ -1987,11 +2024,11 @@ export function ImmersiveView({
           .catch((err: unknown) => {
             if (!disposed) {
               console.error('[terrain]', err)
-              setTerrainLabel({ key: 'immersive.terrain.label.unavailable' })
-              terrainUnlockedRef.current = true
-              setTerrainUnlocked(true)
-              setTerrainReady(true)
-              onTerrainReadyChangeRef.current?.(true)
+              setSceneFailure('loadFailed')
+              terrainUnlockedRef.current = false
+              setTerrainUnlocked(false)
+              setTerrainReady(false)
+              onTerrainReadyChangeRef.current?.(false)
               setLoaderVisible(false)
             }
           })
@@ -2036,7 +2073,6 @@ export function ImmersiveView({
     }
 
     const onPointerDown = (event: PointerEvent) => {
-      if (!terrainUnlockedRef.current) return
       if (timelapsePreviewLookLockedRef.current) return
       activePointers.set(event.pointerId, {
         x: event.clientX,
@@ -2090,7 +2126,6 @@ export function ImmersiveView({
         x: event.clientX,
         y: event.clientY,
       })
-      if (!terrainUnlockedRef.current) return
       if (timelapsePreviewLookLockedRef.current) return
 
       if (activePointers.size >= 2) {
@@ -2143,7 +2178,6 @@ export function ImmersiveView({
 
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
-      if (!terrainUnlockedRef.current) return
       const factor = event.deltaY > 0 ? 1.12 : 0.9
       stageFov = applyStageProjection(camera, stageFov * factor)
       stageVfovLiveRef.current = stageFov
@@ -2155,7 +2189,6 @@ export function ImmersiveView({
      * mobile Safari / Chrome Android (capture + 2nd finger often never arrives).
      */
     const onTouchStart = (event: TouchEvent) => {
-      if (!terrainUnlockedRef.current) return
       if (timelapsePreviewLookLockedRef.current) return
       if (event.touches.length >= 2) {
         event.preventDefault()
@@ -2168,7 +2201,6 @@ export function ImmersiveView({
       }
     }
     const onTouchMove = (event: TouchEvent) => {
-      if (!terrainUnlockedRef.current) return
       if (timelapsePreviewLookLockedRef.current) return
       if (event.touches.length >= 2 && pinchStartDist > 0) {
         event.preventDefault()
@@ -2306,7 +2338,7 @@ export function ImmersiveView({
       })
     }
 
-    let lastInteraction = -Infinity
+    let lastPanAt = -Infinity
     let lastWalkFrame = performance.now()
     const tick = () => {
       if (disposed) return
@@ -2349,14 +2381,13 @@ export function ImmersiveView({
           syncEyeUniform()
         }
       }
-      updateWalkingRegion()
+      if (walking) updateWalkingRegion()
       const diag = renderDiagLiveRef.current.settings
       // Consume every drag delta, but update the camera and React overlays
       // together only when the GPU can accept the resulting frame.
       const rotating = dragLookPending
-      if (walking || rotating) lastInteraction = walkTime
-      const settled = walkTime - lastInteraction > 250
       if (rotating) {
+        lastPanAt = walkTime
         dragLookPending = false
         setYawDeg(yaw)
         setPitchDeg(pitch)
@@ -2391,7 +2422,10 @@ export function ImmersiveView({
       // Drift airglow phase each frame (living folds / mist).
       const skyPhaseSec = performance.now() * 0.001
       sky.material.uniforms.uAirglowTime.value = skyPhaseSec
-      if (settled) adaptTerrain?.(camera.position.x, camera.position.y, camera.position.z)
+      // A pan changes orientation only. Leave its frames to the renderer.
+      if (walking || (lookPointerId == null && walkTime - lastPanAt > 250)) {
+        adaptTerrain?.(camera.position.x, camera.position.y, camera.position.z)
+      }
       const skyToggles = skyTogglesRef.current
       const lpAmt = skyToggles.lightPollutionAmount
       const lpBortle = lightPollutionBortleFactorRef.current
@@ -2555,6 +2589,7 @@ export function ImmersiveView({
     }
     const wakeRenderLoop = () => {
       if (disposed || !activeRef.current || raf) return
+      lastWalkFrame = performance.now()
       raf = window.requestAnimationFrame(tick)
     }
     wakeRenderLoopRef.current = wakeRenderLoop
@@ -2564,7 +2599,6 @@ export function ImmersiveView({
       disposed = true
       sceneLoads.abort()
       if (building !== activeTerrain) building?.dispose()
-      candidate?.dispose()
       wakeRenderLoopRef.current = () => {}
       if (import.meta.env.DEV) {
         const w = window as unknown as {
@@ -2616,6 +2650,7 @@ export function ImmersiveView({
       localHaloProbeRef.current = null
       localHaloPass.dispose()
       terrainDispose?.()
+      if (mobileTerrain) pruneTileCachesToWorkingSet([], [])
       stereoPass.dispose()
       try {
         renderer.forceContextLoss()
@@ -2629,7 +2664,7 @@ export function ImmersiveView({
     // map DEM must NOT remount (that was reloading the whole terrain on every
     // quit→relaunch). bearingDeg must NOT remount either — that dropped back
     // to muddy preview. flatTerrain toggles a DEM-free sky test stub.
-  }, [lat, lon, flatTerrain, terrainQuality, LOCAL_HALO_PASS_REV])
+  }, [lat, lon, flatTerrain, terrainQuality, sceneAttempt, LOCAL_HALO_PASS_REV])
 
   useEffect(() => {
     if (active) wakeRenderLoopRef.current()
@@ -2902,8 +2937,8 @@ export function ImmersiveView({
     <div
       className={[
         'immersive',
-        terrainUnlocked ? '' : 'immersive--terrain-locked',
         loaderVisible ? 'immersive--loading' : '',
+        reloadingRegion ? 'immersive--recentering' : '',
         isPhone && movePadOpen ? 'immersive--move-pad' : '',
         timelapsePreviewActive ? 'immersive--tlapse-playing' : '',
       ]
@@ -2918,9 +2953,6 @@ export function ImmersiveView({
         }
       >
         <div ref={hostRef} className="immersive__canvas" />
-        {!terrainUnlocked ? (
-          <div className="immersive__input-lock" aria-hidden="true" />
-        ) : null}
         <PhotoFrameOverlay
           stageW={size.w}
           stageH={size.h}
@@ -2956,7 +2988,17 @@ export function ImmersiveView({
           m: Math.round(groundElevationM + eyeHeightM),
         })}
       />
-      {loaderVisible ? (
+      {sceneFailure ? (
+        <div className="immersive__graphics-error" role="alert">
+          <div className="immersive__loader-card">
+            <p>{t(`immersive.terrain.${sceneFailure}`)}</p>
+            <button type="button" onClick={() => setSceneAttempt(n => n + 1)}>
+              {t('immersive.terrain.retryScene')}
+            </button>
+            <button type="button" onClick={onExit}>{t('immersive.exit')}</button>
+          </div>
+        </div>
+      ) : loaderVisible ? (
         <div
           className={`immersive__loader${terrainReady ? ' immersive__loader--done' : ''}${terrainUnlocked ? ' immersive__loader--upgrading' : ''}`}
           role="status"
@@ -2985,7 +3027,9 @@ export function ImmersiveView({
                   <p className="immersive__loader-detail">
                     {terrainReady
                       ? t('immersive.terrain.detailReady')
-                      : terrainUnlocked
+                      : reloadingRegion
+                        ? t('immersive.terrain.detailTravel')
+                        : terrainUnlocked
                         ? t('immersive.terrain.detailRefine')
                         : t('immersive.terrain.detailBuild')}
                     {` ${t('immersive.terrain.bytesReceived', {

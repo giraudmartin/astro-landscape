@@ -6,6 +6,11 @@ export type SpotActionMarkerActions = {
   onOpenChange?: (open: boolean) => void
   shouldBlockOpen?: () => boolean
   /**
+   * When open is refused by `shouldBlockOpen` (e.g. globe zoom), optional
+   * recovery — typically ease in then call `open()` after settle.
+   */
+  onOpenBlocked?: () => void
+  /**
    * Called when opening the panel (left-click). Sync saved-spot selection
    * / active location. Return value ignored.
    */
@@ -258,7 +263,10 @@ export function createSpotActionMarkerElement(
   center.addEventListener('click', (event) => {
     event.preventDefault()
     event.stopPropagation()
-    if (!open && actions.shouldBlockOpen?.()) return
+    if (!open && actions.shouldBlockOpen?.()) {
+      actions.onOpenBlocked?.()
+      return
+    }
     setOpen(!open)
   })
   element.addEventListener('pointerdown', stopMapInteraction)
@@ -267,7 +275,10 @@ export function createSpotActionMarkerElement(
   element.addEventListener('contextmenu', (event) => {
     event.preventDefault()
     event.stopPropagation()
-    if (!open && actions.shouldBlockOpen?.()) return
+    if (!open && actions.shouldBlockOpen?.()) {
+      actions.onOpenBlocked?.()
+      return
+    }
     setOpen(true)
   })
   for (const button of actionButtons) {

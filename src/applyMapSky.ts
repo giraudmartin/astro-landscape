@@ -57,6 +57,19 @@ export function groundViewAmount(zoom: number): number {
 }
 
 /**
+ * Spot radial / ground planning UI stays closed below this ground amount
+ * (`groundViewAmount(zoom) >= GROUND_VIEW_UI_THRESHOLD`).
+ */
+export const GROUND_VIEW_UI_THRESHOLD = 0.35
+
+/**
+ * Ease target when opening spot actions from globe overview.
+ * Just past {@link GROUND_VIEW_UI_THRESHOLD} (zoom ≈ 5.9).
+ */
+export const SPOT_ACTION_MIN_ZOOM = 4.5 + GROUND_VIEW_UI_THRESHOLD * 4 + 0.3
+
+
+/**
  * How hard to crush satellite imagery in ground framing (0 = day, 1 = deep night).
  * Globe overview keeps this near 0 — day/night there is the terminator veil.
  * Zoomed spots must track dusk/night or ortho tiles stay noon-bright.
@@ -210,7 +223,9 @@ export function applyMapSky(
   if (map.getLayer(LIGHT_POLLUTION_LAYER_ID)) {
     const zoom = options?.zoom ?? map.getZoom()
     const onGlobe =
-      !heatmapOn && !planBasemap && groundViewAmount(zoom) < 0.35
+      !heatmapOn &&
+      !planBasemap &&
+      groundViewAmount(zoom) < GROUND_VIEW_UI_THRESHOLD
     try {
       map.setLayoutProperty(
         LIGHT_POLLUTION_LAYER_ID,
@@ -232,7 +247,7 @@ export function applyMapSky(
     options &&
     !heatmapOn &&
     !planBasemap &&
-    groundViewAmount(options.zoom) < 0.35 &&
+    groundViewAmount(options.zoom) < GROUND_VIEW_UI_THRESHOLD &&
     map.getSource(LIGHT_POLLUTION_SOURCE_ID)
   ) {
     const nextUrl = lightPollutionProtocolTileUrl(options.utcMs)

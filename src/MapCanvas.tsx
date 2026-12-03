@@ -19,8 +19,10 @@ import {
 import { ensureMapterhornSafeDemProtocol } from './mapterhornSafeDem'
 import {
   applyMapSky,
+  GROUND_VIEW_UI_THRESHOLD,
   groundViewAmount,
   invalidateMapSkyCache,
+  SPOT_ACTION_MIN_ZOOM,
 } from './applyMapSky'
 import { sunPositionAt } from './celestial'
 import { ensureNightShadeLayer, removeCelestialBodyMarkers } from './globeSun'
@@ -593,6 +595,76 @@ export function MapCanvas({
     /** Ignore the map click that follows a touch long-press (mobile “right-click”). */
     let suppressMapClickUntil = 0
     let suppressSpotActionMenuUntil = 0
+    /** Bumps cancel in-flight “wait → zoom → open” sequences. */
+    let spotActionOpenGen = 0
+    let spotActionOpenTimer: number | null = null
+
+    const clearSpotActionOpenTimer = () => {
+      if (spotActionOpenTimer != null) {
+        window.clearTimeout(spotActionOpenTimer)
+        spotActionOpenTimer = null
+      }
+    }
+
+    /**
+     * Open the radial when ready: wait out place-suppress, ease in if still on
+     * globe, then open. Re-clicks bump gen so only the latest intent wins.
+     * Never silent-drop a click (that forced a second click after place/zoom).
+     */
+    const openSpotActionsWhenReady = () => {
+      pendingOpenMarkerMenuRef.current = true
+      const gen = ++spotActionOpenGen
+      clearSpotActionOpenTimer()
+
+      const finishOpen = () => {
+        if (gen !== spotActionOpenGen) return
+        if (!pendingOpenMarkerMenuRef.current) return
+        pendingOpenMarkerMenuRef.current = false
+        markerUiRef.current?.open()
+      }
+
+      const attempt = () => {
+        if (gen !== spotActionOpenGen) return
+        if (!pendingOpenMarkerMenuRef.current) return
+
+        const waitMs = suppressSpotActionMenuUntil - performance.now()
+        if (waitMs > 0) {
+          spotActionOpenTimer = window.setTimeout(attempt, waitMs + 16)
+          return
+        }
+
+        if (groundViewAmount(map.getZoom()) >= GROUND_VIEW_UI_THRESHOLD) {
+          finishOpen()
+          return
+        }
+
+        const ll = markerRef.current?.getLngLat()
+        if (!ll) return
+
+        // stop() can emit a moveend for the interrupted camera — ignore via gen
+        // + zoom check; only open after we are actually at ground framing.
+        map.stop()
+        map.easeTo({
+          center: [ll.lng, ll.lat],
+          zoom: Math.max(map.getZoom(), SPOT_ACTION_MIN_ZOOM),
+          duration: 750,
+          essential: true,
+        })
+        const onMoveEnd = () => {
+          if (gen !== spotActionOpenGen) return
+          if (!pendingOpenMarkerMenuRef.current) return
+          if (groundViewAmount(map.getZoom()) < GROUND_VIEW_UI_THRESHOLD) {
+            // Premature moveend (stop/interrupt) — keep listening for the ease.
+            map.once('moveend', onMoveEnd)
+            return
+          }
+          finishOpen()
+        }
+        map.once('moveend', onMoveEnd)
+      }
+
+      attempt()
+    }
 
     const upsertMarker = (lng: number, lat: number) => {
       if (!markerRef.current || !markerUiRef.current) {
@@ -605,8 +677,9 @@ export function MapCanvas({
           },
           shouldBlockOpen: () =>
             performance.now() < suppressSpotActionMenuUntil ||
-            // Globe overview: never open the radial — click zooms the map instead.
-            groundViewAmount(map.getZoom()) < 0.35,
+            // Globe overview: open is deferred — onOpenBlocked eases in first.
+            groundViewAmount(map.getZoom()) < GROUND_VIEW_UI_THRESHOLD,
+          onOpenBlocked: openSpotActionsWhenReady,
           onActivate: () => {
             onActivateWorkingPinRef.current()
           },
@@ -651,7 +724,15 @@ export function MapCanvas({
         markerUiRef.current.setSaved(Boolean(match))
         markerUiRef.current.setLabel(match?.name ?? null)
       }
-      if (pendingOpenMarkerMenuRef.current || markerMenuOpenRef.current) {
+      // React wants the menu open — sync DOM. Pending open waits for suppress
+      // / ground zoom via openSpotActionsWhenReady (do not clear pending here).
+      if (markerMenuOpenRef.current) {
+        markerUiRef.current?.open()
+      } else if (
+        pendingOpenMarkerMenuRef.current &&
+        performance.now() >= suppressSpotActionMenuUntil &&
+        groundViewAmount(map.getZoom()) >= GROUND_VIEW_UI_THRESHOLD
+      ) {
         pendingOpenMarkerMenuRef.current = false
         markerUiRef.current?.open()
       }
@@ -1022,7 +1103,7 @@ export function MapCanvas({
       }
 
       // Globe: zoom to cursor only — do not place a pin or open the panel.
-      if (groundViewAmount(map.getZoom()) < 0.35) {
+      if (groundViewAmount(map.getZoom()) < GROUND_VIEW_UI_THRESHOLD) {
         zoomTowardCursor(lng, lat)
         return
       }
@@ -1186,6 +1267,8 @@ export function MapCanvas({
       containerResizeObserver?.disconnect()
       if (resizeRaf) window.cancelAnimationFrame(resizeRaf)
       clearLongPressTimer()
+      clearSpotActionOpenTimer()
+      spotActionOpenGen += 1
       map.off('click', onMapClick)
       map.off('contextmenu', onMapContextMenu)
       map.off('dragstart', onMapGestureStart)
@@ -1443,7 +1526,7 @@ export function MapCanvas({
         selectedPersonalSpotId,
         (saved) => {
           // Globe click zooms in — don't also open the actions panel.
-          if (groundViewAmount(map.getZoom()) >= 0.35) {
+          if (groundViewAmount(map.getZoom()) >= GROUND_VIEW_UI_THRESHOLD) {
             pendingOpenMarkerMenuRef.current = true
           }
           onSelectPersonalSpotRef.current(saved)
@@ -1506,10 +1589,9 @@ export function MapCanvas({
       ) ?? null
     ui.setSaved(Boolean(match))
     ui.setLabel(match?.name ?? null)
-    if (pendingOpenMarkerMenuRef.current || markerMenuOpen) {
-      pendingOpenMarkerMenuRef.current = false
-      ui.open()
-    }
+    // Pending open is owned by openSpotActionsWhenReady (suppress + zoom).
+    // Only mirror React-controlled open state here.
+    if (markerMenuOpen) ui.open()
     // Ignore heightM-only DEM refreshes — they used to thrash the pin UI on pitch.
   }, [spot?.lat, spot?.lon, personalSpots, selectedPersonalSpotId, markerMenuOpen])
 
@@ -1572,7 +1654,7 @@ export function MapCanvas({
     // The immersive renderer owns the visible sky while the map is covered.
     if (!map || (mode === 'ground' && spot != null)) return
     let lastAppliedZoom = map.getZoom()
-    let lastGround = groundViewAmount(lastAppliedZoom) >= 0.35
+    let lastGround = groundViewAmount(lastAppliedZoom) >= GROUND_VIEW_UI_THRESHOLD
     const apply = () => {
       map.off('idle', apply)
       if (!map.getLayer('imagery')) {
@@ -1580,14 +1662,14 @@ export function MapCanvas({
         return
       }
       lastAppliedZoom = map.getZoom()
-      lastGround = groundViewAmount(lastAppliedZoom) >= 0.35
+      lastGround = groundViewAmount(lastAppliedZoom) >= GROUND_VIEW_UI_THRESHOLD
       // Use the live ref so night dim matches current zoom after flyTo landing.
       applyPlayheadSkyRef.current()
     }
     /** Catch globe→spot flyTo (and pans that change framing) without thrashing every frame. */
     const onMoveEnd = () => {
       const z = map.getZoom()
-      const ground = groundViewAmount(z) >= 0.35
+      const ground = groundViewAmount(z) >= GROUND_VIEW_UI_THRESHOLD
       // Always re-apply when crossing globe↔ground — spot list paints day at
       // globe zoom, then fly lands without a large lastAppliedZoom delta miss.
       if (ground !== lastGround) {

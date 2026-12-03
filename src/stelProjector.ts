@@ -282,7 +282,8 @@ vec4 stelProject(vec4 mv) {
     vStelBad = 0.0;
     return projectionMatrix * mv;
   }
-  vStelSt = st;
+  // Carry screen-linear stereo coordinates through perspective interpolation.
+  vStelSt = st * d;
   vec3 warped = vec3(st, -1.0) * d;
   return projectionMatrix * vec4(warped, 1.0);
 }
@@ -297,6 +298,18 @@ void stelDiscardBow() {
   // Antipode / seam only (vStelBad). Sky + terrain. Never n.z>0 (hublot).
   if (uStelMode < 0.5) {
     if (vStelBad > 0.02) discard;
+    #ifdef STEL_TERRAIN_RAY_CHECK
+      // An edge can cross the antipode even with three unflagged vertices.
+      // Compare the interpolated terrain direction with the inverse stereo
+      // ray of this pixel. Positive scaling leaves their hemisphere unchanged.
+      vec2 st = vStelSt * gl_FragCoord.w;
+      vec3 pixelRay = vec3(4.0 * st, dot(st, st) - 4.0);
+      float alignment = dot(pixelRay, vStelRay);
+      float rayScale = 4.0 + dot(st, st);
+      // Allow 60 degrees of interpolation error on coarse, visible slopes.
+      if (alignment <= 0.0 || alignment * alignment <
+          0.25 * rayScale * rayScale * dot(vStelRay, vStelRay)) discard;
+    #endif
     return;
   }
   if (uStelMode >= 1.5 && uStelMode < 2.5) return;
@@ -333,7 +346,7 @@ export function attachStelProjector(
       !shader.fragmentShader.includes('stelDiscardBow')
     ) {
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${STEL_FRAGMENT_GLSL}`)
+        .replace('#include <common>', `#include <common>\n${terrainSafe ? '#define STEL_TERRAIN_RAY_CHECK' : ''}\n${STEL_FRAGMENT_GLSL}`)
         .replace(
           '#include <clipping_planes_fragment>',
           '#include <clipping_planes_fragment>\nstelDiscardBow();',
@@ -342,7 +355,7 @@ export function attachStelProjector(
   }
   const previousKey = material.customProgramCacheKey.bind(material)
   material.customProgramCacheKey = () =>
-    `stel-proj-v38-terrain-bow|t${terrainSafe ? 1 : 0}|d${discardBow ? 1 : 0}|${previousKey()}`
+    `stel-proj-v39-terrain-ray|t${terrainSafe ? 1 : 0}|d${discardBow ? 1 : 0}|${previousKey()}`
 }
 
 /**

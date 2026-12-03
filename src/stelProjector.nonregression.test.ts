@@ -96,7 +96,7 @@ describe('stereographic GLSL non-regression', () => {
     const mat = new THREE.MeshBasicMaterial()
     attachStelProjector(mat, { terrainSafe: true })
     const key = mat.customProgramCacheKey()
-    expect(key).toContain('stel-proj-v38-terrain-bow')
+    expect(key).toContain('stel-proj-v39-terrain-ray')
     expect(key).toMatch(/\|d1\|/)
     const shader = {
       uniforms: {} as Record<string, unknown>,
@@ -111,6 +111,7 @@ describe('stereographic GLSL non-regression', () => {
     expect(shader.vertexShader).toContain('vStelBad = 1.0')
     expect(shader.vertexShader).toContain('dir * 12.0')
     expect(shader.fragmentShader).toContain('stelDiscardBow()')
+    expect(shader.fragmentShader).toContain('#define STEL_TERRAIN_RAY_CHECK')
     expect(shader.fragmentShader).toContain('vStelBad > 0.02')
     mat.dispose()
   })

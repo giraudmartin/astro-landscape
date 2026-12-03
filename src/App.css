@@ -12165,7 +12165,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   .immersive__top-bar .immersive__move-toggle.is-active {
     border-color: rgba(255, 255, 255, 0.18);
     background: var(--vf-chrome-bg-hover);
-    color: #e8f5ee;
+    color: var(--ui-accent);
   }
 
   @media (max-width: 400px) {

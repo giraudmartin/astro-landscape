@@ -1,4 +1,5 @@
 import * as maplibregl from 'maplibre-gl'
+import { cleanTerrariumBytes } from './demSeaSpikesClient'
 import { mapterhornTileUrl } from './mapterhornTileUrl'
 
 /** Protocol URL for MapLibre (Terrarium WebP, 512px). */
@@ -80,6 +81,17 @@ async function cropParentToChild(
  * nearest-neighbor overzoom so MapLibre never sees a DEM hole.
  */
 async function resolveTile(
+  z: number,
+  x: number,
+  y: number,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer> {
+  const bytes = await resolveRawTile(z, x, y, signal)
+  signal?.throwIfAborted()
+  return cleanTerrariumBytes(z, x, y, bytes)
+}
+
+async function resolveRawTile(
   z: number,
   x: number,
   y: number,

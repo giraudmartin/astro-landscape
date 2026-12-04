@@ -14,6 +14,7 @@ import {
   type TerrainQualityPreset,
 } from './terrainQuality'
 import { mapterhornTileUrl } from './mapterhornTileUrl'
+import { cleanTerrariumRgba } from './demSeaSpikesClient'
 
 const ESRI =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile'
@@ -521,7 +522,9 @@ async function resolveDemTileUncached(
 ): Promise<DemTile | null> {
   const direct = await fetchDemBytesCached(z, x, y)
   if (!direct) return null
-  return packTerrainElevations(await decodeTerrarium(direct))
+  const rgba =
+    (await cleanTerrariumRgba(z, x, y, direct)) ?? (await decodeTerrarium(direct))
+  return packTerrainElevations(rgba)
 }
 
 /** Request z plus planet parents so bilinear fallback always has data. */
@@ -572,13 +575,23 @@ async function resolveDemTile(
   return pending
 }
 
-function sampleTerrarium(tile: DemTile, fx: number, fy: number): number {
+/**
+ * Bilinear height (m MSL) inside one Terrarium tile.
+ * Pixel coords are in [0, TILE_SIZE). The last column/row has no neighbour
+ * past the edge — clamp the lerp weight so fx/fy ∈ (TILE_SIZE−1, TILE_SIZE)
+ * cannot extrapolate. A coastal step at the tile rim otherwise invents
+ * needles (e.g. 200 m cliff → ~400 m spike at fx≈511.999).
+ */
+export function sampleTerrarium(tile: DemTile, fx: number, fy: number): number {
   const { base, step, samples } = tile
   if (!samples) return base
-  const x0 = clamp(Math.floor(fx), 0, TILE_SIZE - 2)
-  const y0 = clamp(Math.floor(fy), 0, TILE_SIZE - 2)
-  const tx = fx - x0
-  const ty = fy - y0
+  // Stay inside the last sampleable cell; never invent past pixel TILE_SIZE-1.
+  const x = clamp(fx, 0, TILE_SIZE - 1)
+  const y = clamp(fy, 0, TILE_SIZE - 1)
+  const x0 = Math.min(Math.floor(x), TILE_SIZE - 2)
+  const y0 = Math.min(Math.floor(y), TILE_SIZE - 2)
+  const tx = x - x0
+  const ty = y - y0
   const i = y0 * TILE_SIZE + x0
   const j = i + TILE_SIZE
   const top = samples[i]! + tx * (samples[i + 1]! - samples[i]!)

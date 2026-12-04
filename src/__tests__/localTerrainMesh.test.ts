@@ -10,6 +10,7 @@ import {
   hasParkedLocalTerrainForTests,
   NEAR_TERRAIN_RADIUS_M,
   packTerrainElevations,
+  sampleTerrarium,
   parkLocalTerrain,
   PLANET_DEM_MAX_ZOOM,
   pruneTileCachesToWorkingSet,
@@ -257,5 +258,35 @@ describe('terrain zoom at high latitudes', () => {
       expect(terrainZoomAtLatitude(17, lat)).toBe(13)
       expect(terrainZoomAtLatitude(7, lat)).toBe(3)
     }
+  })
+})
+
+describe('sampleTerrarium tile-edge clamp', () => {
+  const size = 512
+
+  it('keeps coastal heights within the sampled range at tile borders', () => {
+    const samples = new Uint16Array(size * size)
+    const tile = { samples, base: -100, step: 1 }
+    samples.fill(100)
+    samples[4 * size + 510] = 0
+    samples[5 * size + 510] = 0
+    samples[510 * size + 4] = 0
+    samples[510 * size + 5] = 0
+    // Mid-cell lerp still works.
+    expect(sampleTerrarium(tile, 510.5, 4.5)).toBe(-50)
+    // Past the last pixel: must not extrapolate above the edge samples.
+    expect(sampleTerrarium(tile, 511.9, 4.5)).toBe(0)
+    expect(sampleTerrarium(tile, 4.5, 511.9)).toBe(0)
+  })
+
+  it('does not invent needles past a coastal cliff on the last column', () => {
+    const samples = new Float32Array(size * size)
+    const tile = { samples, base: 0, step: 1 }
+    samples.fill(0)
+    for (let y = 0; y < size; y++) samples[y * size + (size - 1)] = 200
+    // Without the edge clamp this reads ~400 m (2× the cliff).
+    expect(sampleTerrarium(tile, 511.999, 256)).toBe(200)
+    expect(sampleTerrarium(tile, 511.5, 256)).toBe(200)
+    expect(sampleTerrarium(tile, 510.5, 256)).toBe(100)
   })
 })

@@ -5,6 +5,8 @@ import {
   ADAPT_STATIC_BEYOND_M,
   createAdaptiveRefine,
   EDGE_PHASES_DEG,
+  gridFacesOutsideSpot,
+  refineGridAroundSpot,
   refineTerrainEdges,
   terrainEdgeNeedsSplit,
 } from '../localTerrainMesh'
@@ -232,6 +234,121 @@ describe('refineTerrainEdges', () => {
     )
     expect(out).toBeNull()
   })
+})
+
+/** Near-grid layout of buildLocalTerrainMesh: row-major cells, (a, b, c, b, d, c). */
+function nearGrid(resolution: number, radiusM: number) {
+  const sampleY = (east: number, north: number) =>
+    30 * Math.sin(east / 41) * Math.cos(north / 29) + (east > 60 ? 90 : 0)
+  const row = resolution + 1
+  const positions = new Float32Array(row * row * 3)
+  const uvs = new Float32Array(row * row * 2)
+  for (let j = 0; j <= resolution; j++) {
+    for (let i = 0; i <= resolution; i++) {
+      const east = -radiusM + (i / resolution) * radiusM * 2
+      const north = -radiusM + (j / resolution) * radiusM * 2
+      const v = j * row + i
+      positions.set([east, sampleY(east, north) - sampleY(0, 0), -north], v * 3)
+      uvs.set([i / resolution, 1 - j / resolution], v * 2)
+    }
+  }
+  const indices = new Uint32Array(resolution * resolution * 6)
+  for (let j = 0; j < resolution; j++) {
+    for (let i = 0; i < resolution; i++) {
+      const a = j * row + i
+      indices.set([a, a + 1, a + row, a + 1, a + row + 1, a + row], (j * resolution + i) * 6)
+    }
+  }
+  return { positions, uvs, indices, sampleY: (e: number, n: number) => sampleY(e, n) - sampleY(0, 0) }
+}
+
+const edgeAngleDeg = (p: Float32Array, i: number, j: number) => {
+  const a = [p[i * 3]!, p[i * 3 + 1]! - TRIPOD_HEIGHT_M, p[i * 3 + 2]!]
+  const b = [p[j * 3]!, p[j * 3 + 1]! - TRIPOD_HEIGHT_M, p[j * 3 + 2]!]
+  const dot = a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!
+  const c = dot / (Math.hypot(a[0]!, a[1]!, a[2]!) * Math.hypot(b[0]!, b[1]!, b[2]!))
+  return (Math.acos(Math.min(1, Math.max(-1, c))) * 180) / Math.PI
+}
+
+describe('refineGridAroundSpot', () => {
+  it('densifies the tripod faces, keeps the mesh watertight and leaves outer faces alone', async () => {
+    const res = 120
+    const grid = nearGrid(res, 600)
+    const rawMax = Math.max(...Array.from(grid.indices).map((v, n, idx) =>
+      edgeAngleDeg(grid.positions, v, idx[n % 3 === 2 ? n - 2 : n + 1]!)))
+    expect(rawMax).toBeGreaterThan(90)
+
+    const outer = gridFacesOutsideSpot(grid.indices, res, 20)
+    const spot = await refineGridAroundSpot(grid.positions, grid.uvs, res, grid.sampleY, () => false, 20)
+    expect(spot).not.toBeNull()
+    const { gridVertex } = spot!
+    for (let v = 0; v < gridVertex.length; v++) {
+      expect(spot!.positions.subarray(v * 3, v * 3 + 3))
+        .toEqual(grid.positions.subarray(gridVertex[v]! * 3, gridVertex[v]! * 3 + 3))
+    }
+    // Both meshes as drawn, on one vertex numbering: grid vertices, then midpoints.
+    const baseVerts = grid.positions.length / 3
+    const positions = new Float32Array(grid.positions.length + spot!.positions.length - gridVertex.length * 3)
+    positions.set(grid.positions)
+    positions.set(spot!.positions.subarray(gridVertex.length * 3), grid.positions.length)
+    const indices = new Uint32Array(outer.length + spot!.indices.length)
+    indices.set(outer)
+    spot!.indices.forEach((v, n) => {
+      indices[outer.length + n] = v < gridVertex.length ? gridVertex[v]! : baseVerts + v - gridVertex.length
+    })
+
+    /** Widest edge seen from the tripod among faces well inside the window. */
+    const widestNearDeg = (p: Float32Array, idx: Uint32Array) => {
+      let max = 0
+      for (let n = 0; n < idx.length; n++) {
+        const a = idx[n]!
+        const b = idx[n % 3 === 2 ? n - 2 : n + 1]!
+        const inside = [a, b].every((v) => Math.hypot(p[v * 3]!, p[v * 3 + 2]!) < 180)
+        if (inside) max = Math.max(max, edgeAngleDeg(p, a, b))
+      }
+      return max
+    }
+    const full = await refineTerrainEdges(grid.positions, grid.uvs, grid.indices, grid.sampleY,
+      () => false, undefined, { minPhaseDeg: 2.5 })
+    expect(widestNearDeg(positions, indices)).toBeLessThanOrEqual(widestNearDeg(full!.positions, full!.indices))
+
+    const edges = new Map<string, number>()
+    for (let n = 0; n < indices.length; n += 3) {
+      for (let e = 0; e < 3; e++) {
+        const a = indices[n + e]!
+        const b = indices[n + ((e + 1) % 3)]!
+        const key = a < b ? `${a},${b}` : `${b},${a}`
+        edges.set(key, (edges.get(key) ?? 0) + 1)
+      }
+    }
+    const row = res + 1
+    const rimSide = (v: number): number => {
+      if (v >= row * row) return 0
+      const i = v % row
+      const j = (v - i) / row
+      return (i === 0 ? 1 : 0) | (i === res ? 2 : 0) | (j === 0 ? 4 : 0) | (j === res ? 8 : 0)
+    }
+    const cracks = [...edges].filter(([key, count]) => {
+      const [a, b] = key.split(',').map(Number)
+      return count !== (rimSide(a!) & rimSide(b!) ? 1 : 2)
+    })
+    expect(cracks).toEqual([])
+
+    const faceKey = (idx: Uint32Array, n: number) => `${idx[n]},${idx[n + 1]},${idx[n + 2]}`
+    const outFaces = new Set<string>()
+    for (let n = 0; n < indices.length; n += 3) outFaces.add(faceKey(indices, n))
+    const c0 = res / 2 - 20
+    const missing: number[] = []
+    for (let j = 0; j < res; j++) {
+      for (let i = 0; i < res; i++) {
+        if (i >= c0 && i < c0 + 40 && j >= c0 && j < c0 + 40) continue
+        const n = (j * res + i) * 6
+        if (!outFaces.has(faceKey(grid.indices, n))) missing.push(n)
+        if (!outFaces.has(faceKey(grid.indices, n + 3))) missing.push(n + 3)
+      }
+    }
+    expect(missing).toEqual([])
+  }, 60_000)
 })
 
 const planeMesh = (size: number, segments: number) => {

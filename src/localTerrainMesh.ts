@@ -1364,7 +1364,15 @@ export async function refineTerrainEdges(
   sampleY: (east: number, north: number) => number,
   cancelled: () => boolean = () => false,
   maxExtraVertices = MAX_TERRAIN_EXTRA_VERTS,
+  opts?: {
+    /** Edges shared with faces outside `srcIdx`: splitting them opens T-cracks. */
+    frozenEdge?: (i: number, j: number) => boolean
+    /** Stop before the phases finer than this. */
+    minPhaseDeg?: number
+  },
 ): Promise<RefinedTerrain | null> {
+  const frozenEdge = opts?.frozenEdge
+  const minPhaseDeg = opts?.minPhaseDeg ?? 0
   const srcVerts = srcPos.length / 3
   const vertCap = srcVerts + maxExtraVertices
   // The shared-edge cache remains readable after the vertex budget is spent.
@@ -1378,6 +1386,7 @@ export async function refineTerrainEdges(
   let sliceStart = performance.now()
 
   const wide = (i: number, j: number): boolean => {
+    if (frozenEdge?.(i, j)) return false
     const ay = pos[i * 3 + 1]!
     const by = pos[j * 3 + 1]!
     return terrainEdgeNeedsSplit(
@@ -1418,7 +1427,7 @@ export async function refineTerrainEdges(
   const keyStride = vertCap + 3
 
   for (const nextPhase of EDGE_PHASES_DEG) {
-    if (nVerts >= vertCap) break
+    if (nVerts >= vertCap || nextPhase < minPhaseDeg) break
     phaseDeg = nextPhase
     // Within a phase a face that kept all three edges keeps them on the next
     // pass too (positions and threshold are fixed), so only the faces the
@@ -1540,6 +1549,106 @@ export async function refineTerrainEdges(
     uvs: Float32Array.from(uv.subarray(0, nVerts * 2)),
     indices,
   }
+}
+
+/** Grid cells each side of the spot densified before the preview is shown. */
+const PREVIEW_REFINE_CELLS = 64
+const PREVIEW_REFINE_EXTRA_VERTS = 60_000
+/** Coarse phases only: the full refine brings the fine ones a few seconds later. */
+const PREVIEW_REFINE_MIN_PHASE_DEG = 2.5
+
+/** Square of grid cells around the spot, in grid cell coordinates. */
+function spotWindow(resolution: number, cells: number) {
+  const mid = Math.floor(resolution / 2)
+  const k = Math.min(cells, mid, resolution - mid)
+  return { c0: mid - k, k, w: 2 * k + 1 }
+}
+
+/** Near-grid faces outside the spot window, in grid order. */
+export function gridFacesOutsideSpot(
+  indices: Uint32Array,
+  resolution: number,
+  cells = PREVIEW_REFINE_CELLS,
+): Uint32Array {
+  const { c0, k } = spotWindow(resolution, cells)
+  const out = new Uint32Array(indices.length - 4 * k * k * 6)
+  let write = 0
+  let read = 0
+  for (let j = c0; j < c0 + 2 * k; j++) {
+    const start = (j * resolution + c0) * 6
+    out.set(indices.subarray(read, start), write)
+    write += start - read
+    read = start + 2 * k * 6
+  }
+  out.set(indices.subarray(read), write)
+  return out
+}
+
+export type SpotPatch = RefinedTerrain & {
+  /** Grid vertex of each window vertex; the patch appends midpoints after them. */
+  gridVertex: Uint32Array
+  /** Patch vertices on the window rim, shared with the outer faces. */
+  rim: Uint32Array
+}
+
+/**
+ * Stereo edge densify of the cells around the spot only. The raw grid puts
+ * a few faces right under the tripod that span most of the sphere; under the
+ * stereographic warp they cross the sky as straight panels until the full
+ * refine lands. Edges on the window rim stay whole: the outer faces
+ * (`gridFacesOutsideSpot`) share them.
+ */
+export async function refineGridAroundSpot(
+  positions: Float32Array,
+  uvs: Float32Array,
+  resolution: number,
+  sampleY: (east: number, north: number) => number,
+  cancelled: () => boolean = () => false,
+  cells = PREVIEW_REFINE_CELLS,
+  minPhaseDeg = PREVIEW_REFINE_MIN_PHASE_DEG,
+): Promise<SpotPatch | null> {
+  const row = resolution + 1
+  const { c0, k, w } = spotWindow(resolution, cells)
+  const gridVertex = new Uint32Array(w * w)
+  const rim: number[] = []
+  const onRim = new Uint8Array(w * w)
+  const localPos = new Float32Array(w * w * 3)
+  const localUv = new Float32Array(w * w * 2)
+  for (let lj = 0; lj < w; lj++) {
+    for (let li = 0; li < w; li++) {
+      const g = (c0 + lj) * row + c0 + li
+      const l = lj * w + li
+      gridVertex[l] = g
+      if (li === 0 || lj === 0 || li === w - 1 || lj === w - 1) {
+        rim.push(l)
+        onRim[l] = 1
+      }
+      localPos.set(positions.subarray(g * 3, g * 3 + 3), l * 3)
+      localUv.set(uvs.subarray(g * 2, g * 2 + 2), l * 2)
+    }
+  }
+  const localIdx = new Uint32Array(4 * k * k * 6)
+  for (let lj = 0; lj < 2 * k; lj++) {
+    for (let li = 0; li < 2 * k; li++) {
+      const a = lj * w + li
+      const b = a + 1
+      const c = a + w
+      const d = c + 1
+      localIdx.set([a, b, c, b, d, c], (lj * 2 * k + li) * 6)
+    }
+  }
+  const refined = await refineTerrainEdges(
+    localPos,
+    localUv,
+    localIdx,
+    sampleY,
+    cancelled,
+    PREVIEW_REFINE_EXTRA_VERTS,
+    // Midpoints index past w*w and are never on the rim.
+    { frozenEdge: (i, j) => onRim[i] === 1 && onRim[j] === 1, minPhaseDeg },
+  )
+  if (!refined) return null
+  return { ...refined, gridVertex, rim: Uint32Array.from(rim) }
 }
 
 const ADAPT_EXTRA_VERTS = 220_000
@@ -3425,13 +3534,47 @@ async function buildLocalTerrain(
     radiusM,
   )
 
+  performance.mark('terrain:preview-imagery')
+  // Until the full refine, the grid draws its outer faces and a child mesh
+  // draws the densified spot window, so a DEM refresh only re-uploads the
+  // window plus the grid vertices (never the whole index).
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
-  geometry.setIndex(new THREE.BufferAttribute(indices, 1))
-  computeVertexNormalsExact(geometry)
-
-  performance.mark('terrain:preview-imagery')
+  geometry.setIndex(new THREE.BufferAttribute(gridFacesOutsideSpot(indices, resolution), 1))
+  let spotMesh: THREE.Mesh | null = null
+  const spotGeometry = (patch: SpotPatch): THREE.BufferGeometry => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(patch.positions, 3))
+    g.setAttribute('uv', new THREE.BufferAttribute(patch.uvs, 2))
+    g.setIndex(new THREE.BufferAttribute(patch.indices, 1))
+    computeVertexNormalsExact(g)
+    computeVertexNormalsExact(geometry)
+    // Rim vertices carry faces from both meshes: one shared normal, no seam.
+    const outer = geometry.getAttribute('normal').array as Float32Array
+    const inner = g.getAttribute('normal').array as Float32Array
+    for (const v of patch.rim) {
+      const o = patch.gridVertex[v]! * 3
+      const x = outer[o]! + inner[v * 3]!
+      const y = outer[o + 1]! + inner[v * 3 + 1]!
+      const z = outer[o + 2]! + inner[v * 3 + 2]!
+      const s = 1 / (Math.hypot(x, y, z) || 1)
+      outer[o] = inner[v * 3] = x * s
+      outer[o + 1] = inner[v * 3 + 1] = y * s
+      outer[o + 2] = inner[v * 3 + 2] = z * s
+    }
+    return g
+  }
+  const firstSpot = await refineGridAroundSpot(
+    positions,
+    uvs,
+    resolution,
+    sampleTerrainY,
+    () => input.signal?.aborted === true,
+  )
+  if (!firstSpot) input.signal?.throwIfAborted()
+  const firstSpotGeometry = spotGeometry(firstSpot!)
+  performance.mark('terrain:preview-grid')
   // Nested atlas textures â filled after preview; shader always declares slots.
   const atlasSlots = {
     wide: null as THREE.CanvasTexture | null,
@@ -3594,6 +3737,21 @@ async function buildLocalTerrain(
   mesh.frustumCulled = false
   mesh.name = 'local-terrain'
   mesh.renderOrder = 0
+  spotMesh = new THREE.Mesh(firstSpotGeometry, material)
+  spotMesh.frustumCulled = false
+  spotMesh.name = 'local-terrain-spot'
+  mesh.add(spotMesh)
+  const replaceSpot = (g: THREE.BufferGeometry | null) => {
+    if (!spotMesh) return
+    const old = spotMesh.geometry
+    if (g) {
+      spotMesh.geometry = g
+    } else {
+      mesh.remove(spotMesh)
+      spotMesh = null
+    }
+    old.dispose()
+  }
 
   let adaptFn: (ex: number, ey: number, ez: number) => boolean = () => false
   const detailDisposers: Array<() => void> = []
@@ -3626,6 +3784,7 @@ async function buildLocalTerrain(
       if (disposed) return
       disposed = true
       for (let i = 0; i < previews.length; i++) retirePreview(i)
+      replaceSpot(null)
       geometry.dispose()
       material.dispose()
       previewTexture?.dispose()
@@ -3706,8 +3865,11 @@ async function buildLocalTerrain(
     if (disposed) return
     await fillNearGrid(spotGridElev)
     if (disposed) return
+    const spot = await refineGridAroundSpot(positions, uvs, resolution, sampleTerrainY, () => disposed)
+    if (!spot || disposed) return
+    // Grid vertices and spot window swap in the same frame: no rim crack.
     geometry.getAttribute('position').needsUpdate = true
-    computeVertexNormalsExact(geometry)
+    replaceSpot(spotGeometry(spot))
     handle.stats.minH = minH
     handle.stats.maxH = maxH
     handle.stats.tiles = [...cache.values()].filter(Boolean).length
@@ -3784,6 +3946,7 @@ async function buildLocalTerrain(
   geometry.setIndex(new THREE.BufferAttribute(refined.indices, 1))
   geometry.deleteAttribute('normal')
   computeVertexNormalsExact(geometry)
+  replaceSpot(null)
   performance.mark('terrain:refined')
   const refine = await createAdaptiveRefine(mesh, radiusM, sampleTerrainY, () => disposed)
   if (disposed) {

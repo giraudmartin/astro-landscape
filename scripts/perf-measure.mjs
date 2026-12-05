@@ -294,12 +294,18 @@ async function enterAndTimeLoad(page, cdp, site) {
         const from = out.terrainUnlockedMs ?? Infinity
         const to = out.terrainReadyMs ?? Infinity
         const gaps = frames.filter(([at]) => at > from && at <= to).map(([, dt]) => dt)
+        // Frames right after the sharp DEM lands in the visible grid.
+        const sharpAt = marks()['dem-sharp']
+        const sharp = sharpAt == null ? [] : frames
+          .filter(([at]) => at > sharpAt && at <= sharpAt + 500)
+          .map(([, dt]) => dt)
         return {
           frames: gaps.length,
           maxMs: Math.round(Math.max(0, ...gaps)),
           over50: gaps.filter((v) => v > 50).length,
           over100: gaps.filter((v) => v > 100).length,
           over250: gaps.filter((v) => v > 250).length,
+          sharpMaxMs: Math.round(Math.max(0, ...sharp)),
         }
       }
       const marks = () => {

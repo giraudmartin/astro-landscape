@@ -4,7 +4,64 @@
  */
 
 import { civilDateFromUtc, civilDayStartUtcMs } from './celestial'
+import type { RenderDiagSettings, RenderDiagStats } from './renderDiagnostic'
 import type { StageProjection } from './stelProjector'
+
+/**
+ * Dev server, or a production bundle built with `VITE_QA_HOOKS=1`
+ * (scripts/perf-measure.mjs). Plain `npm run build` strips every hook.
+ */
+export const QA_HOOKS_ENABLED =
+  import.meta.env.DEV || import.meta.env.VITE_QA_HOOKS === '1'
+
+export type QaPerfSnapshot = {
+  /** Frames actually rendered since the scene mounted. */
+  renders: number
+  /** Ticks skipped by the volume-pass fence guard. */
+  fenceSkips: number
+  stats: RenderDiagStats
+  memory: { geometries: number; textures: number; programs: number }
+  pixelRatio: number
+  drawingBuffer: { width: number; height: number }
+  eye: { east: number; north: number; y: number }
+  origin: { lat: number; lon: number }
+  ui: {
+    terrainPhase: string
+    terrainProgress: number
+    terrainReady: boolean
+    terrainUnlocked: boolean
+    loaderVisible: boolean
+    reloadingRegion: boolean
+  }
+}
+
+export type QaPerfSamples = {
+  /** performance.now() at the start of each rendered tick. */
+  renderAt: number[]
+  /** Main-thread ms spent inside each rendered tick. */
+  cpuMs: number[]
+  /** GPU ms per rendered frame (EXT_disjoint_timer_query_webgl2). */
+  gpuMs: number[]
+}
+
+export type QaPerfApi = {
+  snapshot: () => QaPerfSnapshot
+  drainSamples: () => QaPerfSamples
+  /** Returns false when the timer-query extension is unavailable. */
+  setGpuTiming: (on: boolean) => boolean
+  setDiag: (patch: Partial<RenderDiagSettings>) => void
+  /** Pause the adaptive near-terrain refine (ablation only). */
+  setAdaptTerrain: (on: boolean) => void
+  setPixelRatio: (ratio: number) => void
+  /** Move the eye in scene ENU metres (walking-region tests). */
+  teleport: (east: number, north: number) => void
+  setMoveStepMult: (mult: 1 | 2 | 4 | 10) => void
+  gpuInfo: () => { vendor: string; renderer: string }
+  /** Visible draw objects grouped by top-level scene child. */
+  sceneInventory: () => Record<string, { meshes: number; points: number; lines: number; triangles: number }>
+  /** Geometry + texture bytes reachable from the scene graph (render targets excluded). */
+  estimateGpuBytes: () => { geometryBytes: number; textureBytes: number; geometries: number; textures: number }
+}
 
 /** Mirador del Río (La Palma) — cliff + sea, prior accepted baseline site. */
 export const QA_SITE = {
@@ -57,6 +114,8 @@ export type QaImmersiveApi = {
   setSkyLpAmount?: (amount01: number) => void
   /** Hover readout of the VIIRS diagnostic at screen uv (0…1, v up). */
   probeLocalHalo?: (u: number, v: number) => string | null
+  /** Perf probe for the live scene (null before the renderer mounts). */
+  getPerf?: () => QaPerfApi | null
 }
 
 export type QaAppApi = {

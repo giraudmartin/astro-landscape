@@ -93,6 +93,7 @@ import {
 import { DEFAULT_MAP_VIEW } from './presets'
 import {
   installThreeGameTestHooks,
+  QA_HOOKS_ENABLED,
   qaUtcForSite,
   type QaAppApi,
 } from './qaTestHooks'
@@ -439,7 +440,7 @@ export default function App() {
   }, [personalFramings])
 
   useEffect(() => {
-    if (!import.meta.env.DEV) return
+    if (!QA_HOOKS_ENABLED) return
     installThreeGameTestHooks()
     const api: QaAppApi = {
       enterImmersive: (opts) => {

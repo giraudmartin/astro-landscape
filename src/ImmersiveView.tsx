@@ -221,7 +221,12 @@ import {
 } from './skyLighting'
 import { bortlePollutionFactor } from './lightPollution/bortleFromRadiance'
 import { sampleLightPollution } from './lightPollution/sampleLightPollution'
-import type { QaImmersiveApi } from './qaTestHooks'
+import {
+  QA_HOOKS_ENABLED,
+  type QaImmersiveApi,
+  type QaPerfApi,
+  type QaPerfSamples,
+} from './qaTestHooks'
 
 type MoveDir = 'up' | 'down' | 'left' | 'right'
 
@@ -893,6 +898,15 @@ export function ImmersiveView({
   }, [weatherSettings.followForecast, date, observerLat, observerLon])
 
   const renderDiagLiveRef = useRef<RenderDiagLive>(createRenderDiagLive())
+  const qaPerfRef = useRef<QaPerfApi | null>(null)
+  const qaUiRef = useRef({
+    terrainPhase: 'dem' as string,
+    terrainProgress: 0,
+    terrainReady: false,
+    terrainUnlocked: false,
+    loaderVisible: true,
+    reloadingRegion: false,
+  })
 
   const apiRef = useRef<{
     setLook: (yaw: number, pitch: number, rollDeg?: number) => void
@@ -2242,6 +2256,157 @@ export function ImmersiveView({
         applyCamera()
       },
     }
+    const QA_SAMPLE_CAP = 20_000
+    const qaSamples: QaPerfSamples = { renderAt: [], cpuMs: [], gpuMs: [] }
+    let qaRenders = 0
+    let qaFenceSkips = 0
+    let qaGpuTiming = false
+    let qaAdaptOff = false
+    let qaTimerExt: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null
+    const qaPendingQueries: WebGLQuery[] = []
+    const qaPollGpuQueries = () => {
+      while (qaPendingQueries.length > 0) {
+        const q = qaPendingQueries[0]!
+        if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break
+        qaPendingQueries.shift()
+        const disjoint = qaTimerExt
+          ? gl.getParameter(qaTimerExt.GPU_DISJOINT_EXT)
+          : true
+        if (!disjoint && qaSamples.gpuMs.length < QA_SAMPLE_CAP) {
+          qaSamples.gpuMs.push(Number(gl.getQueryParameter(q, gl.QUERY_RESULT)) / 1e6)
+        }
+        gl.deleteQuery(q)
+      }
+    }
+    if (QA_HOOKS_ENABLED) {
+      qaPerfRef.current = {
+        snapshot: () => ({
+          renders: qaRenders,
+          fenceSkips: qaFenceSkips,
+          stats: { ...renderDiagLiveRef.current.stats },
+          memory: {
+            geometries: renderer.info.memory.geometries,
+            textures: renderer.info.memory.textures,
+            programs: renderer.info.programs?.length ?? 0,
+          },
+          pixelRatio: renderer.getPixelRatio(),
+          drawingBuffer: {
+            width: gl.drawingBufferWidth,
+            height: gl.drawingBufferHeight,
+          },
+          eye: {
+            east: camera.position.x,
+            north: -camera.position.z,
+            y: camera.position.y,
+          },
+          origin: { ...origin },
+          ui: { ...qaUiRef.current },
+        }),
+        drainSamples: () => {
+          const out = {
+            renderAt: qaSamples.renderAt.splice(0),
+            cpuMs: qaSamples.cpuMs.splice(0),
+            gpuMs: qaSamples.gpuMs.splice(0),
+          }
+          return out
+        },
+        setGpuTiming: (on) => {
+          if (on && !qaTimerExt) {
+            qaTimerExt = gl.getExtension('EXT_disjoint_timer_query_webgl2') as
+              | { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }
+              | null
+          }
+          qaGpuTiming = on && !!qaTimerExt
+          return qaGpuTiming
+        },
+        setDiag: (patch) => {
+          Object.assign(renderDiagLiveRef.current.settings, patch)
+        },
+        setAdaptTerrain: (on) => {
+          qaAdaptOff = !on
+        },
+        setPixelRatio: (ratio) => {
+          renderer.setPixelRatio(ratio)
+          resize()
+        },
+        teleport: (east, north) => {
+          camera.position.x = east
+          camera.position.z = -north
+          snapEyeToGround()
+          syncEyeUniform()
+          applyCamera()
+        },
+        setMoveStepMult: (mult) => setMoveStepMult(mult),
+        gpuInfo: () => {
+          const dbg = gl.getExtension('WEBGL_debug_renderer_info')
+          return {
+            vendor: String(gl.getParameter(dbg ? dbg.UNMASKED_VENDOR_WEBGL : gl.VENDOR)),
+            renderer: String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
+          }
+        },
+        sceneInventory: () => {
+          const out: Record<string, { meshes: number; points: number; lines: number; triangles: number }> = {}
+          for (const top of scene.children) {
+            if (!top.visible) continue
+            const label =
+              top === terrainNearObj
+                ? 'terrainNear'
+                : top === terrainFarObj
+                  ? 'terrainFar'
+                  : top.name || top.type
+            const row = (out[label] ??= { meshes: 0, points: 0, lines: 0, triangles: 0 })
+            top.traverseVisible((obj) => {
+              const drawable = obj as THREE.Mesh
+              if (!drawable.geometry) return
+              if ((obj as THREE.Points).isPoints) row.points += 1
+              else if ((obj as THREE.Line).isLine) row.lines += 1
+              else if (drawable.isMesh) {
+                row.meshes += 1
+                const g = drawable.geometry
+                const n = g.index ? g.index.count : (g.attributes.position?.count ?? 0)
+                row.triangles += Math.floor(n / 3)
+              }
+            })
+          }
+          return out
+        },
+        estimateGpuBytes: () => {
+          const geos = new Set<THREE.BufferGeometry>()
+          const texs = new Set<THREE.Texture>()
+          const collectTex = (value: unknown) => {
+            if (value && (value as THREE.Texture).isTexture) texs.add(value as THREE.Texture)
+          }
+          scene.traverse((obj) => {
+            const drawable = obj as THREE.Mesh
+            if (drawable.geometry) geos.add(drawable.geometry)
+            const mats = drawable.material
+              ? Array.isArray(drawable.material) ? drawable.material : [drawable.material]
+              : []
+            for (const mat of mats) {
+              for (const v of Object.values(mat)) collectTex(v)
+              const uniforms = (mat as THREE.ShaderMaterial).uniforms
+              if (uniforms) for (const u of Object.values(uniforms)) collectTex(u?.value)
+            }
+          })
+          let geometryBytes = 0
+          for (const g of geos) {
+            for (const attr of Object.values(g.attributes)) {
+              geometryBytes += (attr as THREE.BufferAttribute).array?.byteLength ?? 0
+            }
+            geometryBytes += g.index?.array.byteLength ?? 0
+          }
+          let textureBytes = 0
+          for (const tex of texs) {
+            const img = tex.image as { width?: number; height?: number; data?: ArrayBufferView } | undefined
+            const w = img?.width ?? 0
+            const h = img?.height ?? 0
+            const base = img?.data?.byteLength ?? w * h * 4
+            textureBytes += tex.generateMipmaps ? base * 4 / 3 : base
+          }
+          return { geometryBytes, textureBytes, geometries: geos.size, textures: texs.size }
+        },
+      }
+    }
     if (import.meta.env.DEV) {
       ;(
         window as unknown as {
@@ -2353,6 +2518,7 @@ export function ImmersiveView({
       if (pendingVolumeFrames.length === 2) {
         const oldest = pendingVolumeFrames[0]!
         if (gl.clientWaitSync(oldest, 0, 0) === gl.TIMEOUT_EXPIRED) {
+          if (QA_HOOKS_ENABLED) qaFenceSkips += 1
           raf = window.requestAnimationFrame(tick)
           return
         }
@@ -2423,7 +2589,10 @@ export function ImmersiveView({
       const skyPhaseSec = performance.now() * 0.001
       sky.material.uniforms.uAirglowTime.value = skyPhaseSec
       // A pan changes orientation only. Leave its frames to the renderer.
-      if (walking || (lookPointerId == null && walkTime - lastPanAt > 250)) {
+      if (
+        !(QA_HOOKS_ENABLED && qaAdaptOff) &&
+        (walking || (lookPointerId == null && walkTime - lastPanAt > 250))
+      ) {
         adaptTerrain?.(camera.position.x, camera.position.y, camera.position.z)
       }
       const skyToggles = skyTogglesRef.current
@@ -2509,6 +2678,15 @@ export function ImmersiveView({
       const weatherDt = Math.min(0.1, (nowMs - weatherLastFrameAt) / 1000)
       weatherLastFrameAt = nowMs
 
+      let qaQuery: WebGLQuery | null = null
+      if (QA_HOOKS_ENABLED && qaGpuTiming && qaTimerExt) {
+        qaPollGpuQueries()
+        if (qaPendingQueries.length < 8) {
+          qaQuery = gl.createQuery()
+          if (qaQuery) gl.beginQuery(qaTimerExt.TIME_ELAPSED_EXT, qaQuery)
+        }
+      }
+
       if (useCubemap) {
         stereoPass.setAtlasPreview(atlasOn)
         const stage = Number(camera.userData.stageVfovDeg) || stageFov
@@ -2566,6 +2744,10 @@ export function ImmersiveView({
           renderDiagLiveRef.current.stats.path = 'direct'
         }
       }
+      if (qaQuery && qaTimerExt) {
+        gl.endQuery(qaTimerExt.TIME_ELAPSED_EXT)
+        qaPendingQueries.push(qaQuery)
+      }
       const info = renderer.info.render
       if (weatherActivationRef.current === 'render' && weatherLive.enabled) {
         setWeatherActivation(null)
@@ -2583,6 +2765,13 @@ export function ImmersiveView({
           (fpsFrames * 1000) / (now - fpsLastMs)
         fpsFrames = 0
         fpsLastMs = now
+      }
+      if (QA_HOOKS_ENABLED) {
+        qaRenders += 1
+        if (qaSamples.renderAt.length < QA_SAMPLE_CAP) {
+          qaSamples.renderAt.push(walkTime)
+          qaSamples.cpuMs.push(performance.now() - walkTime)
+        }
       }
 
       raf = window.requestAnimationFrame(tick)
@@ -2618,6 +2807,8 @@ export function ImmersiveView({
       }
       window.cancelAnimationFrame(raf)
       for (const fence of pendingVolumeFrames) gl.deleteSync(fence)
+      for (const q of qaPendingQueries) gl.deleteQuery(q)
+      qaPerfRef.current = null
       raf = 0
       ro.disconnect()
       host.removeEventListener('pointerdown', onPointerDown)
@@ -2777,7 +2968,19 @@ export function ImmersiveView({
   frameRollForPreviewRef.current = frameRollDeg
 
   useEffect(() => {
-    if (!import.meta.env.DEV) return
+    if (!QA_HOOKS_ENABLED) return
+    qaUiRef.current = {
+      terrainPhase,
+      terrainProgress,
+      terrainReady,
+      terrainUnlocked,
+      loaderVisible,
+      reloadingRegion,
+    }
+  })
+
+  useEffect(() => {
+    if (!QA_HOOKS_ENABLED) return
     const api: QaImmersiveApi = {
       setLook: (yaw, pitch, rollDeg = 0) =>
         apiRef.current?.setLook(yaw, pitch, rollDeg),
@@ -2841,6 +3044,7 @@ export function ImmersiveView({
       setSkyLpAmount: (amount01) =>
         setLightPollutionAmount(clampLightPollutionAmount(amount01)),
       probeLocalHalo: (u, v) => localHaloProbeRef.current?.(u, v) ?? null,
+      getPerf: () => qaPerfRef.current,
     }
     window.__astroQaImmersive = api
     return () => {

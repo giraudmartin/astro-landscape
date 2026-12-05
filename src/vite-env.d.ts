@@ -11,6 +11,8 @@ interface ImportMetaEnv {
   readonly VITE_UMAMI_WEBSITE_ID?: string
   /** Default: https://analytics.sadr3d.com/script.js */
   readonly VITE_UMAMI_SCRIPT_URL?: string
+  /** '1' exposes QA / perf hooks in a production bundle (perf measurement only). */
+  readonly VITE_QA_HOOKS?: string
 }
 
 interface ImportMeta {

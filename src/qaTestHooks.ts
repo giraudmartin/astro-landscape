@@ -21,6 +21,8 @@ export type QaPerfSnapshot = {
   fenceSkips: number
   /** Why the last frame scheduled another one ('' once the loop slept). */
   keepAwake: string
+  /** Background walking-region build: '' | 'building' | 'held' | 'warm'. */
+  regionPreload: string
   stats: RenderDiagStats
   memory: { geometries: number; textures: number; programs: number }
   pixelRatio: number

@@ -79,6 +79,9 @@ function parseArgs(argv) {
     else if (a === '--root') appRoot = path.resolve(next())
     else if (a === '--quick') args.quick = true
     else if (a === '--idle-watch') args.idleWatchS = Number(next())
+    else if (a === '--loads-only') args.loadsOnly = true
+    else if (a === '--profile-load') args.profileLoad = true
+    else if (a === '--crossing-only') args.crossingOnly = true
     else if (a === '--summarize-only') args.summarizeOnly = path.resolve(next())
   }
   return args
@@ -177,6 +180,27 @@ function summarizeSamples(samples, durationMs) {
   }
 }
 
+/** Self time per function over the first `windowMs` of a CPU profile. */
+function summarizeProfile(profile, windowMs) {
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]))
+  const self = new Map()
+  let t = 0
+  let total = 0
+  for (let i = 0; i < profile.samples.length; i++) {
+    const dt = profile.timeDeltas[i] / 1000
+    t += dt
+    if (t > windowMs) break
+    const node = byId.get(profile.samples[i])
+    const cf = node.callFrame
+    const file = cf.url ? cf.url.split('/').pop() : ''
+    const key = `${cf.functionName || '(anon)'} ${file}:${cf.lineNumber + 1}:${cf.columnNumber + 1}`
+    self.set(key, (self.get(key) ?? 0) + dt)
+    total += dt
+  }
+  const top = [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30)
+  return { windowMs, sampledMs: round(total, 0), top: top.map(([k, ms]) => `${round(ms, 0)} ms  ${k}`) }
+}
+
 // ---------------------------------------------------------------- in-page helpers
 
 /** Install once per document: long-task log + onboarding suppression. */
@@ -254,6 +278,38 @@ async function enterAndTimeLoad(page, cdp, site) {
         timedOut: false,
       }
       let gpuOn = false
+      let loaderSeen = false
+      // Main-thread stalls while the user can already look around.
+      const frames = []
+      let lastFrame = performance.now()
+      let watching = true
+      const onFrame = (now) => {
+        frames.push([now - t0, now - lastFrame])
+        lastFrame = now
+        if (watching) requestAnimationFrame(onFrame)
+      }
+      requestAnimationFrame(onFrame)
+      const stalls = () => {
+        watching = false
+        const from = out.terrainUnlockedMs ?? Infinity
+        const to = out.terrainReadyMs ?? Infinity
+        const gaps = frames.filter(([at]) => at > from && at <= to).map(([, dt]) => dt)
+        return {
+          frames: gaps.length,
+          maxMs: Math.round(Math.max(0, ...gaps)),
+          over50: gaps.filter((v) => v > 50).length,
+          over100: gaps.filter((v) => v > 100).length,
+          over250: gaps.filter((v) => v > 250).length,
+        }
+      }
+      const marks = () => {
+        const firstAt = {}
+        for (const m of performance.getEntriesByType('mark')) {
+          if (!m.name.startsWith('terrain:') || m.startTime < t0) continue
+          firstAt[m.name.slice(8)] ??= Math.round(m.startTime - t0)
+        }
+        return firstAt
+      }
       return await new Promise((resolve) => {
         const poll = () => {
           const ms = Math.round(performance.now() - t0)
@@ -271,11 +327,14 @@ async function enterAndTimeLoad(page, cdp, site) {
             if (out.captureReadyMs == null && imm.isCaptureReady()) out.captureReadyMs = ms
             if (out.terrainUnlockedMs == null && ui.terrainUnlocked) out.terrainUnlockedMs = ms
             if (out.terrainReadyMs == null && imm.isTerrainReady()) out.terrainReadyMs = ms
-            if (out.terrainReadyMs != null && out.loaderHiddenMs == null && !ui.loaderVisible) {
+            if (ui.loaderVisible) loaderSeen = true
+            if (loaderSeen && out.loaderHiddenMs == null && !ui.loaderVisible) {
               out.loaderHiddenMs = ms
             }
             if (out.terrainReadyMs != null && out.loaderHiddenMs != null) {
               out.gpuTiming = gpuOn
+              out.marks = marks()
+              out.refineStalls = stalls()
               resolve(out)
               return
             }
@@ -283,6 +342,8 @@ async function enterAndTimeLoad(page, cdp, site) {
           if (ms > timeoutMs) {
             out.timedOut = true
             out.gpuTiming = gpuOn
+            out.marks = marks()
+            out.refineStalls = stalls()
             resolve(out)
             return
           }
@@ -521,16 +582,56 @@ async function ablations(page, cdp, site) {
 
 async function crossing(page, site) {
   return page.evaluate(
-    async ({ site }) => {
+    async ({ site, glProbe }) => {
       const imm = window.__astroQaImmersive
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
       const perfNow = () => imm.getPerf()
       perfNow().setMoveStepMult(1)
       imm.setLook(90, 0)
-      perfNow().teleport(1_900, 0)
-      await sleep(3000)
+      // Walk out past the preload radius at ×1 (frames rendered, as a user
+      // would see them) until the next region is held in the background.
+      perfNow().teleport(1_300, 0)
+      await sleep(500)
+      perfNow().drainSamples()
+      const preload = { heldMs: null, started: false, samples: { renderAt: [], cpuMs: [], gpuMs: [] } }
+      const p0 = performance.now()
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+      while (performance.now() - p0 < 120_000) {
+        await sleep(100)
+        const s = perfNow().drainSamples()
+        preload.samples.renderAt.push(...s.renderAt)
+        preload.samples.cpuMs.push(...s.cpuMs)
+        preload.samples.gpuMs.push(...s.gpuMs)
+        const state = perfNow().snapshot().regionPreload
+        if (state) preload.started = true
+        if (state === 'warm') {
+          preload.heldMs = Math.round(performance.now() - p0)
+          break
+        }
+        if (!preload.started && performance.now() - p0 > 5_000) break
+      }
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp', bubbles: true }))
+      preload.durationMs = Math.round(performance.now() - p0)
+      perfNow().teleport(1_950, 0)
+      await sleep(300)
       perfNow().drainSamples()
       const origin0 = perfNow().snapshot().origin
+      const glSlow = []
+      const glRestore = []
+      if (glProbe) {
+        const proto = WebGL2RenderingContext.prototype
+        for (const name of ['bufferData', 'bufferSubData', 'texImage2D', 'texSubImage2D', 'texStorage2D', 'compressedTexImage2D', 'linkProgram', 'getProgramParameter', 'getProgramInfoLog', 'getShaderInfoLog', 'compileShader', 'drawElements', 'drawArrays', 'generateMipmap', 'useProgram']) {
+          const orig = proto[name]
+          proto[name] = function (...a) {
+            const s = performance.now()
+            const r = orig.apply(this, a)
+            const d = performance.now() - s
+            if (d > 1) glSlow.push({ name, ms: Math.round(d * 10) / 10, at: Math.round(s - t0) })
+            return r
+          }
+          glRestore.push(() => { proto[name] = orig })
+        }
+      }
       const t0 = performance.now()
       perfNow().setMoveStepMult(10)
       await sleep(50)
@@ -580,10 +681,12 @@ async function crossing(page, site) {
       }
       perfNow()?.setMoveStepMult(1)
       const crossAt = log.crossedMs != null ? t0 + log.crossedMs : null
-      return { log, samples, crossAt, t0 }
+      glRestore.forEach((f) => f())
+      if (glProbe) log.glSlow = glSlow.slice(0, 200)
+      return { log, samples, crossAt, t0, preload }
     },
-    { site },
-  ).then(({ log, samples, crossAt, t0 }) => {
+    { site, glProbe: process.argv.includes('--gl-probe') },
+  ).then(({ log, samples, crossAt, t0, preload }) => {
     const around = { renderAt: [], cpuMs: [], gpuMs: [] }
     if (crossAt != null) {
       samples.renderAt.forEach((t, i) => {
@@ -598,12 +701,20 @@ async function crossing(page, site) {
       : 0
     return {
       ...log,
+      preload: {
+        started: preload.started,
+        heldMs: preload.heldMs,
+        walk: summarizeSamples(preload.samples, Math.max(1, preload.durationMs)),
+      },
       loaderVisibleMs:
         log.loaderShownMs != null && log.loaderHiddenMs != null
           ? log.loaderHiddenMs - log.loaderShownMs
           : null,
       wholeReload: summarizeSamples(samples, Math.max(1, total)),
       crossingWindow: summarizeSamples(around, 6000),
+      slowFrames: samples.renderAt
+        .map((t, i) => ({ at: Math.round(t - t0), ms: i ? Math.round(t - samples.renderAt[i - 1]) : 0, cpu: samples.cpuMs[i] }))
+        .filter((f) => f.ms > 80),
     }
   })
 }
@@ -622,14 +733,42 @@ async function measureSite(page, cdp, siteKey, quality, args) {
   await cdp.send('Network.clearBrowserCache')
   await page.reload({ waitUntil: 'domcontentloaded' })
   await waitHooks(page)
+  if (args.profileLoad) {
+    await cdp.send('Profiler.enable')
+    await cdp.send('Profiler.setSamplingInterval', { interval: 250 })
+    await cdp.send('Profiler.start')
+  }
   out.coldLoad = await enterAndTimeLoad(page, cdp, site)
   console.log('cold load', JSON.stringify(out.coldLoad))
+  if (args.profileLoad) {
+    const { profile } = await cdp.send('Profiler.stop')
+    out.loadProfile = summarizeProfile(profile, out.coldLoad.terrainUnlockedMs ?? 10_000)
+    console.log('profile until unlock', JSON.stringify(out.loadProfile, null, 1))
+    const demMs = out.coldLoad.marks?.['dem-fetched']
+    if (demMs) {
+      out.demProfile = summarizeProfile(profile, demMs)
+      console.log('profile until dem-fetched', JSON.stringify(out.demProfile, null, 1))
+    }
+    return out
+  }
   if (out.coldLoad.timedOut && out.coldLoad.terrainUnlockedMs == null) {
     out.error = 'cold load timed out before terrain unlocked'
     return out
   }
   await page.waitForTimeout(2000)
   out.sceneAfterLoad = await sceneState(page)
+  if (args.crossingOnly) {
+    out.crossing = await crossing(page, site)
+    console.log('crossing', JSON.stringify({ ...out.crossing, wholeReload: undefined }))
+    return out
+  }
+  if (args.loadsOnly) {
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await waitHooks(page)
+    out.warmLoad = await enterAndTimeLoad(page, cdp, site)
+    console.log('warm load', JSON.stringify(out.warmLoad))
+    return out
+  }
   if (args.idleWatchS > 0) {
     out.idleWatch = await page.evaluate(async (seconds) => {
       const perf = window.__astroQaImmersive.getPerf()

@@ -631,6 +631,7 @@ export const en = {
       },
       detailReady: 'Terrain and ortho available',
       detailRefine: 'Refining in the background',
+      refining: 'Sharpening terrain · {pct}%',
       loadFailed: 'Terrain loading failed.',
       graphicsLost: 'The browser interrupted 3D rendering.',
       retryScene: 'Reload view',

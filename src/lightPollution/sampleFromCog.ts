@@ -105,7 +105,7 @@ function lonLatToPixel(
 }
 
 function pixelCenterLatLon(
-  cog: CogHandle,
+  cog: Pick<CogHandle, 'west' | 'east' | 'south' | 'north' | 'width' | 'height'>,
   px: number,
   py: number,
 ): { lat: number; lon: number } {
@@ -114,7 +114,89 @@ function pixelCenterLatLon(
   return { lat, lon }
 }
 
-function haversineKm(
+/**
+ * Distance and bearing from the observer to every cell centre of a raster
+ * window. Cell latitude only depends on the row and longitude on the column,
+ * so the trigonometry of {@link haversineKm} / {@link bearingDegCwFromNorth}
+ * is hoisted per row and per column; the per-cell combination keeps their
+ * exact operation order, so results are bit-identical.
+ */
+export type CellGeometry = {
+  /** Cell-centre latitude per window row. */
+  rowLat: Float64Array
+  distanceKm: (row: number, col: number) => number
+  bearingDeg: (row: number, col: number) => number
+}
+
+export function cellGeometry(
+  grid: { west: number; east: number; south: number; north: number; width: number; height: number },
+  lat: number,
+  lon: number,
+  winX0: number,
+  winY0: number,
+  winW: number,
+  winH: number,
+): CellGeometry {
+  const p1 = (lat * Math.PI) / 180
+  const cosP1 = Math.cos(p1)
+  const sinP1 = Math.sin(p1)
+  const rowLat = new Float64Array(winH)
+  const rowHalfDphiSq = new Float64Array(winH)
+  const rowCosCos = new Float64Array(winH)
+  const rowCosP2 = new Float64Array(winH)
+  const rowCosSin = new Float64Array(winH)
+  const rowSinCos = new Float64Array(winH)
+  for (let row = 0; row < winH; row++) {
+    const cLat = pixelCenterLatLon(grid, winX0, winY0 + row).lat
+    const p2 = (cLat * Math.PI) / 180
+    const dphi = ((cLat - lat) * Math.PI) / 180
+    rowLat[row] = cLat
+    rowHalfDphiSq[row] = Math.sin(dphi / 2) ** 2
+    rowCosCos[row] = cosP1 * Math.cos(p2)
+    rowCosP2[row] = Math.cos(p2)
+    rowCosSin[row] = cosP1 * Math.sin(p2)
+    rowSinCos[row] = sinP1 * Math.cos(p2)
+  }
+  const colHalfDlSq = new Float64Array(winW)
+  const colSinDl = new Float64Array(winW)
+  const colCosDl = new Float64Array(winW)
+  for (let col = 0; col < winW; col++) {
+    const cLon = pixelCenterLatLon(grid, winX0 + col, winY0).lon
+    const dl = ((cLon - lon) * Math.PI) / 180
+    colHalfDlSq[col] = Math.sin(dl / 2) ** 2
+    colSinDl[col] = Math.sin(dl)
+    colCosDl[col] = Math.cos(dl)
+  }
+  return {
+    rowLat,
+    distanceKm: (row, col) => {
+      const a = rowHalfDphiSq[row]! + rowCosCos[row]! * colHalfDlSq[col]!
+      return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)))
+    },
+    bearingDeg: (row, col) => {
+      const x = colSinDl[col]! * rowCosP2[row]!
+      const y = rowCosSin[row]! - rowSinCos[row]! * colCosDl[col]!
+      return ((Math.atan2(x, y) * 180) / Math.PI + 360) % 360
+    },
+  }
+}
+
+/** Main-thread slice for the 300 km raster sums before yielding to frames. */
+const COG_SUM_SLICE_MS = 8
+
+function yieldToMain(): Promise<void> {
+  return new Promise((resolve) => {
+    const ch = new MessageChannel()
+    ch.port1.onmessage = () => {
+      ch.port1.close()
+      ch.port2.close()
+      resolve()
+    }
+    ch.port2.postMessage(null)
+  })
+}
+
+export function haversineKm(
   lat1: number,
   lon1: number,
   lat2: number,
@@ -460,21 +542,27 @@ export async function sumFirstRigFromCog(
   let localRadiance = 0
 
   const { px: localPx, py: localPy } = lonLatToPixel(cog, lat, lon)
+  const cells = cellGeometry(cog, lat, lon, winX0, winY0, winW, winH)
+  let sliceStart = performance.now()
 
   for (let row = 0; row < winH; row++) {
+    if (performance.now() - sliceStart > COG_SUM_SLICE_MS) {
+      await yieldToMain()
+      sliceStart = performance.now()
+    }
+    const cLat = cells.rowLat[row]!
+    const A = cellAreaKm2(cog.resDeg, cLat)
     for (let col = 0; col < winW; col++) {
       const dn = Number(band[row * winW + col])
       const r = viirsDnToRadianceNw(dn)
       if (r == null) continue
       const px = winX0 + col
       const py = winY0 + row
-      const { lat: cLat, lon: cLon } = pixelCenterLatLon(cog, px, py)
-      const d = haversineKm(lat, lon, cLat, cLon)
+      const d = cells.distanceKm(row, col)
       if (d > DURISCOE_MAX_KM) continue
-      const A = cellAreaKm2(cog.resDeg, cLat)
       let contrib = cellContribution(r, A, d, minD)
       if (contrib > 0 && (terrainLut || eyeElevM != null)) {
-        const az = bearingDegCwFromNorth(lat, lon, cLat, cLon)
+        const az = cells.bearingDeg(row, col)
         const gate = terrainGateAt(terrainLut, az, d)
         const fade = highObserverNearFade(eyeElevM, d)
         contrib *= gate * fade
@@ -505,7 +593,7 @@ export type DirectionalCogResult = {
   cellsUsed: number
 }
 
-function bearingDegCwFromNorth(
+export function bearingDegCwFromNorth(
   lat1: number,
   lon1: number,
   lat2: number,
@@ -578,14 +666,18 @@ export async function sumDirectionalFromCog(
   const bins = new Float32Array(azBins)
   let cellsUsed = 0
 
+  const cells = cellGeometry(cog, lat, lon, winX0, winY0, winW, winH)
+  let sliceStart = performance.now()
   for (let row = 0; row < winH; row++) {
+    if (performance.now() - sliceStart > COG_SUM_SLICE_MS) {
+      await yieldToMain()
+      sliceStart = performance.now()
+    }
+    const cLat = cells.rowLat[row]!
     for (let col = 0; col < winW; col++) {
       const r = viirsDnToRadianceNw(Number(band[row * winW + col]))
       if (r == null || r < 0.5) continue
-      const px = winX0 + col
-      const py = winY0 + row
-      const { lat: cLat, lon: cLon } = pixelCenterLatLon(cog, px, py)
-      const d = haversineKm(lat, lon, cLat, cLon)
+      const d = cells.distanceKm(row, col)
       // Skip the observer neighbourhood — direction comes from towns, not the pin.
       if (!(d >= 2) || d > DURISCOE_MAX_KM) continue
       const k = horizonDistanceWeight(d, minD)
@@ -593,7 +685,7 @@ export async function sumDirectionalFromCog(
       const A = cellAreaKm2(cog.resDeg, cLat)
       const contrib = r * A * k
       if (!(contrib > 0)) continue
-      const az = bearingDegCwFromNorth(lat, lon, cLat, cLon)
+      const az = cells.bearingDeg(row, col)
       const bi = Math.min(azBins - 1, Math.floor((az / 360) * azBins))
       bins[bi]! += contrib
       cellsUsed++

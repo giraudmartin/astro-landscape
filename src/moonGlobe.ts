@@ -11,6 +11,7 @@ import {
   RotationAxis,
 } from 'astronomy-engine'
 import { totalOpticalDepthRgb } from './moonHorizonExtinction'
+import { computeVertexNormalsExact } from './vertexNormals'
 
 /** −1 new → 0 quarter → +1 full (same as API terminatorCos). */
 export function terminatorCosFromIllumination(
@@ -771,16 +772,27 @@ export function prepareMoonTopoModel(root: THREE.Object3D): void {
   })
   root.updateMatrixWorld(true)
 
+  // Plain float32 xyz reads/writes straight on the array (what getX/setXYZ
+  // do for that layout); interleaved or quantised layouts keep the accessors.
+  const flat = (pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) =>
+    pos instanceof THREE.BufferAttribute &&
+    pos.array instanceof Float32Array &&
+    pos.itemSize === 3 &&
+    !pos.normalized
+      ? pos.array
+      : null
+
   let sumX = 0
   let sumY = 0
   let sumZ = 0
   let count = 0
   for (const mesh of meshes) {
     const pos = mesh.geometry.attributes.position
+    const a = flat(pos)
     for (let i = 0; i < pos.count; i++) {
-      sumX += pos.getX(i)
-      sumY += pos.getY(i)
-      sumZ += pos.getZ(i)
+      sumX += a ? a[i * 3]! : pos.getX(i)
+      sumY += a ? a[i * 3 + 1]! : pos.getY(i)
+      sumZ += a ? a[i * 3 + 2]! : pos.getZ(i)
       count++
     }
   }
@@ -790,8 +802,11 @@ export function prepareMoonTopoModel(root: THREE.Object3D): void {
   let sumR = 0
   for (const mesh of meshes) {
     const pos = mesh.geometry.attributes.position
+    const a = flat(pos)
     for (let i = 0; i < pos.count; i++) {
-      sumR += Math.hypot(pos.getX(i) - cx, pos.getY(i) - cy, pos.getZ(i) - cz)
+      sumR += a
+        ? Math.hypot(a[i * 3]! - cx, a[i * 3 + 1]! - cy, a[i * 3 + 2]! - cz)
+        : Math.hypot(pos.getX(i) - cx, pos.getY(i) - cy, pos.getZ(i) - cz)
     }
   }
   const invR = 1 / Math.max(sumR / count, 1e-6)
@@ -801,25 +816,30 @@ export function prepareMoonTopoModel(root: THREE.Object3D): void {
 
   for (const mesh of meshes) {
     const pos = mesh.geometry.attributes.position
+    const a = flat(pos)
     for (let i = 0; i < pos.count; i++) {
-      const x = (pos.getX(i) - cx) * invR
-      const y = (pos.getY(i) - cy) * invR
-      const z = (pos.getZ(i) - cz) * invR
+      const x = ((a ? a[i * 3]! : pos.getX(i)) - cx) * invR
+      const y = ((a ? a[i * 3 + 1]! : pos.getY(i)) - cy) * invR
+      const z = ((a ? a[i * 3 + 2]! : pos.getZ(i)) - cz) * invR
       const r = Math.hypot(x, y, z)
-      if (r < 1e-8) {
-        pos.setXYZ(i, x, y, z)
-        continue
+      const s = r < 1e-8 ? 1 : (1 + (r - 1) * RELIEF_KEEP) / r
+      const ox = r < 1e-8 ? x : x * s
+      const oy = r < 1e-8 ? y : y * s
+      const oz = r < 1e-8 ? z : z * s
+      if (a) {
+        a[i * 3] = ox
+        a[i * 3 + 1] = oy
+        a[i * 3 + 2] = oz
+      } else {
+        pos.setXYZ(i, ox, oy, oz)
       }
-      const h = r - 1
-      const s = (1 + h * RELIEF_KEEP) / r
-      pos.setXYZ(i, x * s, y * s, z * s)
     }
     pos.needsUpdate = true
     // Export: UV north (−Y). Contract: +Y north like SphereGeometry.
     mesh.geometry.applyMatrix4(_moonTopoYFlip)
     flipTriangleWinding(mesh.geometry)
     // Rebuild normals from displaced triangles so crater slopes drive lighting.
-    mesh.geometry.computeVertexNormals()
+    computeVertexNormalsExact(mesh.geometry)
     mesh.geometry.computeBoundingBox()
     mesh.geometry.computeBoundingSphere()
     // Clones share this buffer — scene dispose must skip it.

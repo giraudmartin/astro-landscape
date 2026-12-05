@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { computeVertexNormalsExact } from './vertexNormals'
 import {
   DEM_MAX_ZOOM,
   EARTH_RADIUS_M,
@@ -163,6 +164,30 @@ function latLonToTile(lat: number, lon: number, z: number) {
       2) *
     n
   return { x, y, n }
+}
+
+/**
+ * `latLonToTile` for row-major sweeps: x only depends on lon and y only on
+ * lat, so each normalised half is reused while its input repeats.
+ */
+function createLatLonToTileSweep(): (lat: number, lon: number, z: number) => { x: number; y: number } {
+  let lastLat = NaN
+  let lastLon = NaN
+  let xNorm = 0
+  let yNorm = 0
+  return (lat, lon, z) => {
+    const n = 2 ** z
+    if (lon !== lastLon) {
+      lastLon = lon
+      xNorm = (lon + 180) / 360
+    }
+    if (lat !== lastLat) {
+      lastLat = lat
+      const latRad = (clamp(lat, -85.0511287, 85.0511287) * Math.PI) / 180
+      yNorm = (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2
+    }
+    return { x: xNorm * n, y: yNorm * n }
+  }
 }
 
 function enuToLatLon(
@@ -333,6 +358,20 @@ export function seedTerrainTileCachesForTests(input: {
   }
   for (const key of input.esri ?? []) {
     esriCache.set(key, Promise.resolve(null))
+  }
+}
+
+/** Test-only: the memoised sweep sampler next to the plain lookup it replaces. */
+export function elevationSamplersForTests(
+  cache: Map<string, { base: number; step: number; samples: Uint16Array | null }>,
+  fallback: number,
+): {
+  plain: (lat: number, lon: number, distM: number) => number
+  sweep: (lat: number, lon: number, distM: number) => number
+} {
+  return {
+    plain: (lat, lon, distM) => elevationFromCache(lat, lon, distM, cache, fallback),
+    sweep: createSweepElevationSampler(cache, fallback),
   }
 }
 
@@ -664,6 +703,20 @@ export function demZoomForDistance(distM: number): number {
   return 7
 }
 
+/** Native DEM radius fetched before the preview (spot height + foreground). */
+const FIRST_PASS_NATIVE_M = 400
+
+/** Ground distance from (lat0, lon0) to the centre of DEM tile `z/x/y`. */
+function demTileDistanceM(key: string, lat0: number, lon0: number): number {
+  const [z, x, y] = key.split('/').map(Number) as [number, number, number]
+  const n = 2 ** z
+  const lon = ((x + 0.5) / n) * 360 - 180
+  const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / n))) * 180) / Math.PI
+  const north = (lat - lat0) * 111_320
+  const east = (lon - lon0) * 111_320 * Math.cos((lat0 * Math.PI) / 180)
+  return Math.hypot(east, north)
+}
+
 /** Drop of the sphere below the ENU tangent plane at distance d. */
 function earthCurvatureDropM(distM: number): number {
   return (distM * distM) / (2 * EARTH_RADIUS_M)
@@ -699,6 +752,58 @@ function elevationFromCache(
     return fallback
   }
   return sampleTerrarium(tile, (x - tx) * TILE_SIZE, (y - ty) * TILE_SIZE)
+}
+
+/**
+ * `elevationFromCache` for spatially coherent sweeps: remembers which tile (or
+ * cached parent) served the previous sample. Same arithmetic, same result, as
+ * long as `cache` does not change during the sweep.
+ */
+function createSweepElevationSampler(
+  cache: Map<string, DemTile | null>,
+  fallback: number,
+): (lat: number, lon: number, distM: number) => number {
+  let memoZ = -1
+  let memoX = 0
+  let memoY = 0
+  let memoTile: DemTile | null = null
+  let memoScale = 1
+  const toTile = createLatLonToTileSweep()
+  return (lat, lon, distM) => {
+    const z = terrainZoomAtLatitude(demZoomActive(distM), lat)
+    const { x, y } = toTile(lat, lon, z)
+    const tx = Math.floor(x)
+    const ty = Math.floor(y)
+    if (z !== memoZ || tx !== memoX || ty !== memoY) {
+      memoZ = z
+      memoX = tx
+      memoY = ty
+      memoScale = 1
+      memoTile = cache.get(`${z}/${tx}/${ty}`) ?? null
+      if (!memoTile) {
+        for (let zz = z - 1; zz >= 0; zz--) {
+          const scale = 2 ** (zz - z)
+          const parent = cache.get(`${zz}/${Math.floor(x * scale)}/${Math.floor(y * scale)}`)
+          if (parent) {
+            memoTile = parent
+            memoScale = scale
+            break
+          }
+        }
+      }
+    }
+    if (!memoTile) return fallback
+    if (memoScale === 1) {
+      return sampleTerrarium(memoTile, (x - tx) * TILE_SIZE, (y - ty) * TILE_SIZE)
+    }
+    const px = x * memoScale
+    const py = y * memoScale
+    return sampleTerrarium(
+      memoTile,
+      (px - Math.floor(px)) * TILE_SIZE,
+      (py - Math.floor(py)) * TILE_SIZE,
+    )
+  }
 }
 
 const ESRI_TILE_PX = 256
@@ -1315,6 +1420,10 @@ export async function refineTerrainEdges(
   for (const nextPhase of EDGE_PHASES_DEG) {
     if (nVerts >= vertCap) break
     phaseDeg = nextPhase
+    // Within a phase a face that kept all three edges keeps them on the next
+    // pass too (positions and threshold are fixed), so only the faces the
+    // previous pass wrote need another look.
+    let scan: number[] | null = null
     for (let pass = 0; pass < 6; pass += 1) {
       if (nVerts >= vertCap) break
       const mid = new Map<number, number>()
@@ -1369,12 +1478,14 @@ export async function refineTerrainEdges(
       const offsets: number[] = []
       const ends: number[] = []
       const replacements: number[] = []
-      for (let t = 0; t < indices.length; t += 3) {
-        if ((t & 0xfff) === 0 && performance.now() - sliceStart > REFINE_SLICE_MS) {
+      const scanCount = scan ? scan.length : indices.length / 3
+      for (let s = 0; s < scanCount; s++) {
+        if ((s & 0x3ff) === 0 && performance.now() - sliceStart > REFINE_SLICE_MS) {
           await yieldToMain()
           if (cancelled()) return null
           sliceStart = performance.now()
         }
+        const t = scan ? scan[s]! : s * 3
         const a = indices[t]!
         const b = indices[t + 1]!
         const c = indices[t + 2]!
@@ -1395,6 +1506,7 @@ export async function refineTerrainEdges(
       }
       if (!offsets.length) break
       const next = new Uint32Array(indices.length + replacements.length - 3 * offsets.length)
+      const written: number[] = []
       let read = 0
       let write = 0
       let split = 0
@@ -1405,7 +1517,12 @@ export async function refineTerrainEdges(
           write += offset - read
         }
         read = offset + 3
-        while (split < ends[n]!) next[write++] = replacements[split++]!
+        while (split < ends[n]!) {
+          written.push(write)
+          next[write++] = replacements[split++]!
+          next[write++] = replacements[split++]!
+          next[write++] = replacements[split++]!
+        }
         if ((n & 4095) === 0 && performance.now() - sliceStart > REFINE_SLICE_MS) {
           await yieldToMain()
           if (cancelled()) return null
@@ -1414,6 +1531,7 @@ export async function refineTerrainEdges(
       }
       next.set(indices.subarray(read), write)
       indices = next
+      scan = written
     }
   }
 
@@ -2403,7 +2521,7 @@ async function buildTerrainLodRing(input: {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
-  geometry.computeVertexNormals()
+  computeVertexNormalsExact(geometry)
 
   const texture = await buildRingImageryTexture(
     input.lat,
@@ -2566,7 +2684,7 @@ async function buildDetailTerrainDisc(input: {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
-  geometry.computeVertexNormals()
+  computeVertexNormalsExact(geometry)
 
   // Prefer a dedicated nested bake (with clipped high zooms) when provided.
   const texture =
@@ -2697,7 +2815,7 @@ async function buildSeaMesh(input: {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
-  geometry.computeVertexNormals()
+  computeVertexNormalsExact(geometry)
 
   const material = new THREE.MeshBasicMaterial({
     color: OFFSHORE_ALBEDO,
@@ -3045,6 +3163,12 @@ type LocalTerrainInput = {
   onPreview?: (handle: LocalTerrainHandle) => void
   /** Fires again when sharp core / detail / far layers attach. */
   onUpgrade?: (handle: LocalTerrainHandle) => void
+  /**
+   * Awaited once the sharp DEM and near atlases are in, before the mesh
+   * refine and the detail / far layers: a background build parks there
+   * (CPU-side only, nothing uploaded) until it is mounted.
+   */
+  beforeRefine?: () => Promise<void>
   /** Lightweight load stages for the immersive loader UI. */
   onProgress?: (info: {
     phase: TerrainLoadPhase
@@ -3087,6 +3211,11 @@ async function buildLocalTerrain(
     sliceStarted = performance.now()
   }
   const tileKeys = new Set<string>()
+  // A tile's planet parents are fixed by the tile itself, so once a fine tile
+  // is known every key addDemTileKeys would add for it is already present.
+  const seenTiles = new Set<number>()
+  let lastTileId = -1
+  const toTile = createLatLonToTileSweep()
   for (let j = 0; j <= resolution; j++) {
     if (performance.now() - sliceStarted > 5) await yieldRow()
     for (let i = 0; i <= resolution; i++) {
@@ -3096,6 +3225,13 @@ async function buildLocalTerrain(
       const north = -radiusM + v * radiusM * 2
       const dist = Math.hypot(east, north)
       const { lat, lon } = enuToLatLon(east, north, input.lat, input.lon)
+      const zoom = terrainZoomAtLatitude(demZoomActive(dist), lat)
+      const { x, y } = toTile(lat, lon, zoom)
+      const tileId = (zoom * 2 ** 24 + Math.floor(x)) * 2 ** 24 + Math.floor(y)
+      if (tileId === lastTileId) continue
+      lastTileId = tileId
+      if (seenTiles.has(tileId)) continue
+      seenTiles.add(tileId)
       addDemTileKeys(tileKeys, lat, lon, demZoomActive(dist))
     }
   }
@@ -3135,24 +3271,48 @@ async function buildLocalTerrain(
   }
   notifyProgress('dem', 0.08)
 
-  let completedTiles = 0
-  let lastProgressAt = performance.now()
-  await mapPool([...tileKeys], activeFetchConcurrency, async (key) => {
-    input.signal?.throwIfAborted()
-    const parts = key.split('/')
-    const tile = await resolveDemTile(
-      Number(parts[0]),
-      Number(parts[1]),
-      Number(parts[2]),
-    )
-    cache.set(key, tile)
-    completedTiles++
-    const now = performance.now()
-    if (now - lastProgressAt >= 200) {
-      notifyProgress('dem', 0.08 + 0.14 * completedTiles / tileKeys.size)
-      lastProgressAt = now
+  // First pass: planet parents (every fine key has one) plus the native tiles
+  // under the observer, so the spot height and foreground are final while the
+  // rest of the disc is still coarse.
+  const firstPassKeys = new Set<string>()
+  for (const key of tileKeys) {
+    if (Number(key.slice(0, key.indexOf('/'))) <= PLANET_DEM_MAX_ZOOM) firstPassKeys.add(key)
+  }
+  for (let north = -FIRST_PASS_NATIVE_M; north <= FIRST_PASS_NATIVE_M; north += 50) {
+    for (let east = -FIRST_PASS_NATIVE_M; east <= FIRST_PASS_NATIVE_M; east += 50) {
+      const dist = Math.hypot(east, north)
+      if (dist > FIRST_PASS_NATIVE_M) continue
+      const { lat, lon } = enuToLatLon(east, north, input.lat, input.lon)
+      addDemTileKeys(firstPassKeys, lat, lon, demZoomActive(dist))
     }
-  })
+  }
+  const secondPassKeys = [...tileKeys]
+    .filter((key) => !firstPassKeys.has(key))
+    .map((key) => ({ key, dist: demTileDistanceM(key, input.lat, input.lon) }))
+    .sort((a, b) => a.dist - b.dist)
+    .map(({ key }) => key)
+  const fetchDemKeys = (keys: string[], onTick?: (done: number) => void) => {
+    let completedTiles = 0
+    let lastProgressAt = performance.now()
+    return mapPool(keys, activeFetchConcurrency, async (key) => {
+      input.signal?.throwIfAborted()
+      const parts = key.split('/')
+      const tile = await resolveDemTile(
+        Number(parts[0]),
+        Number(parts[1]),
+        Number(parts[2]),
+      )
+      cache.set(key, tile)
+      completedTiles++
+      const now = performance.now()
+      if (onTick && now - lastProgressAt >= 200) {
+        onTick(completedTiles / keys.length)
+        lastProgressAt = now
+      }
+    })
+  }
+  await fetchDemKeys([...firstPassKeys], (done) => notifyProgress('dem', 0.08 + 0.14 * done))
+  performance.mark('terrain:dem-fetched')
   const demTouch =
     (tileSession?.gen === sessionGen
       ? tileSession.demHits + tileSession.demMisses
@@ -3176,49 +3336,53 @@ async function buildLocalTerrain(
   let minH = Infinity
   let maxH = -Infinity
 
-  for (let j = 0; j <= resolution; j++) {
-    if (performance.now() - sliceStarted > 5) await yieldRow()
-    for (let i = 0; i <= resolution; i++) {
-      const u = i / resolution
-      const v = j / resolution
-      const east = -radiusM + u * radiusM * 2
-      const north = -radiusM + v * radiusM * 2
-      const dist = Math.hypot(east, north)
-      const { lat, lon } = enuToLatLon(east, north, input.lat, input.lon)
-      const elev = elevationFromCache(lat, lon, dist, cache, demAtSpot)
-      const h = (elev - demAtSpot) * VERTICAL_EXAGGERATION
-      if (h < minH) minH = h
-      if (h > maxH) maxH = h
-      const idx = j * (resolution + 1) + i
-      positions[idx * 3] = east
-      positions[idx * 3 + 1] = h
-      positions[idx * 3 + 2] = -north
-      uvs[idx * 2] = east / (radiusM * 2) + 0.5
-      uvs[idx * 2 + 1] = 0.5 - north / (radiusM * 2)
-    }
-  }
-
   const mid = Math.floor(resolution / 2)
   const spotIdx = mid * (resolution + 1) + mid
-  const spotGridElev =
-    positions[spotIdx * 3 + 1]! / VERTICAL_EXAGGERATION + demAtSpot
-  if (Number.isFinite(spotGridElev)) {
-    for (let k = 0; k < positions.length; k += 3) {
-      const elev = positions[k + 1]! / VERTICAL_EXAGGERATION + demAtSpot
-      positions[k + 1] = (elev - spotGridElev) * VERTICAL_EXAGGERATION
+  /** Fills the near grid from the DEM cache as it stands; returns the spot height. */
+  const fillNearGrid = async (fixedSpotElev?: number): Promise<number> => {
+    const elevationAt = createSweepElevationSampler(cache, demAtSpot)
+    for (let j = 0; j <= resolution; j++) {
+      if (performance.now() - sliceStarted > 5) await yieldRow()
+      for (let i = 0; i <= resolution; i++) {
+        const u = i / resolution
+        const v = j / resolution
+        const east = -radiusM + u * radiusM * 2
+        const north = -radiusM + v * radiusM * 2
+        const dist = Math.hypot(east, north)
+        const { lat, lon } = enuToLatLon(east, north, input.lat, input.lon)
+        const elev = elevationAt(lat, lon, dist)
+        const h = (elev - demAtSpot) * VERTICAL_EXAGGERATION
+        const idx = j * (resolution + 1) + i
+        positions[idx * 3] = east
+        positions[idx * 3 + 1] = h
+        positions[idx * 3 + 2] = -north
+        uvs[idx * 2] = east / (radiusM * 2) + 0.5
+        uvs[idx * 2 + 1] = 0.5 - north / (radiusM * 2)
+      }
     }
+
+    const spotElev =
+      fixedSpotElev ?? positions[spotIdx * 3 + 1]! / VERTICAL_EXAGGERATION + demAtSpot
+    if (Number.isFinite(spotElev)) {
+      for (let k = 0; k < positions.length; k += 3) {
+        const elev = positions[k + 1]! / VERTICAL_EXAGGERATION + demAtSpot
+        positions[k + 1] = (elev - spotElev) * VERTICAL_EXAGGERATION
+      }
+    }
+    // Same curvature as far LOD â without this, a ~70 m vertical crack opens at
+    // the seam and the sunset sky leaks through as a yellow âholeâ.
+    minH = Infinity
+    maxH = -Infinity
+    for (let k = 0; k < positions.length; k += 3) {
+      const dist = Math.hypot(positions[k]!, positions[k + 2]!)
+      const h = positions[k + 1]! - earthCurvatureDropM(dist)
+      positions[k + 1] = h
+      if (h < minH) minH = h
+      if (h > maxH) maxH = h
+    }
+    return spotElev
   }
-  // Same curvature as far LOD â without this, a ~70 m vertical crack opens at
-  // the seam and the sunset sky leaks through as a yellow âholeâ.
-  minH = Infinity
-  maxH = -Infinity
-  for (let k = 0; k < positions.length; k += 3) {
-    const dist = Math.hypot(positions[k]!, positions[k + 2]!)
-    const h = positions[k + 1]! - earthCurvatureDropM(dist)
-    positions[k + 1] = h
-    if (h < minH) minH = h
-    if (h > maxH) maxH = h
-  }
+  const spotGridElev = await fillNearGrid()
 
   for (let j = 0; j < resolution; j++) {
     if (performance.now() - sliceStarted > 5) await yieldRow()
@@ -3254,6 +3418,7 @@ async function buildLocalTerrain(
 
   // Preview mesh first (no edge refine yet) so the view isn't blocked ~10Ã longer
   // than MapLibre's progressive tiles.
+  performance.mark('terrain:near-mesh')
   let previewTexture = await buildPreviewImageryTexture(
     input.lat,
     input.lon,
@@ -3264,8 +3429,9 @@ async function buildLocalTerrain(
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
   geometry.setIndex(new THREE.BufferAttribute(indices, 1))
-  geometry.computeVertexNormals()
+  computeVertexNormalsExact(geometry)
 
+  performance.mark('terrain:preview-imagery')
   // Nested atlas textures â filled after preview; shader always declares slots.
   const atlasSlots = {
     wide: null as THREE.CanvasTexture | null,
@@ -3485,6 +3651,7 @@ async function buildLocalTerrain(
     ring: { name: 'preview-' + outerM, innerM, outerM, resolution: 160,
       imageryZooms: [zoom], atlasSize: 512 },
   })))
+  performance.mark('terrain:preview-rings')
   for (const preview of previews) mesh.add(preview.mesh)
   const activePreviews: Array<(typeof previews)[number] | null> = previews
   const retirePreview = (index: number) => {
@@ -3530,49 +3697,74 @@ async function buildLocalTerrain(
     material.needsUpdate = true
   }
 
-  // Near ortho first (sharp 8 km core) â never block on far LOD tile storms.
-  // Sequential (not Promise.all): waiting on full+near+ultra together left the
-  // loader frozen at 40% for minutes while ~6k Esri tiles downloaded.
-  notifyProgress('ortho', 0.4)
+  // Second pass: native DEM tiles nearest-first, while the ortho atlases land
+  // nearest-first too (feet, then the near core, then the 6 km base). Each
+  // atlas stays sequential: waiting on full+near+ultra together starved the
+  // core for minutes while ~6k Esri tiles downloaded.
+  const sharpenRelief = async () => {
+    await fetchDemKeys(secondPassKeys)
+    if (disposed) return
+    await fillNearGrid(spotGridElev)
+    if (disposed) return
+    geometry.getAttribute('position').needsUpdate = true
+    computeVertexNormalsExact(geometry)
+    handle.stats.minH = minH
+    handle.stats.maxH = maxH
+    handle.stats.tiles = [...cache.values()].filter(Boolean).length
+    performance.mark('terrain:dem-sharp')
+    input.onUpgrade?.(handle)
+  }
   const maxAtlasSize = input.mobileTerrain ? 2048 : 4096
-  const fullMap = await buildImageryTexture(input.lat, input.lon, radiusM, maxAtlasSize)
-  if (disposed) {
-    fullMap?.dispose()
-    return handle
-  }
-  if (fullMap) {
-    const prev = material.map
-    material.map = fullMap
-    fullTexture = fullMap
-    material.color.set(0xffffff)
-    material.needsUpdate = true
-    if (prev && prev !== fullMap) prev.dispose()
-    previewTexture = null
-  }
-  notifyProgress('ortho', 0.48)
-  input.onUpgrade?.(handle)
-
-  if (qualityPreset.loadNearAtlas) {
-    const nearMap = await buildForegroundImageryTexture(input.lat, input.lon, NEAR_RADIUS_M, maxAtlasSize)
-    if (disposed) {
-      nearMap?.dispose()
-      return handle
+  const sharpenImagery = async () => {
+    if (qualityPreset.loadUltraNear) {
+      const ultraMap = await buildForegroundImageryTexture(input.lat, input.lon, ULTRA_NEAR_RADIUS_M, maxAtlasSize)
+      if (disposed) {
+        ultraMap?.dispose()
+        return
+      }
+      enableAtlas('ultra', ultraMap)
+      notifyProgress('ortho', 0.44)
+      input.onUpgrade?.(handle)
     }
-    enableAtlas('near', nearMap)
-    notifyProgress('ortho', 0.53)
-  }
 
-  if (qualityPreset.loadUltraNear) {
-    const ultraMap = await buildForegroundImageryTexture(input.lat, input.lon, ULTRA_NEAR_RADIUS_M, maxAtlasSize)
-    if (disposed) {
-      ultraMap?.dispose()
-      return handle
+    if (qualityPreset.loadNearAtlas) {
+      const nearMap = await buildForegroundImageryTexture(input.lat, input.lon, NEAR_RADIUS_M, maxAtlasSize)
+      if (disposed) {
+        nearMap?.dispose()
+        return
+      }
+      enableAtlas('near', nearMap)
+      notifyProgress('ortho', 0.5)
+      input.onUpgrade?.(handle)
     }
-    enableAtlas('ultra', ultraMap)
+    performance.mark('terrain:near-atlases')
+
+    const fullMap = await buildImageryTexture(input.lat, input.lon, radiusM, maxAtlasSize)
+    if (disposed) {
+      fullMap?.dispose()
+      return
+    }
+    if (fullMap) {
+      const prev = material.map
+      material.map = fullMap
+      fullTexture = fullMap
+      material.color.set(0xffffff)
+      material.needsUpdate = true
+      if (prev && prev !== fullMap) prev.dispose()
+      previewTexture = null
+    }
+    performance.mark('terrain:full-ortho')
   }
+  notifyProgress('ortho', 0.4)
+  await Promise.all([sharpenRelief(), sharpenImagery()])
+  if (disposed) return handle
   handle.stats.tiles = [...cache.values()].filter(Boolean).length
   notifyProgress('ortho', 0.58)
   input.onUpgrade?.(handle)
+  if (input.beforeRefine) {
+    await input.beforeRefine()
+    if (disposed) return handle
+  }
 
   const refined = await refineTerrainEdges(
     positions,
@@ -3591,7 +3783,8 @@ async function buildLocalTerrain(
   geometry.setAttribute('uv', new THREE.BufferAttribute(refined.uvs, 2))
   geometry.setIndex(new THREE.BufferAttribute(refined.indices, 1))
   geometry.deleteAttribute('normal')
-  geometry.computeVertexNormals()
+  computeVertexNormalsExact(geometry)
+  performance.mark('terrain:refined')
   const refine = await createAdaptiveRefine(mesh, radiusM, sampleTerrainY, () => disposed)
   if (disposed) {
     refine.dispose()
@@ -3600,6 +3793,7 @@ async function buildLocalTerrain(
   detailDisposers.push(refine.dispose)
   adaptFn = refine.adapt
 
+  performance.mark('terrain:adaptive')
   const detailMaterials: THREE.MeshBasicMaterial[] = []
 
   // Detail discs next (second plan), then far rings — sequential so a slow
@@ -3679,6 +3873,7 @@ async function buildLocalTerrain(
 
   handle.materials = [material, ...detailMaterials, ...previewMaterials()]
   handle.stats.tiles = [...cache.values()].filter(Boolean).length
+  performance.mark('terrain:detail-discs')
   notifyProgress('far', 0.84)
   input.onUpgrade?.(handle)
 
@@ -3698,6 +3893,7 @@ async function buildLocalTerrain(
       handle.materials = [material, ...farMaterials, ...previewMaterials()]
       handle.stats.farRadiusM = FAR_TERRAIN_RADIUS_M
       handle.stats.tiles = [...cache.values()].filter(Boolean).length
+      performance.mark('terrain:far-rings')
       notifyProgress('ready', 1)
       input.onUpgrade?.(handle)
     } else {

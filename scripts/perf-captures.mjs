@@ -187,6 +187,20 @@ async function capture(args) {
             },
             { projection, fov, site },
           )
+          if (night && !args.haloOff) {
+            // The halo lands whenever its worker finishes: capture it settled,
+            // not racing the fixed timeout below.
+            await page
+              .waitForFunction(
+                () => {
+                  const status = window.__astroQaImmersive.getLocalHaloDebug?.()?.status
+                  return status !== 'loading' && status !== 'computing'
+                },
+                null,
+                { timeout: 90_000, polling: 250 },
+              )
+              .catch(() => {})
+          }
           // Adaptive refine converges over a few hundred frames at rest.
           await page.waitForTimeout(night ? 6000 : 5000)
           await page.locator('.immersive__canvas canvas').first().screenshot({ path: path.join(args.out, name) })

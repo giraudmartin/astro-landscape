@@ -324,6 +324,15 @@ const LOOK_PITCH_MIN = -85
 const LOOK_PITCH_MAX = 85
 /** Frames keep running this long after an input, so late consequences land. */
 const RENDER_SETTLE_MS = 400
+/** Desktop: start building the next walking region this far from the origin. */
+const REGION_PRELOAD_START_M = 1_200
+/** A preload aimed this far from the current heading is rebuilt. */
+const REGION_PRELOAD_REAIM_M = 700
+/** Walked this far before the preload is held: swap at whatever stage it reached. */
+const REGION_PRELOAD_LATE_M = 2_600
+/** Past this the preload lost the race: classic reload behind the loader. */
+const REGION_FORCE_RELOAD_M = 4_500
+const PRELOAD_WARM_LAYER = 30
 /** Idle night redraw period for the drifting airglow. */
 const AIRGLOW_REFRESH_MS = 250
 /** Drag look gain at default stage FOV (72°). Scales down when zoomed in. */
@@ -1440,6 +1449,7 @@ export function ImmersiveView({
       disposed = true
       sceneLoads.abort()
       if (building !== activeTerrain) building?.dispose()
+      dropRegionPreload()
       parkOnRelease = false
       clearParkedLocalTerrain()
       terrainDispose?.()
@@ -1820,9 +1830,15 @@ export function ImmersiveView({
       eyeXZ?.value.set(camera.position.x, camera.position.z)
       applyCamera()
       applySky(latestSkyUtc)
-      if (terrain.ready && !terrainUnlockedRef.current) {
+      // The preview is a complete, explorable scene: drop the loader there and
+      // let the sharper passes land behind the discreet refine indicator.
+      if (!terrainUnlockedRef.current) {
         terrainUnlockedRef.current = true
         setTerrainUnlocked(true)
+        onTerrainReadyChangeRef.current?.(true)
+        window.setTimeout(() => {
+          if (!disposed && terrainUnlockedRef.current) setLoaderVisible(false)
+        }, 650)
       }
       const relief = Math.max(0, terrain.stats.maxH - terrain.stats.minH)
       const farKm = Math.round(terrain.stats.farRadiusM / 1000)
@@ -1878,14 +1894,236 @@ export function ImmersiveView({
     // horizon ahead is sharp.
     let preparing = false
     let building: LocalTerrainHandle | null = null
+    const siteAt = (x: number, z: number) => ({
+      lat: Math.max(-85, Math.min(85, origin.lat - z / 111320)),
+      lon: ((origin.lon + x / (111320 * Math.cos(origin.lat * Math.PI / 180)) + 540) % 360) - 180,
+    })
+
+    // Desktop: the next region is built in the background while walking out,
+    // held before its refine (CPU-side only) and swapped in at the edge, so
+    // the crossing never shows the loader. Phones keep one DEM scene at a time.
+    type RegionPreload = {
+      center: { x: number; z: number }
+      site: { lat: number; lon: number }
+      abort: AbortController
+      release: () => void
+      terrain: LocalTerrainHandle | null
+      held: boolean
+      warm: boolean
+      swapped: boolean
+    }
+    // Shader links and texture uploads of the held region would otherwise all
+    // land on the swap frame (~350 ms at high): spread them while walking.
+    const warmRegionPreload = async (p: RegionPreload) => {
+      const terrain = p.terrain
+      if (!terrain) return
+      const roots = terrain.farMesh ? [terrain.mesh, terrain.farMesh] : [terrain.mesh]
+      try {
+        for (const root of roots) {
+          await renderer.compileAsync(root, camera, scene)
+          if (regionPreload !== p) return
+        }
+      } catch {
+        // compileAsync is best effort: the swap frame links what is left.
+      }
+      const textures = new Set<THREE.Texture>()
+      // Terrain atlases sit one level down (userData.atlasUniforms.uNearMap).
+      const addTexture = (value: unknown, depth = 0) => {
+        if (value instanceof THREE.Texture) textures.add(value)
+        else if (depth < 3 && value && typeof value === 'object' && !ArrayBuffer.isView(value)) {
+          for (const v of Object.values(value)) addTexture(v, depth + 1)
+        }
+      }
+      for (const root of roots) {
+        root.traverse((object) => {
+          const material = (object as THREE.Mesh).material
+          if (!material) return
+          for (const mat of Array.isArray(material) ? material : [material]) {
+            for (const v of Object.values(mat)) {
+              if (v instanceof THREE.Texture) textures.add(v)
+            }
+            addTexture((mat as THREE.ShaderMaterial).uniforms)
+            addTexture(mat.userData)
+          }
+        })
+      }
+      const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      for (const texture of textures) {
+        await nextFrame()
+        if (regionPreload !== p) return
+        renderer.initTexture(texture)
+      }
+      // Geometry has no init API: one clipped draw per root (zero scissor, same
+      // canvas target and lights, so the very programs compiled above) uploads
+      // its buffers ahead of the swap.
+      for (const root of roots) {
+        await nextFrame()
+        if (regionPreload !== p || disposed) return
+        const savedMask = camera.layers.mask
+        const savedAutoClear = renderer.autoClear
+        const savedScissorTest = renderer.getScissorTest()
+        const savedScissor = renderer.getScissor(new THREE.Vector4())
+        const lights: THREE.Object3D[] = []
+        scene.traverse((o) => {
+          if ((o as THREE.Light).isLight) lights.push(o)
+        })
+        lights.forEach((o) => o.layers.enable(PRELOAD_WARM_LAYER))
+        const savedPosition = root.position.clone()
+        root.position.set(savedPosition.x + p.center.x, savedPosition.y, savedPosition.z + p.center.z)
+        root.traverse((o) => o.layers.enable(PRELOAD_WARM_LAYER))
+        scene.add(root)
+        camera.layers.set(PRELOAD_WARM_LAYER)
+        renderer.autoClear = false
+        renderer.setScissorTest(true)
+        renderer.setScissor(0, 0, 0, 0)
+        try {
+          renderer.render(scene, camera)
+        } finally {
+          renderer.setScissor(savedScissor)
+          renderer.setScissorTest(savedScissorTest)
+          renderer.autoClear = savedAutoClear
+          camera.layers.mask = savedMask
+          lights.forEach((o) => o.layers.disable(PRELOAD_WARM_LAYER))
+          scene.remove(root)
+          root.traverse((o) => o.layers.disable(PRELOAD_WARM_LAYER))
+          root.position.copy(savedPosition)
+        }
+      }
+      p.warm = true
+    }
+    const regionPreloadEnabled = !mobileTerrain && !flatTerrain
+    let regionPreload: RegionPreload | null = null
+    let regionPreloadFailedAt = -Infinity
+    const dropRegionPreload = () => {
+      const p = regionPreload
+      if (!p) return
+      regionPreload = null
+      p.abort.abort()
+      if (!p.swapped) p.terrain?.dispose()
+    }
+    const startRegionPreload = (x: number, z: number) => {
+      const site = siteAt(x, z)
+      const abort = new AbortController()
+      const onSceneAbort = () => abort.abort()
+      sceneLoads.signal.addEventListener('abort', onSceneAbort, { once: true })
+      let release = () => {}
+      const gate = new Promise<void>((resolve, reject) => {
+        release = resolve
+        abort.signal.addEventListener('abort', () => reject(abort.signal.reason), { once: true })
+      })
+      gate.catch(() => {})
+      const p: RegionPreload = {
+        center: { x, z },
+        site,
+        abort,
+        release: () => release(),
+        terrain: null,
+        held: false,
+        warm: false,
+        swapped: false,
+      }
+      regionPreload = p
+      void createLocalTerrainMesh({
+        ...site,
+        centerElevationM: groundElevMslAt?.(x, -z) ?? eyeGroundElevMsl,
+        radiusM: NEAR_TERRAIN_RADIUS_M,
+        quality: terrainQuality,
+        mobileTerrain,
+        signal: abort.signal,
+        onPreview: (terrain) => {
+          p.terrain = terrain
+        },
+        onUpgrade: (terrain) => {
+          if (p.swapped && activeTerrain === terrain) mountTerrain(terrain)
+        },
+        onProgress: ({ phase, progress }) => {
+          if (disposed || !p.swapped) return
+          setTerrainPhase(phase)
+          setTerrainProgress(progress)
+        },
+        beforeRefine: () => {
+          p.held = true
+          if (!disposed && regionPreload === p) void warmRegionPreload(p)
+          return gate
+        },
+      })
+        .then((terrain) => {
+          if (!disposed && p.swapped && activeTerrain === terrain) mountTerrain(terrain)
+        })
+        .catch((error: unknown) => {
+          if (disposed || abort.signal.aborted) return
+          console.error('[terrain:preload]', error)
+          if (p.swapped) {
+            setSceneFailure('loadFailed')
+            return
+          }
+          regionPreloadFailedAt = performance.now()
+          if (regionPreload === p) dropRegionPreload()
+        })
+        .finally(() => sceneLoads.signal.removeEventListener('abort', onSceneAbort))
+    }
+    const swapToRegionPreload = (p: RegionPreload, terrain: LocalTerrainHandle) => {
+      const previous = activeTerrain
+      p.swapped = true
+      regionPreload = null
+      camera.position.x -= p.center.x
+      camera.position.z -= p.center.z
+      origin = p.site
+      localHaloStarted = false
+      localHaloGen++
+      localHaloField = null
+      localHaloPass.setField(null)
+      sceneGroundElevM = terrain.baseElevationM
+      setTravelSite({ ...origin, elevation: sceneGroundElevM })
+      setTerrainReady(false)
+      // Mount before releasing the outgoing region so shared programs survive.
+      mountTerrain(terrain)
+      if (previous && previous !== terrain) {
+        // Hidden at once; freed a few frames later, off the upload-heavy swap frame.
+        previous.mesh.removeFromParent()
+        previous.farMesh?.removeFromParent()
+        window.setTimeout(() => previous.dispose(), 400)
+      }
+      refreshSiteLight()
+      p.release()
+    }
+
     const updateWalkingRegion = () => {
       const { x, z } = camera.position
-      if (preparing || !activeTerrain) return
-      if (Math.hypot(x, z) < TRAVEL_RELOAD_RADIUS_M) return
-      const nextSite = {
-        lat: Math.max(-85, Math.min(85, origin.lat - z / 111320)),
-        lon: ((origin.lon + x / (111320 * Math.cos(origin.lat * Math.PI / 180)) + 540) % 360) - 180,
+      if (preparing || !activeTerrain?.ready) return
+      const dist = Math.hypot(x, z)
+      if (regionPreloadEnabled) {
+        if (dist < REGION_PRELOAD_START_M - 300) {
+          dropRegionPreload()
+          return
+        }
+        if (dist >= REGION_PRELOAD_START_M) {
+          const aimX = (x * TRAVEL_RELOAD_RADIUS_M) / dist
+          const aimZ = (z * TRAVEL_RELOAD_RADIUS_M) / dist
+          const aimed = regionPreload
+          if (aimed && Math.hypot(aimed.center.x - aimX, aimed.center.z - aimZ) > REGION_PRELOAD_REAIM_M) {
+            dropRegionPreload()
+          }
+          if (!regionPreload && performance.now() - regionPreloadFailedAt > 10_000) {
+            startRegionPreload(aimX, aimZ)
+          }
+        }
+        const p = regionPreload
+        if (
+          p?.terrain &&
+          dist >= TRAVEL_RELOAD_RADIUS_M &&
+          (p.warm || dist >= REGION_PRELOAD_LATE_M) &&
+          Math.hypot(x - p.center.x, z - p.center.z) < REGION_PRELOAD_REAIM_M + 200
+        ) {
+          swapToRegionPreload(p, p.terrain)
+          return
+        }
+        if (dist < REGION_FORCE_RELOAD_M) return
+        dropRegionPreload()
+      } else if (dist < TRAVEL_RELOAD_RADIUS_M) {
+        return
       }
+      const nextSite = siteAt(x, z)
       const elevation = eyeGroundElevMsl
       // Free the outgoing region before building the next one: two DEM scenes
       // at once is what exhausts phone GPUs.
@@ -2318,6 +2556,9 @@ export function ImmersiveView({
           renders: qaRenders,
           fenceSkips: qaFenceSkips,
           keepAwake: qaKeepAwake,
+          regionPreload: regionPreload
+            ? regionPreload.warm ? 'warm' : regionPreload.held ? 'held' : 'building'
+            : '',
           stats: { ...renderDiagLiveRef.current.stats },
           memory: {
             geometries: renderer.info.memory.geometries,
@@ -2875,6 +3116,7 @@ export function ImmersiveView({
       disposed = true
       sceneLoads.abort()
       if (building !== activeTerrain) building?.dispose()
+      dropRegionPreload()
       wakeRenderLoopRef.current = () => {}
       renderFreshFrameRef.current = () => Promise.resolve()
       stopRenderRequests()
@@ -3300,7 +3542,7 @@ export function ImmersiveView({
         </div>
       ) : loaderVisible ? (
         <div
-          className={`immersive__loader${terrainReady ? ' immersive__loader--done' : ''}${terrainUnlocked ? ' immersive__loader--upgrading' : ''}`}
+          className={`immersive__loader${terrainReady || terrainUnlocked ? ' immersive__loader--done' : ''}${terrainUnlocked ? ' immersive__loader--upgrading' : ''}`}
           role="status"
           aria-live="polite"
           aria-busy={!terrainReady}
@@ -4173,6 +4415,13 @@ export function ImmersiveView({
         <span>{t('immersive.hint.focal')}</span>
         {terrainLabel ? (
           <span>{t(terrainLabel.key, terrainLabel.params)}</span>
+        ) : null}
+        {terrainUnlocked && !terrainReady && !loaderVisible && !sceneFailure ? (
+          <span className="immersive__refining" role="status">
+            {t('immersive.terrain.refining', {
+              pct: String(Math.round(terrainProgress * 100)),
+            })}
+          </span>
         ) : null}
       </div>
     </div>

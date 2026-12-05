@@ -638,6 +638,7 @@ export const fr = {
       },
       detailReady: 'Relief et ortho disponibles',
       detailRefine: 'Affinage en arrière-plan',
+      refining: 'Affinage du relief · {pct} %',
       loadFailed: 'Le chargement du relief a échoué.',
       graphicsLost: 'Le navigateur a interrompu le rendu 3D.',
       retryScene: 'Recharger la vue',

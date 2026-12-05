@@ -7454,6 +7454,36 @@ html[data-qa-hide-chrome='1'] .render-diag {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
 
+.immersive__hint > .immersive__refining {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.immersive__refining::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: immersive-refining-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes immersive-refining-pulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.9; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .immersive__refining::before {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
 .immersive__loader {
   position: absolute;
   top: 50%;
@@ -12236,7 +12266,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   }
 
   /* Phone: keep pinch + look only — skip pad/focal/DEM noise under the pitch tape. */
-  .immersive__hint > span:nth-child(n + 3) {
+  .immersive__hint > span:nth-child(n + 3):not(.immersive__refining) {
     display: none;
   }
 

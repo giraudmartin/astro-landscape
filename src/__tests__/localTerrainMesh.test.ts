@@ -3,6 +3,7 @@ import {
   clearParkedLocalTerrain,
   createFlatLocalTerrainMesh,
   demZoomForDistance,
+  elevationSamplersForTests,
   terrainZoomAtLatitude,
   enhanceOceanPixelData,
   farTerrainRings,
@@ -258,6 +259,67 @@ describe('terrain zoom at high latitudes', () => {
       expect(terrainZoomAtLatitude(17, lat)).toBe(13)
       expect(terrainZoomAtLatitude(7, lat)).toBe(3)
     }
+  })
+})
+
+describe('sweep elevation sampler', () => {
+  it('matches the plain cache lookup, parent fallbacks included', () => {
+    const lat0 = 45.9813
+    const lon0 = 6.8878
+    const tileOf = (lat: number, lon: number, z: number) => {
+      const n = 2 ** z
+      const latRad = (lat * Math.PI) / 180
+      const x = Math.floor(((lon + 180) / 360) * n)
+      const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n)
+      return `${z}/${x}/${y}`
+    }
+    let seed = 7
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31
+      return seed / 2 ** 31
+    }
+    const cache = new Map<string, { base: number; step: number; samples: Uint16Array | null }>()
+    const pool = Array.from({ length: 3 }, () => {
+      const samples = new Uint16Array(512 * 512)
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.floor(rand() * 4000)
+      return samples
+    })
+    const tile = () => ({
+      base: 1000 + rand() * 500,
+      step: 0.25,
+      samples: pool[Math.floor(rand() * pool.length)]!,
+    })
+    const toLatLon = (east: number, north: number) => ({
+      lat: lat0 + north / 111_320,
+      lon: lon0 + east / (111_320 * Math.cos((lat0 * Math.PI) / 180)),
+    })
+    for (let north = -6000; north <= 6000; north += 100) {
+      for (let east = -6000; east <= 6000; east += 100) {
+        const { lat, lon } = toLatLon(east, north)
+        const z = demZoomForDistance(Math.hypot(east, north))
+        for (const zoom of [z, 12, 10]) {
+          const key = tileOf(lat, lon, zoom)
+          if (cache.has(key)) continue
+          const r = rand()
+          if (zoom <= 12 || r < 0.6) cache.set(key, tile())
+          else if (r < 0.7) cache.set(key, { base: 0, step: 0, samples: null })
+        }
+      }
+    }
+    const { plain, sweep } = elevationSamplersForTests(cache, 1234)
+    let parents = 0
+    let mismatches = 0
+    for (let north = -6000; north <= 6000; north += 23) {
+      for (let east = -6000; east <= 6000; east += 23) {
+        const { lat, lon } = toLatLon(east, north)
+        const dist = Math.hypot(east, north)
+        const z = demZoomForDistance(dist)
+        if (z > 12 && !cache.get(tileOf(lat, lon, z))) parents++
+        if (sweep(lat, lon, dist) !== plain(lat, lon, dist)) mismatches++
+      }
+    }
+    expect(mismatches).toBe(0)
+    expect(parents).toBeGreaterThan(500)
   })
 })
 

@@ -18,6 +18,7 @@ import {
   moonAngularRadiusMeters,
   MOON_MODEL_CREDIT,
 } from './celestialRender'
+import { requestRender } from './renderInvalidation'
 import {
   applyMoonSkyOrientation,
   createMoonGlobeMaterial,
@@ -183,6 +184,7 @@ export function createSkyBodies(): SkyBodiesHandle {
     moonRig.root.visible = false
     root.add(moonRig.root)
     moonAlbedoReady = true
+    requestRender()
   }
 
   void (async () => {

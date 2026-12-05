@@ -1443,7 +1443,8 @@ export const ADAPT_STATIC_BEYOND_M = TRAVEL_RELOAD_RADIUS_M + ADAPT_REACH_M + 1_
 const ADAPT_PATCH_MIN_VERTS = 16_384
 
 export type AdaptiveRefine = {
-  adapt: (ex: number, ey: number, ez: number) => void
+  /** True while this eye position still has refinement work queued. */
+  adapt: (ex: number, ey: number, ez: number) => boolean
   /** Midpoints added by the last `adapt` call. */
   lastAdded: () => number
   /** Index chunks + patch child meshes added under the host. */
@@ -1451,7 +1452,7 @@ export type AdaptiveRefine = {
 }
 
 const NOOP_REFINE: AdaptiveRefine = {
-  adapt: () => {},
+  adapt: () => false,
   lastAdded: () => 0,
   dispose: () => {},
 }
@@ -1907,7 +1908,7 @@ export async function createAdaptiveRefine(
       !Number.isFinite(lastX) ||
       (ex - lastX) * (ex - lastX) + (ez - lastZ) * (ez - lastZ) > 0.16 ||
       Math.abs(ey - lastY) > 0.35
-    if (!pending && !moved) return
+    if (!pending && !moved) return false
     if (moved) {
       lastX = ex
       lastY = ey
@@ -1916,7 +1917,7 @@ export async function createAdaptiveRefine(
     }
     if (vertCount >= maxVerts - 16 || triCount >= maxTris - 16) {
       pending = false
-      return
+      return false
     }
 
     const reach2 = ADAPT_REACH_M * ADAPT_REACH_M
@@ -2005,7 +2006,7 @@ export async function createAdaptiveRefine(
 
     if (candIds.length === 0) {
       pending = cellCursor < cellIds.length
-      return
+      return pending
     }
 
     const order = candIds.map((_, index) => index)
@@ -2192,6 +2193,7 @@ export async function createAdaptiveRefine(
     }
     lastAdded = added
     pending = cellCursor < cellIds.length || candIds.length > 0
+    return pending
   }
 
   return { adapt, lastAdded: () => lastAdded, dispose }
@@ -2993,7 +2995,8 @@ export type LocalTerrainHandle = {
   farMesh: THREE.Group | null
   /** Materials tinted by day/night in ImmersiveView. */
   materials: Array<THREE.MeshBasicMaterial | THREE.MeshStandardMaterial>
-  adaptToEye: (ex: number, ey: number, ez: number) => void
+  /** True while refinement around this eye still needs frames. */
+  adaptToEye: (ex: number, ey: number, ez: number) => boolean
   /**
    * Mesh Y of the DEM surface at local ENU (east, north). Spot center â 0.
    * Used to keep the camera a fixed eye-height above the ground while walking.
@@ -3426,7 +3429,7 @@ async function buildLocalTerrain(
   mesh.name = 'local-terrain'
   mesh.renderOrder = 0
 
-  let adaptFn: (ex: number, ey: number, ez: number) => void = () => {}
+  let adaptFn: (ex: number, ey: number, ez: number) => boolean = () => false
   const detailDisposers: Array<() => void> = []
   let farDispose: (() => void) | null = null
   let farMaterials: Array<THREE.MeshBasicMaterial | THREE.MeshStandardMaterial> =
@@ -3764,7 +3767,7 @@ export function createFlatLocalTerrainMesh(input: {
     mesh,
     farMesh: null,
     materials: [material],
-    adaptToEye: () => {},
+    adaptToEye: () => false,
     groundYAt: () => 0,
     groundElevationMslAt: () => input.centerElevationM,
     baseElevationM: input.centerElevationM,

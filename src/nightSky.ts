@@ -4,6 +4,7 @@ import { CELESTIAL_SKY_DISTANCE_M } from './celestialRender'
 import { createCelestialVectorLayers } from './celestialVectors'
 import { createConstellationHtmlLabels } from './constellationHtmlLabels'
 import { createHorizonAzimuthGrid } from './horizonAzimuthGrid'
+import { requestRender } from './renderInvalidation'
 import {
   createNasaSkyTileLayer,
   loadNasaSkyTilesManifest,
@@ -328,6 +329,7 @@ export function createNightSky(opts?: {
     if (disposed || !manifest) return
     milkyManifest = manifest
     remountMilkyFolder(MILKY_WAY_TILE_LAYER)
+    requestRender()
   })
 
   root.traverse((obj) => {

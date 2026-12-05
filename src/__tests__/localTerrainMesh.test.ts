@@ -158,7 +158,7 @@ describe('parked local terrain', () => {
       } as unknown as LocalTerrainHandle['mesh'],
       farMesh: null,
       materials: [],
-      adaptToEye: () => {},
+      adaptToEye: () => false,
       groundYAt: () => 0,
       groundElevationMslAt: () => 0,
       baseElevationM: 0,

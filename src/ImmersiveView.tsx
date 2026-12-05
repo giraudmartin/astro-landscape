@@ -228,6 +228,7 @@ import {
   type QaPerfApi,
   type QaPerfSamples,
 } from './qaTestHooks'
+import { onRenderRequest } from './renderInvalidation'
 
 type MoveDir = 'up' | 'down' | 'left' | 'right'
 
@@ -321,6 +322,10 @@ export type ImmersiveFramingApi = {
 
 const LOOK_PITCH_MIN = -85
 const LOOK_PITCH_MAX = 85
+/** Frames keep running this long after an input, so late consequences land. */
+const RENDER_SETTLE_MS = 400
+/** Idle night redraw period for the drifting airglow. */
+const AIRGLOW_REFRESH_MS = 250
 /** Drag look gain at default stage FOV (72°). Scales down when zoomed in. */
 const LOOK_DEG_PER_PX_AT_DEFAULT_FOV = 0.14
 
@@ -377,8 +382,13 @@ export function ImmersiveView({
   const observerElevation = travelSite?.elevation ?? groundElevationM
   const activeRef = useRef(active)
   activeRef.current = active
-  /** Restart the Three RAF after park (active false→true) without remounting. */
-  const wakeRenderLoopRef = useRef<() => void>(() => {})
+  /**
+   * Request frames (also restarts the RAF after park without remounting).
+   * `settleMs` 0 draws one frame; the default rides out an input.
+   */
+  const wakeRenderLoopRef = useRef<(settleMs?: number) => void>(() => {})
+  /** Resolves once a frame reflecting the current state is on the canvas. */
+  const renderFreshFrameRef = useRef<() => Promise<void>>(() => Promise.resolve())
   /** DEM height updates from the map must NOT rebuild the WebGL scene. */
   const groundElevationRef = useRef(groundElevationM)
   groundElevationRef.current = groundElevationM
@@ -1025,6 +1035,7 @@ export function ImmersiveView({
         const canvas = host?.querySelector('canvas')
         if (!(canvas instanceof HTMLCanvasElement)) return null
         try {
+          await renderFreshFrameRef.current()
           return await encodeFramingThumbWebp(canvas, 320)
         } catch {
           return null
@@ -1231,6 +1242,16 @@ export function ImmersiveView({
     let pinchStartDist = 0
     let pinchStartFov = stageFov
     let raf = 0
+    // On-demand rendering: frames run until this deadline, or while something
+    // animates (walk, refine, clouds, loading).
+    let renderUntil = 0
+    let airglowTimer = 0
+    let wakeLoop = () => {}
+    const freshFrameWaiters: Array<() => void> = []
+    const invalidate = (settleMs = RENDER_SETTLE_MS) => {
+      renderUntil = Math.max(renderUntil, performance.now() + settleMs)
+      wakeLoop()
+    }
     const gl = renderer.getContext() as WebGL2RenderingContext
     const pendingVolumeFrames: WebGLSync[] = []
     let disposed = false
@@ -1238,7 +1259,7 @@ export function ImmersiveView({
     /** False on WebGL context loss — parked GPU objects would be invalid. */
     let parkOnRelease = true
     let terrainDispose: (() => void) | null = null
-    let adaptTerrain: ((x: number, y: number, z: number) => void) | null = null
+    let adaptTerrain: ((x: number, y: number, z: number) => boolean) | null = null
     /** DEM mesh Y at ENU — keeps walking glued to the ground. */
     let groundYAt: ((east: number, north: number) => number) | null = null
     let groundElevMslAt: ((east: number, north: number) => number) | null =
@@ -1339,6 +1360,7 @@ export function ImmersiveView({
             },
           }
           localHaloPass.setField(localHaloField)
+          invalidate()
           localHaloDebugRef.current = {
             ...localHaloDebugRef.current,
             status: 'ready',
@@ -1468,9 +1490,11 @@ export function ImmersiveView({
       if (roll !== 0) {
         camera.rotateZ((roll * Math.PI) / 180)
       }
+      invalidate()
     }
 
     const applySky = (utcMs: number) => {
+      invalidate()
       latestSkyUtc = utcMs
       const sun = sunPositionAt(origin.lat, origin.lon, sceneGroundElevM, utcMs)
       const alt = sun.altitudeDeg
@@ -1764,6 +1788,7 @@ export function ImmersiveView({
         return
       }
       activeTerrain = terrain
+      invalidate()
       if (!terrain.mesh.parent) scene.add(terrain.mesh)
       if (terrain.farMesh && !terrain.farMesh.parent) scene.add(terrain.farMesh)
       terrainNearObj = terrain.mesh
@@ -2056,6 +2081,7 @@ export function ImmersiveView({
       camera.aspect = w / h
       applyStageProjection(camera, stageFov)
       setSize({ w, h })
+      invalidate()
     }
 
     const pointerDist = (
@@ -2084,6 +2110,7 @@ export function ImmersiveView({
       stageFov = applyStageProjection(camera, pinchStartFov * ratio)
       stageVfovLiveRef.current = stageFov
       setStageVfovDeg(stageFov)
+      invalidate()
     }
 
     const onPointerDown = (event: PointerEvent) => {
@@ -2165,11 +2192,15 @@ export function ImmersiveView({
       )
       roll = 0
       lookRef.current = { yaw, pitch, roll }
-      if (dx !== 0 || dy !== 0) dragLookPending = true
+      if (dx !== 0 || dy !== 0) {
+        dragLookPending = true
+        invalidate()
+      }
       // Manual look breaks target follow (timeline lock).
       if (dx !== 0 || dy !== 0) unlockTargetFollowRef.current()
     }
     const onPointerUp = (event: PointerEvent) => {
+      invalidate()
       activePointers.delete(event.pointerId)
       if (lookPointerId === event.pointerId) lookPointerId = null
       if (activePointers.size < 2) {
@@ -2196,6 +2227,7 @@ export function ImmersiveView({
       stageFov = applyStageProjection(camera, stageFov * factor)
       stageVfovLiveRef.current = stageFov
       setStageVfovDeg(stageFov)
+      invalidate()
     }
 
     /**
@@ -2248,6 +2280,7 @@ export function ImmersiveView({
         stageFov = applyStageProjection(camera, vfovDeg)
         stageVfovLiveRef.current = stageFov
         setStageVfovDeg(stageFov)
+        invalidate()
       },
       setEyeHeight: (meters) => {
         const h = clampEyeHeightM(meters)
@@ -2260,6 +2293,7 @@ export function ImmersiveView({
     const qaSamples: QaPerfSamples = { renderAt: [], cpuMs: [], gpuMs: [] }
     let qaRenders = 0
     let qaFenceSkips = 0
+    let qaKeepAwake = ''
     let qaGpuTiming = false
     let qaAdaptOff = false
     let qaTimerExt: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null
@@ -2283,6 +2317,7 @@ export function ImmersiveView({
         snapshot: () => ({
           renders: qaRenders,
           fenceSkips: qaFenceSkips,
+          keepAwake: qaKeepAwake,
           stats: { ...renderDiagLiveRef.current.stats },
           memory: {
             geometries: renderer.info.memory.geometries,
@@ -2321,9 +2356,11 @@ export function ImmersiveView({
         },
         setDiag: (patch) => {
           Object.assign(renderDiagLiveRef.current.settings, patch)
+          invalidate()
         },
         setAdaptTerrain: (on) => {
           qaAdaptOff = !on
+          invalidate()
         },
         setPixelRatio: (ratio) => {
           renderer.setPixelRatio(ratio)
@@ -2589,11 +2626,13 @@ export function ImmersiveView({
       const skyPhaseSec = performance.now() * 0.001
       sky.material.uniforms.uAirglowTime.value = skyPhaseSec
       // A pan changes orientation only. Leave its frames to the renderer.
-      if (
-        !(QA_HOOKS_ENABLED && qaAdaptOff) &&
-        (walking || (lookPointerId == null && walkTime - lastPanAt > 250))
-      ) {
-        adaptTerrain?.(camera.position.x, camera.position.y, camera.position.z)
+      const adapt = QA_HOOKS_ENABLED && qaAdaptOff ? null : adaptTerrain
+      let adaptBusy = false
+      if (adapt && (walking || (lookPointerId == null && walkTime - lastPanAt > 250))) {
+        adaptBusy = adapt(camera.position.x, camera.position.y, camera.position.z)
+      } else if (adapt && lookPointerId == null) {
+        // Resumes 250 ms after the pan: keep frames coming until then.
+        adaptBusy = true
       }
       const skyToggles = skyTogglesRef.current
       const lpAmt = skyToggles.lightPollutionAmount
@@ -2678,6 +2717,7 @@ export function ImmersiveView({
       const weatherDt = Math.min(0.1, (nowMs - weatherLastFrameAt) / 1000)
       weatherLastFrameAt = nowMs
 
+      let cloudsAnimating = false
       let qaQuery: WebGLQuery | null = null
       if (QA_HOOKS_ENABLED && qaGpuTiming && qaTimerExt) {
         qaPollGpuQueries()
@@ -2704,6 +2744,12 @@ export function ImmersiveView({
           : null
         const volumeActive = localHaloPass.isActive(haloTuning, cloudsForPass)
         localHaloDebugRef.current.active = volumeActive
+        cloudsAnimating =
+          volumeActive &&
+          cloudsForPass != null &&
+          cloudsForPass.animateClouds &&
+          cloudsForPass.wind > 0 &&
+          weatherWantsVolumePass(cloudsForPass)
         if (volumeActive) {
           localHaloPass.begin(renderer)
           renderer.render(scene, camera)
@@ -2773,22 +2819,67 @@ export function ImmersiveView({
           qaSamples.cpuMs.push(performance.now() - walkTime)
         }
       }
+      for (const resolve of freshFrameWaiters.splice(0)) resolve()
 
-      raf = window.requestAnimationFrame(tick)
+      const loading = preparing || (activeTerrain != null && !activeTerrain.ready)
+      const animating = walking || adaptBusy || cloudsAnimating || loading
+      if (QA_HOOKS_ENABLED) {
+        qaKeepAwake = [
+          walking && 'walk',
+          adaptBusy && 'adapt',
+          cloudsAnimating && 'clouds',
+          loading && 'loading',
+          now < renderUntil && 'settle',
+        ].filter(Boolean).join(',')
+      }
+      if (animating || now < renderUntil) {
+        raf = window.requestAnimationFrame(tick)
+        return
+      }
+      raf = 0
+      const airglowVisible =
+        sky.mesh.visible &&
+        latestSunAltDeg < -10 &&
+        (sky.material.uniforms.uAirglow.value as number) > 0.001
+      if (airglowVisible && !airglowTimer) {
+        airglowTimer = window.setTimeout(() => {
+          airglowTimer = 0
+          wakeRenderLoop()
+        }, AIRGLOW_REFRESH_MS)
+      }
     }
     const wakeRenderLoop = () => {
       if (disposed || !activeRef.current || raf) return
-      lastWalkFrame = performance.now()
+      const now = performance.now()
+      lastWalkFrame = now
+      // A sleep is not a slow frame: restart the fps window.
+      fpsFrames = 0
+      fpsLastMs = now
       raf = window.requestAnimationFrame(tick)
     }
-    wakeRenderLoopRef.current = wakeRenderLoop
-    if (activeRef.current) wakeRenderLoop()
+    wakeLoop = wakeRenderLoop
+    wakeRenderLoopRef.current = invalidate
+    renderFreshFrameRef.current = () =>
+      new Promise<void>((resolve) => {
+        if (disposed || !activeRef.current) {
+          resolve()
+          return
+        }
+        freshFrameWaiters.push(resolve)
+        invalidate(0)
+      })
+    const stopRenderRequests = onRenderRequest(() => invalidate())
+    if (activeRef.current) invalidate()
 
     return () => {
       disposed = true
       sceneLoads.abort()
       if (building !== activeTerrain) building?.dispose()
       wakeRenderLoopRef.current = () => {}
+      renderFreshFrameRef.current = () => Promise.resolve()
+      stopRenderRequests()
+      window.clearTimeout(airglowTimer)
+      for (const resolve of freshFrameWaiters.splice(0)) resolve()
       if (import.meta.env.DEV) {
         const w = window as unknown as {
           __astroSetLook?: unknown
@@ -2860,6 +2951,11 @@ export function ImmersiveView({
   useEffect(() => {
     if (active) wakeRenderLoopRef.current()
   }, [active])
+
+  // Props and state feed the scene through refs: any commit may change the frame.
+  useEffect(() => {
+    wakeRenderLoopRef.current(0)
+  })
 
   useLayoutEffect(() => {
     apiRef.current?.setSkyUtc(skyUtcMs)

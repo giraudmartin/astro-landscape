@@ -78,6 +78,7 @@ function parseArgs(argv) {
     else if (a === '--skip-build') args.skipBuild = true
     else if (a === '--root') appRoot = path.resolve(next())
     else if (a === '--quick') args.quick = true
+    else if (a === '--idle-watch') args.idleWatchS = Number(next())
     else if (a === '--summarize-only') args.summarizeOnly = path.resolve(next())
   }
   return args
@@ -383,6 +384,7 @@ async function scenario(page, kind, opts) {
         stats: snap.stats,
         memory: snap.memory,
         eye: snap.eye,
+        keepAwake: snap.keepAwake,
       }
     },
     { kind, opts },
@@ -396,6 +398,7 @@ async function scenario(page, kind, opts) {
     path: res.stats.path,
     fpsHud: round(res.stats.fps, 1),
     memory: res.memory,
+    keepAwake: res.keepAwake ?? null,
   }
 }
 
@@ -627,6 +630,21 @@ async function measureSite(page, cdp, siteKey, quality, args) {
   }
   await page.waitForTimeout(2000)
   out.sceneAfterLoad = await sceneState(page)
+  if (args.idleWatchS > 0) {
+    out.idleWatch = await page.evaluate(async (seconds) => {
+      const perf = window.__astroQaImmersive.getPerf()
+      const rows = []
+      let last = perf.snapshot().renders
+      for (let s = 1; s <= seconds; s += 1) {
+        await new Promise((r) => setTimeout(r, 1000))
+        const snap = perf.snapshot()
+        rows.push({ s, renders: snap.renders - last, keepAwake: snap.keepAwake, tris: snap.stats.triangles })
+        last = snap.renders
+      }
+      return rows
+    }, args.idleWatchS)
+    console.log('idle watch', out.idleWatch.map((r) => `${r.s}s:${r.renders}${r.keepAwake ? `(${r.keepAwake})` : ''}/${r.tris}`).join(' '))
+  }
 
   out.day = {}
   for (const [projection, fov] of [
@@ -643,7 +661,7 @@ async function measureSite(page, cdp, siteKey, quality, args) {
     })
     out.day[projection] = { fov, idle, pan }
     console.log(
-      `day ${projection}@${fov}: idle ${idle.rendersPerSec} r/s gpu p50 ${idle.gpuMs.p50} · pan p50/p95/max ${pan.frameMs.p50}/${pan.frameMs.p95}/${pan.frameMs.max} ms gpu p95 ${pan.gpuMs.p95} cpu p95 ${pan.tickCpuMs.p95} · ${pan.drawCalls} dc ${pan.triangles} tris`,
+      `day ${projection}@${fov}: idle ${idle.rendersPerSec} r/s${idle.keepAwake ? ` (${idle.keepAwake})` : ''} gpu p50 ${idle.gpuMs.p50} · pan p50/p95/max ${pan.frameMs.p50}/${pan.frameMs.p95}/${pan.frameMs.max} ms gpu p95 ${pan.gpuMs.p95} cpu p95 ${pan.tickCpuMs.p95} · ${pan.drawCalls} dc ${pan.triangles} tris`,
     )
   }
   if (args.quick) return out

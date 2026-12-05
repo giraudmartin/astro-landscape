@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
+import { requestRender } from './renderInvalidation'
 
 export type NasaSkyTileLayerId = 'milkyway' | 'hiptyc'
 
@@ -390,6 +391,7 @@ export function createNasaSkyTileLayer(input: {
             lastWantedFrame: frame,
           })
           refreshVisibility()
+          requestRender()
           pumpQueue()
         },
         undefined,

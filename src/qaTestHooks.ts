@@ -19,6 +19,8 @@ export type QaPerfSnapshot = {
   renders: number
   /** Ticks skipped by the volume-pass fence guard. */
   fenceSkips: number
+  /** Why the last frame scheduled another one ('' once the loop slept). */
+  keepAwake: string
   stats: RenderDiagStats
   memory: { geometries: number; textures: number; programs: number }
   pixelRatio: number

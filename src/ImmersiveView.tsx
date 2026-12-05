@@ -10,6 +10,15 @@ import {
 } from 'react'
 import * as THREE from 'three'
 import { loadAppSettings, patchAppSettings } from './appSettings'
+import {
+  SCENE_MARK_INTERVAL_MS,
+  clearSceneActive,
+  createAdaptivePixelRatio,
+  deviceGuardEnabled,
+  markSceneActive,
+  recordContextLost,
+  sessionTerrainQuality,
+} from './deviceGuard'
 import { CelestialSearchPanel } from './CelestialSearchPanel'
 import { CelestialTargetCard } from './CelestialTargetCard'
 import {
@@ -375,7 +384,7 @@ export function ImmersiveView({
   onMovePadOpenChange,
   active = true,
   flatTerrain = false,
-  terrainQuality = DEFAULT_TERRAIN_QUALITY,
+  terrainQuality: requestedTerrainQuality = DEFAULT_TERRAIN_QUALITY,
   framingsOpen = false,
   onFramingsOpenChange,
   onFramingCanSaveChange,
@@ -501,8 +510,31 @@ export function ImmersiveView({
   const terrainUnlockedRef = useRef(false)
   const [sceneFailure, setSceneFailure] = useState<'graphicsLost' | 'loadFailed' | null>(null)
   const [sceneAttempt, setSceneAttempt] = useState(0)
+  // Device guard: the stored choice stays as is; this session may run lower.
+  const sessionQuality = useMemo(
+    () => sessionTerrainQuality(requestedTerrainQuality),
+    // sceneAttempt: a retry after a lost context picks up the new cap.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [requestedTerrainQuality, sceneAttempt],
+  )
+  const terrainQuality = sessionQuality.quality
+  /** Re-evaluates the crash-watchdog mark (scene shown / parked). */
+  const sceneAliveRef = useRef<() => void>(() => {})
+  const sessionMaxPixelRatioRef = useRef(sessionQuality.maxPixelRatio)
+  sessionMaxPixelRatioRef.current = sessionQuality.maxPixelRatio
+  const qualityNoticeKey =
+    sessionQuality.reason && !flatTerrain
+      ? `${sessionQuality.reason}:${sessionQuality.quality}:${sessionQuality.requested}`
+      : ''
+  const [dismissedQualityNotice, setDismissedQualityNotice] = useState('')
+  const qualityNoticeVisible = qualityNoticeKey !== '' && qualityNoticeKey !== dismissedQualityNotice
   const [reloadingRegion, setReloadingRegion] = useState(false)
   const [loaderVisible, setLoaderVisible] = useState(true)
+  useEffect(() => {
+    if (!qualityNoticeKey || loaderVisible) return
+    const timer = window.setTimeout(() => setDismissedQualityNotice(qualityNoticeKey), 12_000)
+    return () => window.clearTimeout(timer)
+  }, [qualityNoticeKey, loaderVisible])
   const [movePadOpen, setMovePadOpen] = useState(false)
   const [loaderTip, setLoaderTip] = useState('')
   const [loaderTipKey, setLoaderTipKey] = useState(0)
@@ -1193,8 +1225,20 @@ export function ImmersiveView({
       // Needed so cadrage thumbnails can read the last presented frame.
       preserveDrawingBuffer: true,
     })
-    const nativePixelRatio = Math.min(window.devicePixelRatio || 1, mobileTerrain ? 1 : 2)
+    const nativePixelRatio = Math.min(
+      window.devicePixelRatio || 1,
+      mobileTerrain ? 1 : 2,
+      sessionMaxPixelRatioRef.current ?? Infinity,
+    )
     renderer.setPixelRatio(nativePixelRatio)
+    // Fill-rate relief under sustained slow frames; never touched mid-capture.
+    const adaptiveDpr =
+      nativePixelRatio > 1 && deviceGuardEnabled()
+        ? createAdaptivePixelRatio(nativePixelRatio)
+        : null
+    let dprLastFrameAt = 0
+    let dprHoldUntil = 0
+    let qaPixelRatioPinned = false
     renderer.setClearColor(0x000000, 1)
     renderer.outputColorSpace = THREE.SRGBColorSpace
     host.appendChild(renderer.domElement)
@@ -1458,12 +1502,37 @@ export function ImmersiveView({
       groundYAt = null
       groundElevMslAt = null
       apiRef.current = null
+      // A real loss: the retry runs one level lower until a manual pick.
+      clearSceneActive()
+      if (!flatTerrain && deviceGuardEnabled()) recordContextLost(terrainQuality)
     }
     renderer.domElement.addEventListener(
       'webglcontextlost',
       onWebglContextLost,
       false,
     )
+
+    // Crash watchdog: a mark left behind means the page died under the scene.
+    const guardWatchdog = !flatTerrain && deviceGuardEnabled()
+    const markSceneAlive = () => {
+      if (!guardWatchdog || disposed) return
+      if (activeRef.current && document.visibilityState === 'visible') {
+        markSceneActive(terrainQuality, Date.now())
+      } else {
+        clearSceneActive()
+      }
+    }
+    markSceneAlive()
+    sceneAliveRef.current = markSceneAlive
+    const sceneMarkTimer = guardWatchdog
+      ? window.setInterval(markSceneAlive, SCENE_MARK_INTERVAL_MS)
+      : 0
+    const onSceneVisibility = () => markSceneAlive()
+    const onScenePageHide = () => clearSceneActive()
+    if (guardWatchdog) {
+      document.addEventListener('visibilitychange', onSceneVisibility)
+      window.addEventListener('pagehide', onScenePageHide)
+    }
 
     /** Keep a fixed eye-height clearance above local DEM (no cliff flying). */
     const snapEyeToGround = (eyeH = eyeHeightRef.current) => {
@@ -2604,6 +2673,7 @@ export function ImmersiveView({
           invalidate()
         },
         setPixelRatio: (ratio) => {
+          qaPixelRatioPinned = true
           renderer.setPixelRatio(ratio)
           resize()
         },
@@ -3053,6 +3123,27 @@ export function ImmersiveView({
         fpsFrames = 0
         fpsLastMs = now
       }
+      if (adaptiveDpr && !qaPixelRatioPinned) {
+        // Only a settled scene measures fill rate: loads and background
+        // builds are CPU stalls a lower DPR would not cure.
+        const steady =
+          activeTerrain?.ready === true &&
+          !preparing &&
+          (!regionPreload || regionPreload.warm) &&
+          now >= dprHoldUntil &&
+          !timelapsePreviewLookLockedRef.current
+        const dt = now - dprLastFrameAt
+        if (steady && dprLastFrameAt > 0 && dt < 250) {
+          const next = adaptiveDpr.frame(dt, now)
+          if (next != null) {
+            renderer.setPixelRatio(next)
+            resize()
+          }
+        } else {
+          adaptiveDpr.reset()
+        }
+        dprLastFrameAt = now
+      }
       if (QA_HOOKS_ENABLED) {
         qaRenders += 1
         if (qaSamples.renderAt.length < QA_SAMPLE_CAP) {
@@ -3096,6 +3187,7 @@ export function ImmersiveView({
       // A sleep is not a slow frame: restart the fps window.
       fpsFrames = 0
       fpsLastMs = now
+      dprLastFrameAt = 0
       raf = window.requestAnimationFrame(tick)
     }
     wakeLoop = wakeRenderLoop
@@ -3105,6 +3197,14 @@ export function ImmersiveView({
         if (disposed || !activeRef.current) {
           resolve()
           return
+        }
+        // Captures read the canvas: full resolution, and no DPR step until
+        // the sequence (panorama, trails, thumbnails) has gone quiet.
+        dprHoldUntil = performance.now() + 3_000
+        if (adaptiveDpr && renderer.getPixelRatio() !== nativePixelRatio) {
+          adaptiveDpr.restoreMax()
+          renderer.setPixelRatio(nativePixelRatio)
+          resize()
         }
         freshFrameWaiters.push(resolve)
         invalidate(0)
@@ -3158,6 +3258,13 @@ export function ImmersiveView({
         'webglcontextlost',
         onWebglContextLost,
       )
+      sceneAliveRef.current = () => {}
+      if (guardWatchdog) {
+        window.clearInterval(sceneMarkTimer)
+        document.removeEventListener('visibilitychange', onSceneVisibility)
+        window.removeEventListener('pagehide', onScenePageHide)
+        clearSceneActive()
+      }
       apiRef.current = null
       sky.geometry.dispose()
       if (sky.lightPollutionMesh.geometry !== sky.geometry) {
@@ -3192,6 +3299,7 @@ export function ImmersiveView({
 
   useEffect(() => {
     if (active) wakeRenderLoopRef.current()
+    sceneAliveRef.current()
   }, [active])
 
   // Props and state feed the scene through refs: any commit may change the frame.
@@ -3530,6 +3638,35 @@ export function ImmersiveView({
           m: Math.round(groundElevationM + eyeHeightM),
         })}
       />
+      {qualityNoticeVisible && sessionQuality.reason && !sceneFailure && !loaderVisible ? (
+        <div className="immersive__quality-cap" role="status">
+          <p className="immersive__quality-cap-text">
+            {t(`immersive.terrain.qualityCap.${sessionQuality.reason}`, {
+              quality: t(`terrainQuality.level.${sessionQuality.quality}`),
+            })}
+          </p>
+          <button
+            type="button"
+            className="immersive__quality-cap-link"
+            onClick={() => {
+              setDismissedQualityNotice(qualityNoticeKey)
+              openImmersiveScenePanel('quality')
+            }}
+          >
+            {t('immersive.terrain.qualityCap.settings')}
+          </button>
+          <button
+            type="button"
+            className="immersive__quality-cap-close"
+            aria-label={t('common.close')}
+            onClick={() => setDismissedQualityNotice(qualityNoticeKey)}
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+      ) : null}
       {sceneFailure ? (
         <div className="immersive__graphics-error" role="alert">
           <div className="immersive__loader-card">
@@ -4055,7 +4192,7 @@ export function ImmersiveView({
               iconOnly
               flatTerrain={flatTerrain}
               quality={{
-                value: terrainQuality,
+                value: requestedTerrainQuality,
                 onChange: (next) => {
                   patchAppSettings({
                     immersive: {
@@ -4141,7 +4278,7 @@ export function ImmersiveView({
             <ViewfinderSceneSettingsControl
               flatTerrain={flatTerrain}
               quality={{
-                value: terrainQuality,
+                value: requestedTerrainQuality,
                 onChange: (next) => {
                   patchAppSettings({
                     immersive: {

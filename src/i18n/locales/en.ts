@@ -632,6 +632,13 @@ export const en = {
       detailReady: 'Terrain and ortho available',
       detailRefine: 'Refining in the background',
       refining: 'Sharpening terrain · {pct}%',
+      qualityCap: {
+        software: 'Software graphics rendering detected. {quality} quality for this session.',
+        memory: 'Limited device memory. {quality} quality for this session.',
+        contextLost: 'The 3D view was interrupted. {quality} quality until you pick again.',
+        crash: 'The page closed during the view. {quality} quality for 2 hours.',
+        settings: 'Choose quality',
+      },
       loadFailed: 'Terrain loading failed.',
       graphicsLost: 'The browser interrupted 3D rendering.',
       retryScene: 'Reload view',

@@ -7484,6 +7484,68 @@ html[data-qa-hide-chrome='1'] .render-diag {
   }
 }
 
+/* Device-guard ceiling notice: under the bearing tape, never over the loader. */
+.immersive__quality-cap {
+  position: absolute;
+  top: calc(var(--vf-chrome-top) + var(--vf-chrome-control-h) + 30px);
+  left: 50%;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(520px, calc(100% - 32px));
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ui-card-elevated) 92%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--ui-text);
+  font-size: 0.82rem;
+  line-height: 1.35;
+  transform: translateX(-50%);
+}
+
+.immersive__quality-cap-text {
+  margin: 0;
+}
+
+.immersive__quality-cap-link {
+  flex: none;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-accent-border);
+  border-radius: 8px;
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent-muted);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.immersive__quality-cap-link:hover {
+  background: var(--ui-accent-soft-strong);
+}
+
+.immersive__quality-cap-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+}
+
+.immersive__quality-cap-close:hover {
+  color: var(--ui-text);
+  background: var(--ui-stroke-soft);
+}
+
 .immersive__loader {
   position: absolute;
   top: 50%;
@@ -12290,6 +12352,30 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     width: min(220px, calc(100vw - 88px));
     margin-top: 0;
     z-index: 7;
+  }
+
+  /* Ceiling notice under the compass; text wraps above its actions. */
+  .immersive__quality-cap {
+    top: calc(var(--imm-phone-top) + var(--imm-phone-bar-h) + 62px);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    width: calc(100vw - 24px);
+    max-width: 420px;
+    padding: 10px 8px 8px 12px;
+    font-size: 0.78rem;
+  }
+
+  .immersive__quality-cap-text {
+    flex: 1 1 100%;
+  }
+
+  .immersive__quality-cap-link {
+    min-height: 36px;
+  }
+
+  .immersive__quality-cap-close {
+    width: 36px;
+    height: 36px;
   }
 
   /* Terrain loader up: only the loader card — hide every other control. */

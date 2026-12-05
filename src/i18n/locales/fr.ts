@@ -639,6 +639,13 @@ export const fr = {
       detailReady: 'Relief et ortho disponibles',
       detailRefine: 'Affinage en arrière-plan',
       refining: 'Affinage du relief · {pct} %',
+      qualityCap: {
+        software: 'Rendu graphique logiciel détecté. Qualité {quality} pour cette session.',
+        memory: 'Mémoire de l’appareil limitée. Qualité {quality} pour cette session.',
+        contextLost: 'Le rendu 3D a été interrompu. Qualité {quality} jusqu’à votre prochain choix.',
+        crash: 'La page s’est fermée pendant la vue. Qualité {quality} pendant 2 h.',
+        settings: 'Choisir la qualité',
+      },
       loadFailed: 'Le chargement du relief a échoué.',
       graphicsLost: 'Le navigateur a interrompu le rendu 3D.',
       retryScene: 'Recharger la vue',

@@ -14,7 +14,7 @@
  *     [--viewport 1600x900] [--dpr 2] [--uncapped] [--no-ablate]
  *   node scripts/perf-measure.mjs --summarize-only scripts/perf-baseline.json
  */
-import { spawn } from 'node:child_process'
+import { execSync, spawn } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import os from 'node:os'
@@ -23,6 +23,8 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+/** Checkout to build and serve (`--root`, e.g. a worktree of another commit). */
+let appRoot = ROOT
 
 const SITES = {
   mirador: {
@@ -74,6 +76,8 @@ function parseArgs(argv) {
     else if (a === '--uncapped') args.uncapped = true
     else if (a === '--no-ablate') args.ablate = false
     else if (a === '--skip-build') args.skipBuild = true
+    else if (a === '--root') appRoot = path.resolve(next())
+    else if (a === '--quick') args.quick = true
     else if (a === '--summarize-only') args.summarizeOnly = path.resolve(next())
   }
   return args
@@ -82,7 +86,7 @@ function parseArgs(argv) {
 function run(cmd, cmdArgs, env) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, cmdArgs, {
-      cwd: ROOT,
+      cwd: appRoot,
       env: { ...process.env, ...env },
       stdio: 'inherit',
       shell: true,
@@ -98,7 +102,7 @@ async function startPreview(url) {
   const child = spawn(
     'npx',
     ['vite', 'preview', '--outDir', 'dist-perf', '--port', port, '--strictPort', '--host', '127.0.0.1'],
-    { cwd: ROOT, stdio: 'pipe', shell: true },
+    { cwd: appRoot, stdio: 'pipe', shell: true },
   )
   child.stdout.on('data', () => {})
   child.stderr.on('data', (d) => process.stderr.write(d))
@@ -642,6 +646,7 @@ async function measureSite(page, cdp, siteKey, quality, args) {
       `day ${projection}@${fov}: idle ${idle.rendersPerSec} r/s gpu p50 ${idle.gpuMs.p50} · pan p50/p95/max ${pan.frameMs.p50}/${pan.frameMs.p95}/${pan.frameMs.max} ms gpu p95 ${pan.gpuMs.p95} cpu p95 ${pan.tickCpuMs.p95} · ${pan.drawCalls} dc ${pan.triangles} tris`,
     )
   }
+  if (args.quick) return out
   await setView(page, 'stereographic', 185, site)
   out.day.stereographic185 = {
     fov: 185,
@@ -740,12 +745,12 @@ function buildSummary(report) {
 
 function gitInfo() {
   try {
-    const head = readFileSync(path.join(ROOT, '.git', 'HEAD'), 'utf8').trim()
-    const ref = head.startsWith('ref: ') ? head.slice(5) : null
-    const sha = ref
-      ? readFileSync(path.join(ROOT, '.git', ref), 'utf8').trim()
-      : head
-    return { ref, sha: sha.slice(0, 7) }
+    const git = (cmd) => execSync(`git ${cmd}`, { cwd: appRoot, encoding: 'utf8' }).trim()
+    return {
+      ref: git('rev-parse --abbrev-ref HEAD'),
+      sha: git('rev-parse --short HEAD'),
+      dirty: git('status --porcelain --untracked-files=no').length > 0,
+    }
   } catch {
     return null
   }
@@ -785,7 +790,7 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     git: gitInfo(),
-    appVersion: JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
+    appVersion: JSON.parse(readFileSync(path.join(appRoot, 'package.json'), 'utf8')).version,
     build: 'vite build (production) + VITE_QA_HOOKS=1, served by vite preview',
     browser: `chromium ${context.browser()?.version() ?? ''}`.trim(),
     viewport: args.viewport,

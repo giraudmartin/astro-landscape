@@ -44,6 +44,7 @@ import {
   type LocalTerrainHandle,
   terrainPhaseLabel,
   type TerrainLoadPhase,
+  TRAVEL_RELOAD_RADIUS_M,
 } from './localTerrainMesh'
 import {
   clearLegacyTerrainDownloadEstimates,
@@ -1848,9 +1849,8 @@ export function ImmersiveView({
       })
     }
 
-    // Walking past this radius reloads the whole scene around the observer.
-    // Stay well inside the 3.2 km near ortho so the horizon ahead is sharp.
-    const TRAVEL_RELOAD_RADIUS_M = 2_000
+    // TRAVEL_RELOAD_RADIUS_M stays well inside the 3.2 km near ortho so the
+    // horizon ahead is sharp.
     let preparing = false
     let building: LocalTerrainHandle | null = null
     const updateWalkingRegion = () => {
@@ -2388,13 +2388,13 @@ export function ImmersiveView({
               if (uniforms) for (const u of Object.values(uniforms)) collectTex(u?.value)
             }
           })
-          let geometryBytes = 0
+          const attrs = new Set<THREE.BufferAttribute>()
           for (const g of geos) {
-            for (const attr of Object.values(g.attributes)) {
-              geometryBytes += (attr as THREE.BufferAttribute).array?.byteLength ?? 0
-            }
-            geometryBytes += g.index?.array.byteLength ?? 0
+            for (const attr of Object.values(g.attributes)) attrs.add(attr as THREE.BufferAttribute)
+            if (g.index) attrs.add(g.index)
           }
+          let geometryBytes = 0
+          for (const a of attrs) geometryBytes += a.array?.byteLength ?? 0
           let textureBytes = 0
           for (const tex of texs) {
             const img = tex.image as { width?: number; height?: number; data?: ArrayBufferView } | undefined

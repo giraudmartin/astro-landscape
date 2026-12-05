@@ -1,0 +1,725 @@
+{
+  "generatedAt": "2026-12-05T18:05:07.775Z",
+  "git": {
+    "ref": "HEAD",
+    "sha": "939c2fb",
+    "dirty": true
+  },
+  "appVersion": "0.1.8",
+  "build": "vite build (production) + VITE_QA_HOOKS=1, served by vite preview",
+  "browser": "chromium 158.0.8127.18",
+  "viewport": {
+    "width": 1600,
+    "height": 900
+  },
+  "dpr": 2,
+  "vsync": false,
+  "panDegPerS": 45,
+  "date": "2025-06-15",
+  "dayLocalHour": 17,
+  "nightLocalHour": 23.5,
+  "notes": [
+    "frameMs = interval between consecutive rendered ticks (what the user sees).",
+    "tickCpuMs = main-thread time inside the render tick (excludes React commits, which land in later tasks; see longTasks).",
+    "gpuMs = EXT_disjoint_timer_query_webgl2 around the whole frame.",
+    "gpuEstimateMb = geometry/texture bytes reachable from the scene graph; render targets excluded."
+  ],
+  "runs": [
+    {
+      "site": "mirador",
+      "siteName": "Mirador del Rio",
+      "quality": "high",
+      "coldLoad": {
+        "phases": {
+          "dem": 620,
+          "ortho": 7667,
+          "detail": 31883,
+          "far": 39127,
+          "ready": 43254
+        },
+        "firstTerrainMeshMs": 7591,
+        "captureReadyMs": 7667,
+        "terrainReadyMs": 43254,
+        "terrainUnlockedMs": 43254,
+        "loaderHiddenMs": 43506,
+        "timedOut": false,
+        "gpuTiming": true,
+        "netMb": 195.4,
+        "requests": 7496
+      },
+      "sceneAfterLoad": {
+        "snapshot": {
+          "renders": 6529,
+          "fenceSkips": 0,
+          "stats": {
+            "fps": 207.2538860054391,
+            "passes": 2,
+            "drawCalls": 24,
+            "triangles": 9945575,
+            "points": 0,
+            "lines": 488,
+            "path": "direct"
+          },
+          "memory": {
+            "geometries": 23,
+            "textures": 11,
+            "programs": 16
+          },
+          "pixelRatio": 2,
+          "drawingBuffer": {
+            "width": 3200,
+            "height": 1800
+          },
+          "eye": {
+            "east": 0,
+            "north": 0,
+            "y": 1.7
+          },
+          "origin": {
+            "lat": 28.7542,
+            "lon": -17.8845
+          },
+          "ui": {
+            "terrainPhase": "ready",
+            "terrainProgress": 1,
+            "terrainReady": true,
+            "terrainUnlocked": true,
+            "loaderVisible": false,
+            "reloadingRegion": false
+          }
+        },
+        "inventory": {
+          "Mesh": {
+            "meshes": 1,
+            "points": 0,
+            "lines": 0,
+            "triangles": 784896
+          },
+          "zodiacalGlow": {
+            "meshes": 1,
+            "points": 0,
+            "lines": 0,
+            "triangles": 784896
+          },
+          "nightSky": {
+            "meshes": 0,
+            "points": 0,
+            "lines": 0,
+            "triangles": 0
+          },
+          "skyBodies": {
+            "meshes": 2,
+            "points": 0,
+            "lines": 2,
+            "triangles": 4
+          },
+          "AmbientLight": {
+            "meshes": 0,
+            "points": 0,
+            "lines": 0,
+            "triangles": 0
+          },
+          "HemisphereLight": {
+            "meshes": 0,
+            "points": 0,
+            "lines": 0,
+            "triangles": 0
+          },
+          "DirectionalLight": {
+            "meshes": 0,
+            "points": 0,
+            "lines": 0,
+            "triangles": 0
+          },
+          "terrainNear": {
+            "meshes": 12,
+            "points": 0,
+            "lines": 0,
+            "triangles": 7563399
+          },
+          "terrainFar": {
+            "meshes": 5,
+            "points": 0,
+            "lines": 0,
+            "triangles": 871286
+          }
+        },
+        "gpuEstimateMb": {
+          "geometry": 330,
+          "texture": 481,
+          "geometries": 31,
+          "textures": 8
+        },
+        "jsHeap": {
+          "usedMb": 1340,
+          "totalMb": 1386
+        }
+      },
+      "day": {
+        "rectilinear": {
+          "fov": 72,
+          "idle": {
+            "durationMs": 3014,
+            "renders": 1268,
+            "rendersPerSec": 420.7,
+            "frameMs": {
+              "n": 1267,
+              "mean": 2.24,
+              "p50": 0.6,
+              "p95": 16.9,
+              "p99": 33.5,
+              "max": 51.8
+            },
+            "over50ms": 1,
+            "over100ms": 0,
+            "tickCpuMs": {
+              "n": 1268,
+              "mean": 0.35,
+              "p50": 0.3,
+              "p95": 0.6,
+              "p99": 0.8,
+              "max": 2.6
+            },
+            "gpuMs": {
+              "n": 24,
+              "mean": 1.89,
+              "p50": 1.82,
+              "p95": 2.13,
+              "p99": 2.28,
+              "max": 2.28
+            },
+            "longTasks": {
+              "count": 0,
+              "totalMs": 0,
+              "maxMs": 0
+            },
+            "drawCalls": 24,
+            "triangles": 9945575,
+            "passes": 2,
+            "path": "direct",
+            "fpsHud": 391.9,
+            "memory": {
+              "geometries": 23,
+              "textures": 11,
+              "programs": 16
+            }
+          },
+          "pan": {
+            "durationMs": 5002,
+            "renders": 2154,
+            "rendersPerSec": 430.6,
+            "frameMs": {
+              "n": 2153,
+              "mean": 2.32,
+              "p50": 1.3,
+              "p95": 2.8,
+              "p99": 32.5,
+              "max": 100.2
+            },
+            "over50ms": 1,
+            "over100ms": 1,
+            "tickCpuMs": {
+              "n": 2154,
+              "mean": 0.37,
+              "p50": 0.3,
+              "p95": 0.6,
+              "p99": 1,
+              "max": 2.6
+            },
+            "gpuMs": {
+              "n": 48,
+              "mean": 1.89,
+              "p50": 1.86,
+              "p95": 2.17,
+              "p99": 2.47,
+              "max": 2.47
+            },
+            "longTasks": {
+              "count": 0,
+              "totalMs": 0,
+              "maxMs": 0
+            },
+            "drawCalls": 24,
+            "triangles": 9945575,
+            "passes": 2,
+            "path": "direct",
+            "fpsHud": 387.2,
+            "memory": {
+              "geometries": 23,
+              "textures": 11,
+              "programs": 16
+            }
+          }
+        },
+        "stereographic": {
+          "fov": 120,
+          "idle": {
+            "durationMs": 3011,
+            "renders": 1136,
+            "rendersPerSec": 377.3,
+            "frameMs": {
+              "n": 1135,
+              "mean": 2.61,
+              "p50": 0.6,
+              "p95": 19.6,
+              "p99": 39.5,
+              "max": 41.8
+            },
+            "over50ms": 0,
+            "over100ms": 0,
+            "tickCpuMs": {
+              "n": 1136,
+              "mean": 0.38,
+              "p50": 0.3,
+              "p95": 0.7,
+              "p99": 0.8,
+              "max": 29.3
+            },
+            "gpuMs": {
+              "n": 24,
+              "mean": 2.12,
+              "p50": 2.02,
+              "p95": 2.34,
+              "p99": 2.76,
+              "max": 2.76
+            },
+            "longTasks": {
+              "count": 0,
+              "totalMs": 0,
+              "maxMs": 0
+            },
+            "drawCalls": 24,
+            "triangles": 9945575,
+            "passes": 2,
+            "path": "direct",
+            "fpsHud": 465.5,
+            "memory": {
+              "geometries": 23,
+              "textures": 11,
+              "programs": 16
+            }
+          },
+          "pan": {
+            "durationMs": 5002,
+            "renders": 2030,
+            "rendersPerSec": 405.8,
+            "frameMs": {
+              "n": 2029,
+              "mean": 2.46,
+              "p50": 1.3,
+              "p95": 2.2,
+              "p99": 37.7,
+              "max": 277.7
+            },
+            "over50ms": 1,
+            "over100ms": 1,
+            "tickCpuMs": {
+              "n": 2030,
+              "mean": 0.34,
+              "p50": 0.3,
+              "p95": 0.5,
+              "p99": 0.8,
+              "max": 1.7
+            },
+            "gpuMs": {
+              "n": 41,
+              "mean": 2.2,
+              "p50": 2.06,
+              "p95": 2.92,
+              "p99": 3.1,
+              "max": 3.1
+            },
+            "longTasks": {
+              "count": 0,
+              "totalMs": 0,
+              "maxMs": 0
+            },
+            "drawCalls": 24,
+            "triangles": 9945575,
+            "passes": 2,
+            "path": "direct",
+            "fpsHud": 447.2,
+            "memory": {
+              "geometries": 23,
+              "textures": 11,
+              "programs": 16
+            }
+          }
+        }
+      }
+    },
+    {
+      "site": "mirador",
+      "siteName": "Mirador del Rio",
+      "quality": "low",
+      "coldLoad": {
+        "phases": {
+          "dem": 521,
+          "ortho": 3886,
+          "far": 11562,
+          "ready": 13210
+        },
+        "firstTerrainMeshMs": 3835,
+        "captureReadyMs": 3886,
+        "terrainReadyMs": 13210,
+        "terrainUnlockedMs": 13210,
+        "loaderHiddenMs": 13672,
+        "timedOut": false,
+        "gpuTiming": true,
+        "netMb": 37.7,
+        "requests": 652
+      },
+      "sceneAfterLoad": {
+        "snapshot": {
+          "renders": 3603,
+          "fenceSkips": 0,
+          "stats": {
+            "fps": 813.8372325146903,
+            "passes": 2,
+            "drawCalls": 18,
+            "triangles": 4006545,
+            "points": 0,
+            "lines": 488,
+            "path": "direct"
+          },
+          "memory": {
+            "geometries": 17,
+            "textures": 7,
+            "programs": 12
+          },
+          "pixelRatio": 2,
+          "drawingBuffer": {
+            "width": 3200,
+            "height": 1800
+          },
+          "eye": {
+            "east": 0,
+            "north": 0,
+            "y": 1.7
+          },
+          "origin": {
+            "lat": 28.7542,
+            "lon": -17.8845
+          },
+          "ui": {
+            "terrainPhase": "ready",
+            "terrainProgress": 1,
+            "terrainReady": true,
+            "terrainUnlocked": true,
+            "loaderVisible": false,
+            "reloadingRegion": false
+          }
+        },
+        "inventory": {
+          "Mesh": {
+            "meshes": 1,
+            "points": 0,
+            "lines": 0,
+            "triangles": 784896
+          },
+          "zodiacalGlow": {
+            "meshes": 1,
+            "points": 0,
+            "lines": 0,
+            "triangles": 784896
+          },
+          "nightSky": {
+            "meshes": 0,
+            "points": 0,
+            "lines": 0,
+            "triangles": 0
+          },
+          "skyBodies": {
+            "meshes": 2,
+            "points": 0,
+            "lines": 2,
+            "triangles": 4
+          },
+          "AmbientLight": {
+            "meshes": 0,
+            "points": 0,
+            "lines": 0,
+            "triangles": 0
+          },
+          "HemisphereLight": {
+            "meshes": 0,
+            "points": 0,
+            "lines": 0,
+            "triangles": 0
+          },
+          "DirectionalLight": {
+            "meshes": 0,
+            "points": 0,
+            "lines": 0,
+            "triangles": 0
+          },
+          "terrainNear": {
+            "meshes": 8,
+            "points": 0,
+            "lines": 0,
+            "triangles": 2145487
+          },
+          "terrainFar": {
+            "meshes": 3,
+            "points": 0,
+            "lines": 0,
+            "triangles": 307852
+          }
+        },
+        "gpuEstimateMb": {
+          "geometry": 160,
+          "texture": 200,
+          "geometries": 25,
+          "textures": 6
+        },
+        "jsHeap": {
+          "usedMb": 597,
+          "totalMb": 643
+        }
+      },
+      "day": {
+        "rectilinear": {
+          "fov": 72,
+          "idle": {
+            "durationMs": 3000,
+            "renders": 1815,
+            "rendersPerSec": 604.9,
+            "frameMs": {
+              "n": 1814,
+              "mean": 1.65,
+              "p50": 0.5,
+              "p95": 7.7,
+              "p99": 26.9,
+              "max": 291.6
+            },
+            "over50ms": 1,
+            "over100ms": 1,
+            "tickCpuMs": {
+              "n": 1815,
+              "mean": 0.31,
+              "p50": 0.3,
+              "p95": 0.5,
+              "p99": 0.7,
+              "max": 1
+            },
+            "gpuMs": {
+              "n": 36,
+              "mean": 1.29,
+              "p50": 1.2,
+              "p95": 1.68,
+              "p99": 1.69,
+              "max": 1.69
+            },
+            "longTasks": {
+              "count": 0,
+              "totalMs": 0,
+              "maxMs": 0
+            },
+            "drawCalls": 18,
+            "triangles": 4006545,
+            "passes": 2,
+            "path": "direct",
+            "fpsHud": 745.4,
+            "memory": {
+              "geometries": 17,
+              "textures": 7,
+              "programs": 12
+            }
+          },
+          "pan": {
+            "durationMs": 5003,
+            "renders": 3220,
+            "rendersPerSec": 643.6,
+            "frameMs": {
+              "n": 3219,
+              "mean": 1.55,
+              "p50": 1.3,
+              "p95": 1.8,
+              "p99": 13.6,
+              "max": 40.4
+            },
+            "over50ms": 0,
+            "over100ms": 0,
+            "tickCpuMs": {
+              "n": 3220,
+              "mean": 0.34,
+              "p50": 0.3,
+              "p95": 0.5,
+              "p99": 0.7,
+              "max": 5.5
+            },
+            "gpuMs": {
+              "n": 72,
+              "mean": 1.18,
+              "p50": 1.12,
+              "p95": 1.6,
+              "p99": 1.65,
+              "max": 1.65
+            },
+            "longTasks": {
+              "count": 0,
+              "totalMs": 0,
+              "maxMs": 0
+            },
+            "drawCalls": 18,
+            "triangles": 4006545,
+            "passes": 2,
+            "path": "direct",
+            "fpsHud": 745.9,
+            "memory": {
+              "geometries": 17,
+              "textures": 7,
+              "programs": 12
+            }
+          }
+        },
+        "stereographic": {
+          "fov": 120,
+          "idle": {
+            "durationMs": 3000,
+            "renders": 1812,
+            "rendersPerSec": 603.9,
+            "frameMs": {
+              "n": 1811,
+              "mean": 1.65,
+              "p50": 0.5,
+              "p95": 13.4,
+              "p99": 29,
+              "max": 30.6
+            },
+            "over50ms": 0,
+            "over100ms": 0,
+            "tickCpuMs": {
+              "n": 1812,
+              "mean": 0.31,
+              "p50": 0.3,
+              "p95": 0.5,
+              "p99": 0.6,
+              "max": 1.9
+            },
+            "gpuMs": {
+              "n": 32,
+              "mean": 1.34,
+              "p50": 1.24,
+              "p95": 1.68,
+              "p99": 2.68,
+              "max": 2.68
+            },
+            "longTasks": {
+              "count": 0,
+              "totalMs": 0,
+              "maxMs": 0
+            },
+            "drawCalls": 18,
+            "triangles": 4006545,
+            "passes": 2,
+            "path": "direct",
+            "fpsHud": 693.7,
+            "memory": {
+              "geometries": 17,
+              "textures": 7,
+              "programs": 12
+            }
+          },
+          "pan": {
+            "durationMs": 5010,
+            "renders": 3106,
+            "rendersPerSec": 620,
+            "frameMs": {
+              "n": 3105,
+              "mean": 1.61,
+              "p50": 1.3,
+              "p95": 1.8,
+              "p99": 15,
+              "max": 43.1
+            },
+            "over50ms": 0,
+            "over100ms": 0,
+            "tickCpuMs": {
+              "n": 3106,
+              "mean": 0.33,
+              "p50": 0.3,
+              "p95": 0.5,
+              "p99": 0.7,
+              "max": 2.4
+            },
+            "gpuMs": {
+              "n": 64,
+              "mean": 1.32,
+              "p50": 1.24,
+              "p95": 1.66,
+              "p99": 1.75,
+              "max": 1.75
+            },
+            "longTasks": {
+              "count": 0,
+              "totalMs": 0,
+              "maxMs": 0
+            },
+            "drawCalls": 18,
+            "triangles": 4006545,
+            "passes": 2,
+            "path": "direct",
+            "fpsHud": 607.8,
+            "memory": {
+              "geometries": 17,
+              "textures": 7,
+              "programs": 12
+            }
+          }
+        }
+      }
+    }
+  ],
+  "refreshHz": 1185,
+  "gpu": {
+    "vendor": "Google Inc. (NVIDIA)",
+    "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 (0x00002F04) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  },
+  "summary": [
+    {
+      "site": "mirador",
+      "quality": "high",
+      "coldFirstMeshMs": 7591,
+      "coldReadyMs": 43254,
+      "coldNetMb": 195.4,
+      "idleRendersPerSec": 377.3,
+      "idleGpuMsP50": 2.02,
+      "panRectFrameP95": 2.8,
+      "panRectGpuP95": 2.17,
+      "panStereoFrameP95": 2.2,
+      "panStereoGpuP95": 2.92,
+      "panTickCpuP95": 0.5,
+      "drawCalls": 24,
+      "terrainMeshes": 17,
+      "trianglesM": 9.95,
+      "jsHeapMb": 1340,
+      "gpuGeometryMb": 330,
+      "gpuTextureMb": 481,
+      "geometries": 23,
+      "textures": 11
+    },
+    {
+      "site": "mirador",
+      "quality": "low",
+      "coldFirstMeshMs": 3835,
+      "coldReadyMs": 13210,
+      "coldNetMb": 37.7,
+      "idleRendersPerSec": 603.9,
+      "idleGpuMsP50": 1.24,
+      "panRectFrameP95": 1.8,
+      "panRectGpuP95": 1.6,
+      "panStereoFrameP95": 1.8,
+      "panStereoGpuP95": 1.66,
+      "panTickCpuP95": 0.5,
+      "drawCalls": 18,
+      "terrainMeshes": 11,
+      "trianglesM": 4.01,
+      "jsHeapMb": 597,
+      "gpuGeometryMb": 160,
+      "gpuTextureMb": 200,
+      "geometries": 17,
+      "textures": 7
+    }
+  ]
+}

@@ -73,6 +73,9 @@ function shiftImageryZooms(zooms: readonly number[]): number[] {
  * (12 km @ 4096 was ~6 m/px and read as muddy when filling the frame.)
  */
 export const NEAR_TERRAIN_RADIUS_M = 6_000
+
+/** Walking past this distance from the origin reloads the scene around the observer. */
+export const TRAVEL_RELOAD_RADIUS_M = 2_000
 /**
  * Outermost background relief radius â high-mountain clear-air silhouettes.
  * Must stay inside the sky-dome / camera far plane, and inside the celestial
@@ -1426,22 +1429,51 @@ const ADAPT_EXTRA_VERTS = 220_000
 const ADAPT_REACH_M = 520
 const ADAPT_COS = Math.cos((1.25 * Math.PI) / 180)
 const ADAPT_CELL_M = 64
+/**
+ * Base faces per GPU index chunk. ANGLE (D3D11 / Metal) re-copies a whole
+ * buffer on every bufferSubData, so a refine frame costs the size of each
+ * buffer it touches, not the bytes it writes (4 M faces: +16 ms GPU per edit).
+ */
+export const ADAPT_CHUNK_TRIS = 196_608
+/**
+ * Faces farther than this from the origin share one index buffer that only
+ * a walk outrunning the region reload would ever edit.
+ */
+export const ADAPT_STATIC_BEYOND_M = TRAVEL_RELOAD_RADIUS_M + ADAPT_REACH_M + 1_000
+const ADAPT_PATCH_MIN_VERTS = 16_384
+
+export type AdaptiveRefine = {
+  adapt: (ex: number, ey: number, ez: number) => void
+  /** Midpoints added by the last `adapt` call. */
+  lastAdded: () => number
+  /** Index chunks + patch child meshes added under the host. */
+  dispose: () => void
+}
+
+const NOOP_REFINE: AdaptiveRefine = {
+  adapt: () => {},
+  lastAdded: () => 0,
+  dispose: () => {},
+}
 
 /**
  * Keep splitting edges that become wide once the camera leaves the spot.
- * The static mesh is refined around the origin only.
+ * The base vertices stay static on the GPU. Base faces are spread over
+ * spatial index chunks (retiring a face rewrites one small chunk) and every
+ * new face lands in a separate, growable patch mesh under `host`.
  */
 export async function createAdaptiveRefine(
-  geometry: THREE.BufferGeometry,
+  host: THREE.Mesh,
   radiusM: number,
   sampleY: (east: number, north: number) => number,
   cancelled: () => boolean = () => false,
-): Promise<(ex: number, ey: number, ez: number) => void> {
+): Promise<AdaptiveRefine> {
+  const geometry = host.geometry
   const tightPos = geometry.getAttribute('position').array as Float32Array
   const tightUv = geometry.getAttribute('uv').array as Float32Array
   const tightNor = geometry.getAttribute('normal').array as Float32Array
   const tightIndex = geometry.getIndex()
-  if (!tightIndex) return () => {}
+  if (!tightIndex || tightIndex.count === 0) return NOOP_REFINE
   const srcIndex = tightIndex.array
 
   const baseVerts = tightPos.length / 3
@@ -1450,33 +1482,23 @@ export async function createAdaptiveRefine(
   // One midpoint produces at most four new faces (two per adjacent face).
   const maxTris = baseTris + ADAPT_EXTRA_VERTS * 4
 
+  // CPU topology of base + refined faces. Base chunks upload views of it.
   const posBuf = new Float32Array(maxVerts * 3)
   const uvBuf = new Float32Array(maxVerts * 2)
   const norBuf = new Float32Array(maxVerts * 3)
   posBuf.set(tightPos)
   uvBuf.set(tightUv)
   norBuf.set(tightNor)
+  // Midpoints append past baseVerts, so these views never change.
+  geometry.setAttribute('position', new THREE.BufferAttribute(posBuf.subarray(0, baseVerts * 3), 3))
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvBuf.subarray(0, baseVerts * 2), 2))
+  geometry.setAttribute('normal', new THREE.BufferAttribute(norBuf.subarray(0, baseVerts * 3), 3))
   let vertCount = baseVerts
 
   const indexBuf = new Uint32Array(maxTris * 3)
-  indexBuf.set(srcIndex)
   const alive = new Uint8Array(maxTris)
   alive.fill(1, 0, baseTris)
   let triCount = baseTris
-
-  const posAttr = new THREE.BufferAttribute(posBuf, 3)
-  const uvAttr = new THREE.BufferAttribute(uvBuf, 2)
-  const norAttr = new THREE.BufferAttribute(norBuf, 3)
-  const indexAttr = new THREE.BufferAttribute(indexBuf, 1)
-  posAttr.setUsage(THREE.DynamicDrawUsage)
-  uvAttr.setUsage(THREE.DynamicDrawUsage)
-  norAttr.setUsage(THREE.DynamicDrawUsage)
-  indexAttr.setUsage(THREE.DynamicDrawUsage)
-  geometry.setAttribute('position', posAttr)
-  geometry.setAttribute('uv', uvAttr)
-  geometry.setAttribute('normal', norAttr)
-  geometry.setIndex(indexAttr)
-  geometry.setDrawRange(0, triCount * 3)
 
   const gridN = Math.ceil((radiusM * 2) / ADAPT_CELL_M) + 1
   const gridOrigin = -radiusM
@@ -1548,14 +1570,248 @@ export async function createAdaptiveRefine(
     }
   }
 
-  let sliceStarted = performance.now()
-  for (let id = 0; id < baseTris; id += 1) {
-    measure(id)
-    if ((id & 2047) === 0 && performance.now() - sliceStarted > 5) {
-      await yieldToMain()
-      if (cancelled()) return () => {}
-      sliceStarted = performance.now()
+  /** Base-face pass in 5 ms main-thread slices; false once cancelled. */
+  const forEachFace = async (body: (id: number) => void): Promise<boolean> => {
+    let started = performance.now()
+    for (let id = 0; id < baseTris; id += 1) {
+      body(id)
+      if ((id & 2047) === 0 && performance.now() - started > 5) {
+        await yieldToMain()
+        if (cancelled()) return false
+        started = performance.now()
+      }
     }
+    return true
+  }
+
+  // Balanced spatial index chunks: kd-split the centroid grid on face counts.
+  // Faces out of walking reach (2D box beyond ADAPT_STATIC_BEYOND_M) stay out.
+  // Partitioning reads the source order; base faces are then renumbered chunk
+  // by chunk so every chunk index is a view of indexBuf.
+  const STATIC_CELL = 0xffffffff
+  const faceCell = new Uint32Array(baseTris)
+  const stride = gridN + 1
+  const prefix = new Uint32Array(stride * stride)
+  let staticFaces = 0
+  const classified = await forEachFace((id) => {
+    let minX = Infinity
+    let maxX = -Infinity
+    let minZ = Infinity
+    let maxZ = -Infinity
+    let sumX = 0
+    let sumZ = 0
+    for (let k = 0; k < 3; k += 1) {
+      const v = srcIndex[id * 3 + k]! * 3
+      const x = posBuf[v]!
+      const z = posBuf[v + 2]!
+      minX = Math.min(minX, x)
+      maxX = Math.max(maxX, x)
+      minZ = Math.min(minZ, z)
+      maxZ = Math.max(maxZ, z)
+      sumX += x
+      sumZ += z
+    }
+    const dx = Math.max(minX, -maxX, 0)
+    const dz = Math.max(minZ, -maxZ, 0)
+    if (dx * dx + dz * dz > ADAPT_STATIC_BEYOND_M * ADAPT_STATIC_BEYOND_M) {
+      faceCell[id] = STATIC_CELL
+      staticFaces += 1
+      return
+    }
+    const ci = clampCell(Math.floor((sumX / 3 - gridOrigin) / ADAPT_CELL_M))
+    const cj = clampCell(Math.floor((sumZ / 3 - gridOrigin) / ADAPT_CELL_M))
+    faceCell[id] = cj * gridN + ci
+    prefix[(cj + 1) * stride + ci + 1] += 1
+  })
+  if (!classified) return NOOP_REFINE
+  for (let j = 1; j < stride; j += 1) {
+    for (let i = 1; i < stride; i += 1) {
+      prefix[j * stride + i] +=
+        prefix[(j - 1) * stride + i]! + prefix[j * stride + i - 1]! - prefix[(j - 1) * stride + i - 1]!
+    }
+  }
+  const rectFaces = (i0: number, j0: number, i1: number, j1: number) =>
+    prefix[(j1 + 1) * stride + i1 + 1]! - prefix[j0 * stride + i1 + 1]!
+    - prefix[(j1 + 1) * stride + i0]! + prefix[j0 * stride + i0]!
+  const cellChunk = new Uint16Array(gridN * gridN)
+  let chunkCount = 0
+  const rects: Array<[number, number, number, number]> = [[0, 0, gridN - 1, gridN - 1]]
+  while (rects.length > 0) {
+    const [i0, j0, i1, j1] = rects.pop()!
+    const n = rectFaces(i0, j0, i1, j1)
+    if (n === 0) continue
+    if (n <= ADAPT_CHUNK_TRIS || (i0 === i1 && j0 === j1)) {
+      for (let j = j0; j <= j1; j += 1) cellChunk.fill(chunkCount, j * gridN + i0, j * gridN + i1 + 1)
+      chunkCount += 1
+      continue
+    }
+    const alongI = i1 - i0 >= j1 - j0
+    let lo = alongI ? i0 : j0
+    let hi = (alongI ? i1 : j1) - 1
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      const left = alongI ? rectFaces(i0, j0, mid, j1) : rectFaces(i0, j0, i1, mid)
+      if (left * 2 >= n) hi = mid
+      else lo = mid + 1
+    }
+    if (alongI) rects.push([i0, j0, lo, j1], [lo + 1, j0, i1, j1])
+    else rects.push([i0, j0, i1, lo], [i0, lo + 1, i1, j1])
+  }
+  // Meshes of one material draw in creation order: nearest chunk first keeps
+  // the early depth rejection a single front-to-back mesh had.
+  const chunkDist = new Float64Array(chunkCount)
+  const chunkN = new Uint32Array(chunkCount)
+  const ranked = await forEachFace((id) => {
+    const cell = faceCell[id]!
+    if (cell === STATIC_CELL) return
+    let sumX = 0
+    let sumZ = 0
+    for (let k = 0; k < 3; k += 1) {
+      const v = srcIndex[id * 3 + k]! * 3
+      sumX += posBuf[v]!
+      sumZ += posBuf[v + 2]!
+    }
+    const c = cellChunk[cell]!
+    chunkDist[c] += Math.hypot(sumX / 3, sumZ / 3)
+    chunkN[c] += 1
+  })
+  if (!ranked) return NOOP_REFINE
+  const rank = new Uint16Array(chunkCount)
+  Array.from({ length: chunkCount }, (_, c) => c)
+    .sort((a, b) => chunkDist[a]! / chunkN[a]! - chunkDist[b]! / chunkN[b]!)
+    .forEach((c, r) => {
+      rank[c] = r
+    })
+  for (let k = 0; k < cellChunk.length; k += 1) cellChunk[k] = rank[cellChunk[k]!]!
+  // The static chunk is the farthest, so it draws last.
+  const staticChunk = staticFaces > 0 ? chunkCount++ : -1
+  const chunkOfCell = (cell: number) => (cell === STATIC_CELL ? staticChunk : cellChunk[cell]!)
+  const chunkStart = new Uint32Array(chunkCount + 1)
+  const counted = await forEachFace((id) => {
+    chunkStart[chunkOfCell(faceCell[id]!) + 1] += 1
+  })
+  if (!counted) return NOOP_REFINE
+  for (let c = 0; c < chunkCount; c += 1) chunkStart[c + 1] += chunkStart[c]!
+  const cursor = chunkStart.slice(0, chunkCount)
+  const chunkOf = new Uint16Array(baseTris)
+  const renumbered = await forEachFace((src) => {
+    const c = chunkOfCell(faceCell[src]!)
+    const id = cursor[c]!
+    cursor[c] = id + 1
+    chunkOf[id] = c
+    indexBuf[id * 3] = srcIndex[src * 3]!
+    indexBuf[id * 3 + 1] = srcIndex[src * 3 + 1]!
+    indexBuf[id * 3 + 2] = srcIndex[src * 3 + 2]!
+  })
+  if (!renumbered) return NOOP_REFINE
+  if (!(await forEachFace(measure))) return NOOP_REFINE
+
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere()
+  const sharedSphere = geometry.boundingSphere!
+  const childMeshes: THREE.Mesh[] = []
+  const addChild = (g: THREE.BufferGeometry, name: string) => {
+    g.boundingSphere = sharedSphere.clone()
+    const m = new THREE.Mesh(g, host.material)
+    m.name = name
+    m.frustumCulled = false
+    m.renderOrder = host.renderOrder
+    m.matrixAutoUpdate = false
+    host.add(m)
+    childMeshes.push(m)
+    return m
+  }
+  // Patch: every refined face, with its own copies of the vertices it uses.
+  const toPatch = new Int32Array(maxVerts).fill(-1)
+  let patchPos = new Float32Array(0)
+  let patchUv = new Float32Array(0)
+  let patchNor = new Float32Array(0)
+  let patchIdx = new Uint32Array(0)
+  let patchVerts = 0
+  let patchUploadedVerts = 0
+  let patchUploadedTris = 0
+  let patchFresh = false
+  const patchKills: number[] = []
+  let patchMesh: THREE.Mesh | null = null
+
+  const growPatch = (needVerts: number, needTris: number) => {
+    if (needVerts * 3 <= patchPos.length && needTris * 3 <= patchIdx.length) return
+    const capV = Math.max(ADAPT_PATCH_MIN_VERTS, (patchPos.length / 3) * 2, needVerts)
+    const capT = Math.max(ADAPT_PATCH_MIN_VERTS * 2, (patchIdx.length / 3) * 2, needTris)
+    const pos = new Float32Array(capV * 3)
+    const uv = new Float32Array(capV * 2)
+    const nor = new Float32Array(capV * 3)
+    const idx = new Uint32Array(capT * 3)
+    pos.set(patchPos.subarray(0, patchVerts * 3))
+    uv.set(patchUv.subarray(0, patchVerts * 2))
+    nor.set(patchNor.subarray(0, patchVerts * 3))
+    idx.set(patchIdx.subarray(0, (triCount - baseTris) * 3))
+    patchPos = pos
+    patchUv = uv
+    patchNor = nor
+    patchIdx = idx
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
+    g.setIndex(new THREE.BufferAttribute(idx, 1))
+    g.setDrawRange(0, (triCount - baseTris) * 3)
+    if (!patchMesh) {
+      patchMesh = addChild(g, 'local-terrain-patch')
+    } else {
+      g.boundingSphere = sharedSphere.clone()
+      const old = patchMesh.geometry
+      patchMesh.geometry = g
+      old.dispose()
+    }
+    // A new buffer uploads whole on first draw; no ranges needed.
+    patchFresh = true
+    patchKills.length = 0
+  }
+
+  const patchVert = (v: number): number => {
+    const found = toPatch[v]!
+    if (found >= 0) return found
+    const p = patchVerts
+    patchVerts += 1
+    toPatch[v] = p
+    patchPos[p * 3] = posBuf[v * 3]!
+    patchPos[p * 3 + 1] = posBuf[v * 3 + 1]!
+    patchPos[p * 3 + 2] = posBuf[v * 3 + 2]!
+    patchUv[p * 2] = uvBuf[v * 2]!
+    patchUv[p * 2 + 1] = uvBuf[v * 2 + 1]!
+    patchNor[p * 3] = norBuf[v * 3]!
+    patchNor[p * 3 + 1] = norBuf[v * 3 + 1]!
+    patchNor[p * 3 + 2] = norBuf[v * 3 + 2]!
+    return p
+  }
+
+  // Patch right after the host (nearest chunk), before the farther chunks.
+  growPatch(ADAPT_PATCH_MIN_VERTS, ADAPT_PATCH_MIN_VERTS * 2)
+  const chunkAttrs = Array.from({ length: chunkCount }, (_, c) => {
+    const attr = new THREE.BufferAttribute(indexBuf.subarray(chunkStart[c]! * 3, chunkStart[c + 1]! * 3), 1)
+    if (c === 0) {
+      geometry.setIndex(attr)
+      geometry.setDrawRange(0, Infinity)
+    } else {
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', geometry.getAttribute('position'))
+      g.setAttribute('uv', geometry.getAttribute('uv'))
+      g.setAttribute('normal', geometry.getAttribute('normal'))
+      g.setIndex(attr)
+      addChild(g, c === staticChunk ? 'local-terrain-static' : 'local-terrain-chunk')
+    }
+    return attr
+  })
+  const chunkTouched = new Uint8Array(chunkCount)
+  const touchedChunks: number[] = []
+
+  // Only on terrain teardown: chunks share the host's vertex buffers.
+  const dispose = () => {
+    for (const m of childMeshes.splice(0)) {
+      m.removeFromParent()
+      m.geometry.dispose()
+    }
+    patchMesh = null
   }
 
   const rel = (i: number, ex: number, ey: number, ez: number) =>
@@ -1632,8 +1888,7 @@ export async function createAdaptiveRefine(
   let lastX = Number.NaN
   let lastY = Number.NaN
   let lastZ = Number.NaN
-  let uploadedVerts = baseVerts
-  let uploadedTris = baseTris
+  let lastAdded = 0
   const seen = new Uint32Array(maxTris)
   let adaptStamp = 1
   let scanGen = 1
@@ -1643,7 +1898,8 @@ export async function createAdaptiveRefine(
   const candIds: number[] = []
   const candCos: number[] = []
 
-  return (ex, ey, ez) => {
+  const adapt = (ex: number, ey: number, ez: number) => {
+    lastAdded = 0
     const frameStart = performance.now()
     const scanDeadline = frameStart + 0.7
     const splitDeadline = frameStart + 1.8
@@ -1755,7 +2011,6 @@ export async function createAdaptiveRefine(
     const order = candIds.map((_, index) => index)
     order.sort((p, q) => candCos[p]! - candCos[q]!)
     const budget = Math.min(64, maxVerts - vertCount, maxTris - triCount)
-    const dirty: number[] = []
     const failed = new Set<number>()
     let added = 0
 
@@ -1809,6 +2064,11 @@ export async function createAdaptiveRefine(
       indexBuf[o + 2] = c
       alive[id] = 1
       measure(id)
+      const slot = id - baseTris
+      growPatch(patchVerts + 3, slot + 1)
+      patchIdx[slot * 3] = patchVert(a)
+      patchIdx[slot * 3 + 1] = patchVert(b)
+      patchIdx[slot * 3 + 2] = patchVert(c)
     }
 
     const kill = (id: number) => {
@@ -1816,7 +2076,19 @@ export async function createAdaptiveRefine(
       const o = id * 3
       indexBuf[o + 1] = indexBuf[o]!
       indexBuf[o + 2] = indexBuf[o]!
-      dirty.push(o)
+      if (id < baseTris) {
+        const c = chunkOf[id]!
+        chunkAttrs[c]!.addUpdateRange((id - chunkStart[c]!) * 3, 3)
+        if (!chunkTouched[c]) {
+          chunkTouched[c] = 1
+          touchedChunks.push(c)
+        }
+      } else {
+        const lo = (id - baseTris) * 3
+        patchIdx[lo + 1] = patchIdx[lo]!
+        patchIdx[lo + 2] = patchIdx[lo]!
+        if (!patchFresh) patchKills.push(lo)
+      }
     }
 
     for (let k = 0; k < order.length && added < budget; k += 1) {
@@ -1887,23 +2159,42 @@ export async function createAdaptiveRefine(
     }
 
     if (added > 0) {
-      posAttr.addUpdateRange(uploadedVerts * 3, (vertCount - uploadedVerts) * 3)
-      uvAttr.addUpdateRange(uploadedVerts * 2, (vertCount - uploadedVerts) * 2)
-      norAttr.addUpdateRange(uploadedVerts * 3, (vertCount - uploadedVerts) * 3)
-      for (let d = 0; d < dirty.length; d += 1) {
-        indexAttr.addUpdateRange(dirty[d]!, 3)
+      for (const c of touchedChunks) {
+        chunkAttrs[c]!.needsUpdate = true
+        chunkTouched[c] = 0
       }
-      indexAttr.addUpdateRange(uploadedTris * 3, (triCount - uploadedTris) * 3)
-      uploadedVerts = vertCount
-      uploadedTris = triCount
-      posAttr.needsUpdate = true
-      uvAttr.needsUpdate = true
-      norAttr.needsUpdate = true
-      indexAttr.needsUpdate = true
-      geometry.setDrawRange(0, triCount * 3)
+      touchedChunks.length = 0
+      const patchTris = triCount - baseTris
+      const patchGeometry = patchMesh?.geometry
+      if (patchGeometry) {
+        if (!patchFresh) {
+          const pos = patchGeometry.getAttribute('position') as THREE.BufferAttribute
+          const uv = patchGeometry.getAttribute('uv') as THREE.BufferAttribute
+          const nor = patchGeometry.getAttribute('normal') as THREE.BufferAttribute
+          const idx = patchGeometry.getIndex()!
+          const newVerts = patchVerts - patchUploadedVerts
+          pos.addUpdateRange(patchUploadedVerts * 3, newVerts * 3)
+          uv.addUpdateRange(patchUploadedVerts * 2, newVerts * 2)
+          nor.addUpdateRange(patchUploadedVerts * 3, newVerts * 3)
+          for (const lo of patchKills) idx.addUpdateRange(lo, 3)
+          idx.addUpdateRange(patchUploadedTris * 3, (patchTris - patchUploadedTris) * 3)
+          pos.needsUpdate = true
+          uv.needsUpdate = true
+          nor.needsUpdate = true
+          idx.needsUpdate = true
+        }
+        patchFresh = false
+        patchKills.length = 0
+        patchUploadedVerts = patchVerts
+        patchUploadedTris = patchTris
+        patchGeometry.setDrawRange(0, patchTris * 3)
+      }
     }
+    lastAdded = added
     pending = cellCursor < cellIds.length || candIds.length > 0
   }
+
+  return { adapt, lastAdded: () => lastAdded, dispose }
 }
 
 /** Mild exposure lift on far ortho (keeps hue â no blue wash). */
@@ -3298,8 +3589,13 @@ async function buildLocalTerrain(
   geometry.setIndex(new THREE.BufferAttribute(refined.indices, 1))
   geometry.deleteAttribute('normal')
   geometry.computeVertexNormals()
-  adaptFn = await createAdaptiveRefine(geometry, radiusM, sampleTerrainY, () => disposed)
-  if (disposed) return handle
+  const refine = await createAdaptiveRefine(mesh, radiusM, sampleTerrainY, () => disposed)
+  if (disposed) {
+    refine.dispose()
+    return handle
+  }
+  detailDisposers.push(refine.dispose)
+  adaptFn = refine.adapt
 
   const detailMaterials: THREE.MeshBasicMaterial[] = []
 

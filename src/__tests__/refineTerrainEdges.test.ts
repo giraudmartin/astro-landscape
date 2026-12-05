@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import {
+  ADAPT_CHUNK_TRIS,
+  ADAPT_STATIC_BEYOND_M,
   createAdaptiveRefine,
   EDGE_PHASES_DEG,
   refineTerrainEdges,
@@ -232,50 +234,122 @@ describe('refineTerrainEdges', () => {
   })
 })
 
-it('keeps both triangles joined across each interior edge as the eye moves', async () => {
-  const geometry = new THREE.PlaneGeometry(40, 40, 4, 4)
+const planeMesh = (size: number, segments: number) => {
+  const geometry = new THREE.PlaneGeometry(size, size, segments, segments)
   geometry.rotateX(-Math.PI / 2)
-  const refine = await createAdaptiveRefine(geometry, 20, () => 0)
-  for (const x of [0, 5, -4]) {
-    refine(x, 2, 0)
-    const index = geometry.getIndex()!
-    const pos = geometry.getAttribute('position')
-    const edges = new Map<number, number>()
-    for (let i = 0; i < geometry.drawRange.count; i += 3) {
+  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial())
+}
+
+/** Live faces drawn by the host and its chunk / patch children, as world corners. */
+const drawnFaces = (host: THREE.Mesh) => {
+  const faces: Array<Array<[number, number, number]>> = []
+  for (const mesh of [host, ...host.children as THREE.Mesh[]]) {
+    const g = mesh.geometry
+    const index = g.getIndex()!
+    const pos = g.getAttribute('position')
+    const end = Math.min(index.count, g.drawRange.start + g.drawRange.count)
+    for (let i = g.drawRange.start; i < end; i += 3) {
       if (index.getX(i) === index.getX(i + 1)) continue // retired face
+      faces.push([0, 1, 2].map((j) => {
+        const v = index.getX(i + j)
+        return [pos.getX(v), pos.getY(v), pos.getZ(v)] as [number, number, number]
+      }))
+    }
+  }
+  return faces
+}
+
+it('keeps both triangles joined across each interior edge as the eye moves', async () => {
+  const host = planeMesh(40, 4)
+  const refine = await createAdaptiveRefine(host, 20, () => 0)
+  const key = (p: [number, number, number]) => p.map((c) => c.toFixed(4)).join(',')
+  for (const x of [0, 5, -4]) {
+    refine.adapt(x, 2, 0)
+    const edges = new Map<string, { count: number; a: [number, number, number]; b: [number, number, number] }>()
+    for (const face of drawnFaces(host)) {
       for (let j = 0; j < 3; j++) {
-        const a = index.getX(i + j)
-        const b = index.getX(i + (j + 1) % 3)
-        const key = Math.min(a, b) * pos.count + Math.max(a, b)
-        edges.set(key, (edges.get(key) ?? 0) + 1)
+        const a = face[j]!
+        const b = face[(j + 1) % 3]!
+        const k = [key(a), key(b)].sort().join('|')
+        const e = edges.get(k)
+        if (e) e.count += 1
+        else edges.set(k, { count: 1, a, b })
       }
     }
     expect(edges.size).toBeGreaterThan(56)
-    for (const [key, count] of edges) {
-      const a = Math.floor(key / pos.count)
-      const b = key % pos.count
-      const onBoundary = [pos.getX.bind(pos), pos.getZ.bind(pos)].some(
-        coord => Math.abs(coord(a)) === 20 && coord(a) === coord(b),
-      )
+    for (const { count, a, b } of edges.values()) {
+      const onBoundary = [0, 2].some((c) => Math.abs(a[c]!) === 20 && a[c] === b[c])
       expect(count).toBe(onBoundary ? 1 : 2)
     }
   }
-  geometry.dispose()
+  refine.dispose()
+  expect(host.children).toHaveLength(0)
+  host.geometry.dispose()
 })
 
 it('limits new vertices per frame while refining a continuous walk', async () => {
-  const geometry = new THREE.PlaneGeometry(1200, 1200, 256, 256)
-  geometry.rotateX(-Math.PI / 2)
-  const refine = await createAdaptiveRefine(geometry, 600, () => 0)
-  const positions = geometry.getAttribute('position') as THREE.BufferAttribute
+  const host = planeMesh(1200, 256)
+  const refine = await createAdaptiveRefine(host, 600, () => 0)
   let total = 0
   for (let frame = 0; frame < 60; frame++) {
-    positions.clearUpdateRanges()
-    refine(frame * 1.5, 1.7, 0)
-    const added = positions.updateRanges.reduce((n, range) => n + range.count / 3, 0)
-    expect(added).toBeLessThanOrEqual(64)
-    total += added
+    refine.adapt(frame * 1.5, 1.7, 0)
+    expect(refine.lastAdded()).toBeLessThanOrEqual(64)
+    total += refine.lastAdded()
   }
   expect(total).toBeGreaterThan(0)
-  geometry.dispose()
+  refine.dispose()
+  host.geometry.dispose()
+})
+
+it('never re-uploads base vertices and keeps touched index buffers chunk-sized', async () => {
+  const host = planeMesh(1200, 320)
+  const baseVerts = host.geometry.getAttribute('position').count
+  const refine = await createAdaptiveRefine(host, 600, () => 0)
+  const base = ['position', 'uv', 'normal'].map((n) => host.geometry.getAttribute(n) as THREE.BufferAttribute)
+  expect(base[0]!.count).toBe(baseVerts)
+  const baseVersions = base.map((a) => a.version)
+  const chunks = [host, ...host.children as THREE.Mesh[]].filter((m) => m.name !== 'local-terrain-patch')
+  expect(chunks.length).toBeGreaterThan(1)
+  const indexMemory = (host.geometry.getIndex()!.array as Uint32Array).buffer
+  for (const m of chunks) {
+    expect(m.geometry.getAttribute('position')).toBe(base[0])
+    expect(m.geometry.getIndex()!.count).toBeLessThanOrEqual(ADAPT_CHUNK_TRIS * 3)
+    expect((m.geometry.getIndex()!.array as Uint32Array).buffer).toBe(indexMemory)
+  }
+  let total = 0
+  for (let frame = 0; frame < 40; frame++) {
+    refine.adapt(frame * 1.5, 1.7, 0)
+    total += refine.lastAdded()
+  }
+  expect(total).toBeGreaterThan(0)
+  expect(base.map((a) => a.version)).toEqual(baseVersions)
+  expect(host.children.some((m) => m.name === 'local-terrain-patch')).toBe(true)
+  refine.dispose()
+  host.geometry.dispose()
+})
+
+it('keeps faces beyond walking reach in one index buffer that a walk never edits', async () => {
+  const host = planeMesh(9000, 96)
+  const refine = await createAdaptiveRefine(host, 4500, () => 0)
+  const statics = host.children.filter((m) => m.name === 'local-terrain-static') as THREE.Mesh[]
+  expect(statics).toHaveLength(1)
+  const index = statics[0]!.geometry.getIndex()!
+  for (let i = 0; i < index.count; i += 3) {
+    const pos = statics[0]!.geometry.getAttribute('position')
+    const far = [0, 1, 2].every((k) => {
+      const v = index.getX(i + k)
+      return Math.hypot(pos.getX(v), pos.getZ(v)) > ADAPT_STATIC_BEYOND_M
+    })
+    expect(far).toBe(true)
+  }
+  const version = index.version
+  let total = 0
+  for (let frame = 0; frame < 40; frame++) {
+    refine.adapt(frame * 20, 1.7, 0)
+    total += refine.lastAdded()
+  }
+  expect(total).toBeGreaterThan(0)
+  expect(index.version).toBe(version)
+  refine.dispose()
+  host.geometry.dispose()
 })

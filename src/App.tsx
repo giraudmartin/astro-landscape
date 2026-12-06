@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { track } from './analytics/umami'
 import { type CelestialObject } from './celestialObjects'
 import {
@@ -1284,7 +1284,8 @@ export default function App() {
   const onDockExpandRequest = useCallback(() => {
     setMapDock((prev) => ({ ...prev, desktopMode: 'large' }))
   }, [])
-  useEffect(() => {
+  // Layout effect: the map dock measures its container in MapCanvas effects.
+  useLayoutEffect(() => {
     const root = document.documentElement
     const large = dockLayout === 'large'
     root.style.setProperty(

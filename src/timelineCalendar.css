@@ -136,16 +136,13 @@
 
 .moon-timeline-dock {
   position: fixed;
-  left: calc(
-    var(--map-dock-left, 0px) +
-      (100vw - var(--map-rail-width, 0px) - var(--map-dock-left, 0px)) / 2
-  );
+  left: calc((100vw - var(--map-rail-width, 0px)) / 2);
   bottom: 16px;
   z-index: 30;
   transform: translateX(-50%);
   width: min(
     var(--timeline-dock-max, 720px),
-    calc(100vw - var(--map-rail-width, 0px) - var(--map-dock-left, 0px) - 24px)
+    calc(100vw - var(--map-rail-width, 0px) - 24px)
   );
   display: grid;
   gap: 8px;
@@ -321,10 +318,7 @@
 
 .moon-timeline-dock__collapsed {
   position: fixed;
-  left: calc(
-    var(--map-dock-left, 0px) +
-      (100vw - var(--map-rail-width, 0px) - var(--map-dock-left, 0px)) / 2
-  );
+  left: calc((100vw - var(--map-rail-width, 0px)) / 2);
   bottom: 16px;
   z-index: 30;
   transform: translateX(-50%);
@@ -778,7 +772,7 @@
 .moon-timeline-dock--advanced {
   max-width: min(
     calc(var(--timeline-dock-max, 720px) + 40px),
-    calc(100vw - var(--map-rail-width, 0px) - var(--map-dock-left, 0px) - 24px)
+    calc(100vw - var(--map-rail-width, 0px) - 24px)
   );
 }
 
@@ -1275,10 +1269,7 @@ button.moon-preview-timeline__mark--button:hover .moon-preview-timeline__mark-do
     border-radius: 16px;
     width: min(
       var(--timeline-dock-max),
-      calc(
-        100vw - var(--viewfinder-rail-width) - var(--map-rail-width) -
-          var(--map-dock-left, 0px) - 20px
-      )
+      calc(100vw - var(--viewfinder-rail-width) - var(--map-rail-width) - 20px)
     );
   }
 
@@ -1314,26 +1305,6 @@ button.moon-preview-timeline__mark--button:hover .moon-preview-timeline__mark-do
   .moon-preview-timeline__legend {
     gap: 5px 10px;
     font-size: 0.6rem;
-  }
-}
-
-/* Beside the immersive map dock: laptop density without the viewport band. */
-@container timeline-dock (max-width: 640px) {
-  html.map-dock-large .moon-timeline-dock__controls-left,
-  html.map-dock-large .moon-timeline-dock__controls-right {
-    gap: 6px;
-  }
-
-  html.map-dock-large .moon-timeline-dock__date,
-  html.map-dock-large .moon-timeline-dock__time {
-    font-size: 0.88rem;
-    white-space: nowrap;
-  }
-
-  html.map-dock-large .moon-timeline-dock__icon-btn {
-    width: 30px;
-    height: 30px;
-    font-size: 0.8rem;
   }
 }
 

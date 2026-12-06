@@ -75,6 +75,20 @@ const ZOOM_LARGE = 14.5
 const ZOOM_MINI = 13.6
 /** Tripod outside this inner box (fraction of each side) ? gentle recenter. */
 const FOLLOW_MARGIN = 0.22
+/** Chrome may claim at most this share of each map axis as camera padding. */
+const MAX_PADDING_FRAC = 0.6
+/** Immersive chrome drawn over the large / half map (full-screen layout). */
+const CHROME_SELECTOR = [
+  '.immersive > :not(.immersive__stage):not(.immersive__loader)',
+  '.moon-timeline-dock',
+  '.moon-timeline-dock__collapsed',
+].join(', ')
+const FREE_ZONE_VARS = [
+  '--map-dock-free-top',
+  '--map-dock-free-right',
+  '--map-dock-free-bottom',
+  '--map-dock-free-left',
+] as const
 const EARTH_CIRCUMFERENCE_M = 40_075_016.686
 const M_PER_DEG_LAT = 111_320
 
@@ -106,6 +120,7 @@ type MapStateSnapshot = {
   zoom: number
   pitch: number
   bearing: number
+  padding: DockPadding
   maxPitch: number
   terrain: ReturnType<Map['getTerrain']>
   projection: ReturnType<Map['getProjection']>
@@ -135,6 +150,68 @@ const HANDLERS: HandlerName[] = [
   'dragRotate',
   'touchPitch',
 ]
+
+export type DockPadding = { top: number; right: number; bottom: number; left: number }
+export type RectLike = Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left'>
+
+const ZERO_PADDING: DockPadding = { top: 0, right: 0, bottom: 0, left: 0 }
+
+/**
+ * Camera padding that keeps the visible map centre out from under the chrome:
+ * each overlapping rect pushes the one edge it costs the least to clear.
+ */
+export function occlusionPadding(
+  map: RectLike,
+  rects: readonly RectLike[],
+  maxFrac = MAX_PADDING_FRAC,
+): DockPadding {
+  const pad = { ...ZERO_PADDING }
+  const w = map.right - map.left
+  const h = map.bottom - map.top
+  if (w <= 0 || h <= 0) return pad
+  for (const r of rects) {
+    if (r.right <= map.left || r.left >= map.right) continue
+    if (r.bottom <= map.top || r.top >= map.bottom) continue
+    if (r.right - r.left >= w * 0.9 && r.bottom - r.top >= h * 0.9) continue
+    const options: Array<[keyof DockPadding, number]> = [
+      ['top', r.bottom - map.top],
+      ['bottom', map.bottom - r.top],
+      ['left', r.right - map.left],
+      ['right', map.right - r.left],
+    ]
+    let best = options[0]
+    for (const option of options) if (option[1] < best[1]) best = option
+    pad[best[0]] = Math.max(pad[best[0]], best[1])
+  }
+  const fit = (a: keyof DockPadding, b: keyof DockPadding, size: number) => {
+    const sum = pad[a] + pad[b]
+    const max = size * maxFrac
+    if (sum <= max) return
+    const k = max / sum
+    pad[a] *= k
+    pad[b] *= k
+  }
+  fit('left', 'right', w)
+  fit('top', 'bottom', h)
+  return {
+    top: Math.round(pad.top),
+    right: Math.round(pad.right),
+    bottom: Math.round(pad.bottom),
+    left: Math.round(pad.left),
+  }
+}
+
+function chromeRects(): DOMRect[] {
+  const out: DOMRect[] = []
+  for (const el of document.querySelectorAll(CHROME_SELECTOR)) {
+    const style = getComputedStyle(el)
+    if (style.display === 'none' || style.visibility === 'hidden') continue
+    const rect = el.getBoundingClientRect()
+    if (rect.width < 1 || rect.height < 1) continue
+    out.push(rect)
+  }
+  return out
+}
 
 function metersPerPixel(lat: number, zoom: number): number {
   return (EARTH_CIRCUMFERENCE_M * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom)
@@ -250,6 +327,7 @@ export function attachImmersiveMapDock(
   let lastConeKey = ''
   let lastTripodKey = ''
   let lastTerrainKey = ''
+  let padding: DockPadding = { ...ZERO_PADDING }
 
   const takeSnapshot = (): MapStateSnapshot => {
     const handlers: Record<string, boolean> = {}
@@ -267,6 +345,7 @@ export function attachImmersiveMapDock(
       zoom: map.getZoom(),
       pitch: map.getPitch(),
       bearing: map.getBearing(),
+      padding: { ...ZERO_PADDING, ...map.getPadding() },
       maxPitch: map.getMaxPitch(),
       terrain: map.getTerrain(),
       projection: map.getProjection(),
@@ -408,9 +487,33 @@ export function attachImmersiveMapDock(
     src?.setData(data)
   }
 
+  /** Map area left visible by the chrome drawn over it (none over the mini). */
+  const measurePadding = (): DockPadding => {
+    if (layout === 'mini') {
+      padding = { ...ZERO_PADDING }
+    } else {
+      padding = occlusionPadding(map.getContainer().getBoundingClientRect(), chromeRects())
+    }
+    publishFreeZone()
+    return padding
+  }
+  const publishFreeZone = () => {
+    const rect = map.getContainer().getBoundingClientRect()
+    const style = document.documentElement.style
+    style.setProperty(FREE_ZONE_VARS[0], `${Math.round(rect.top + padding.top)}px`)
+    style.setProperty(FREE_ZONE_VARS[1], `${Math.round(rect.right - padding.right)}px`)
+    style.setProperty(FREE_ZONE_VARS[2], `${Math.round(rect.bottom - padding.bottom)}px`)
+    style.setProperty(FREE_ZONE_VARS[3], `${Math.round(rect.left + padding.left)}px`)
+  }
+  const clearFreeZone = () => {
+    for (const name of FREE_ZONE_VARS) document.documentElement.style.removeProperty(name)
+  }
+
   const rayRadiusPx = () => {
     const c = map.getContainer()
-    const minSide = Math.min(c.clientWidth || 200, c.clientHeight || 200)
+    const w = (c.clientWidth || 200) - padding.left - padding.right
+    const h = (c.clientHeight || 200) - padding.top - padding.bottom
+    const minSide = Math.max(120, Math.min(w, h))
     return Math.max(56, Math.min(240, minSide * (layout === 'mini' ? 0.34 : 0.3)))
   }
 
@@ -460,23 +563,33 @@ export function attachImmersiveMapDock(
     setSourceData(SRC_RAYS, { type: 'FeatureCollection', features: rays })
   }
 
-  /** Keep the tripod inside the central zone; mini stays centered. */
+  /**
+   * Keep the tripod inside the central part of the map area the chrome leaves
+   * visible; the mini stays centered.
+   */
   const follow = (view: ImmersiveViewSnapshot, moved: boolean) => {
     if (!moved || coneDrag) return
     const c = map.getContainer()
     const w = c.clientWidth
     const h = c.clientHeight
     if (w < 8 || h < 8) return
-    const p = map.project([view.lon, view.lat])
-    const mx = w * FOLLOW_MARGIN
-    const my = h * FOLLOW_MARGIN
-    const inside = p.x >= mx && p.x <= w - mx && p.y >= my && p.y <= h - my
-    if (inside && layout !== 'mini') return
     if (layout === 'mini') {
-      map.jumpTo({ center: [view.lon, view.lat] })
+      map.jumpTo({ center: [view.lon, view.lat], padding: ZERO_PADDING })
       return
     }
-    map.easeTo({ center: [view.lon, view.lat], duration: 450, essential: true })
+    const pad = measurePadding()
+    const freeW = w - pad.left - pad.right
+    const freeH = h - pad.top - pad.bottom
+    const p = map.project([view.lon, view.lat])
+    const mx = freeW * FOLLOW_MARGIN
+    const my = freeH * FOLLOW_MARGIN
+    const inside =
+      p.x >= pad.left + mx &&
+      p.x <= w - pad.right - mx &&
+      p.y >= pad.top + my &&
+      p.y <= h - pad.bottom - my
+    if (inside) return
+    map.easeTo({ center: [view.lon, view.lat], padding: pad, duration: 450, essential: true })
   }
 
   const onView = (view: ImmersiveViewSnapshot | null) => {
@@ -494,7 +607,13 @@ export function attachImmersiveMapDock(
   const centerOnTripod = (zoom: number) => {
     const view = lastView
     if (!view) return
-    map.jumpTo({ center: [view.lon, view.lat], zoom, pitch: 0, bearing: 0 })
+    map.jumpTo({
+      center: [view.lon, view.lat],
+      zoom,
+      pitch: 0,
+      bearing: 0,
+      padding: measurePadding(),
+    })
   }
 
   const enter = () => {
@@ -502,6 +621,9 @@ export function attachImmersiveMapDock(
     snapshot = takeSnapshot()
     active = true
     map.stop()
+    // MapLibre drops its first ResizeObserver callback: a container docked
+    // right after the map was created keeps the full-screen transform.
+    map.resize()
     map.setTerrain(null)
     try {
       map.setProjection({ type: 'mercator' })
@@ -515,6 +637,7 @@ export function attachImmersiveMapDock(
       zoom: layout === 'mini' ? ZOOM_MINI : ZOOM_LARGE,
       pitch: 0,
       bearing: 0,
+      padding: measurePadding(),
     })
     map.setMaxPitch(0)
     applyInteractivity()
@@ -542,9 +665,11 @@ export function attachImmersiveMapDock(
     if (!active) return
     active = false
     removeOverlayLayers()
+    clearFreeZone()
     const snap = snapshot
     snapshot = null
     if (!snap) return
+    map.resize()
     for (const [layer, prop, value] of snap.paint) setPaint(layer, prop, value)
     for (const [layer, value] of snap.visibility) setVisibility(layer, value)
     map.setMaxPitch(snap.maxPitch)
@@ -559,6 +684,7 @@ export function attachImmersiveMapDock(
       zoom: snap.zoom,
       pitch: snap.pitch,
       bearing: snap.bearing,
+      padding: snap.padding,
     })
     for (const name of HANDLERS) {
       if (snap.handlers[name]) map[name].enable()
@@ -659,7 +785,10 @@ export function attachImmersiveMapDock(
   }
 
   const onZoomEnd = () => drawOverlays()
-  const onResize = () => drawOverlays()
+  const onResize = () => {
+    if (active && lastView) follow(lastView, true)
+    drawOverlays()
+  }
 
   map.on('mousedown', onMouseDown)
   map.on('touchstart', onTouchStart)
@@ -678,6 +807,7 @@ export function attachImmersiveMapDock(
       const from = layout
       layout = next
       if (!active) return
+      map.resize()
       applyInteractivity()
       if (next === 'mini') centerOnTripod(ZOOM_MINI)
       else if (from === 'mini') centerOnTripod(ZOOM_LARGE)

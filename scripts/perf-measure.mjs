@@ -269,6 +269,7 @@ async function enterAndTimeLoad(page, cdp, site) {
         localHour: hour,
       })
       const out = {
+        t0: Math.round(t0),
         phases: {},
         firstTerrainMeshMs: null,
         captureReadyMs: null,
@@ -1018,7 +1019,26 @@ async function main() {
   console.log(`\nWrote ${args.out}`)
 }
 
-main().catch((err) => {
-  console.error(err)
-  process.exit(1)
-})
+export function setAppRoot(root) {
+  appRoot = path.resolve(root)
+}
+
+export {
+  ROOT,
+  SITES,
+  run,
+  startPreview,
+  stopPreview,
+  initScript,
+  waitHooks,
+  enterAndTimeLoad,
+  crossing,
+  round,
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err)
+    process.exit(1)
+  })
+}

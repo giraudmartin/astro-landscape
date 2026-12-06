@@ -1,0 +1,1699 @@
+{
+  "generatedAt": "2026-12-05T23:15:34.477Z",
+  "git": {
+    "ref": "perf/tile-cache",
+    "sha": "e2fb891"
+  },
+  "appVersion": "0.1.9",
+  "blockCacheStorage": false,
+  "notes": [
+    "Fresh Chromium profile per run: cold = empty HTTP cache + empty Cache Storage.",
+    "networkMb = CDP encodedDataLength of responses not served from the HTTP cache.",
+    "workerOnlyRequests = requests Playwright saw that the page CDP session did not (dedicated workers)."
+  ],
+  "runs": [
+    {
+      "site": "lacblanc:high+mirador:high+lacblanc:high",
+      "siteName": "Lac Blanc (Chamonix)",
+      "quality": "high",
+      "loads": [
+        {
+          "label": "s0_lacblanc_high",
+          "firstTerrainMeshMs": 2459,
+          "terrainUnlockedMs": 2575,
+          "terrainReadyMs": 20658,
+          "loaderHiddenMs": 2960,
+          "timedOut": false,
+          "marks": {
+            "dem-fetched": 1571,
+            "near-mesh": 1855,
+            "preview-imagery": 1872,
+            "preview-grid": 1998,
+            "preview-rings": 2209,
+            "dem-sharp": 6096,
+            "near-atlases": 7350,
+            "full-ortho": 8095,
+            "refined": 12780,
+            "adaptive": 13260,
+            "detail-discs": 17085,
+            "far-rings": 20419
+          },
+          "cdpNetMbDuringLoad": 292,
+          "totalNetworkMb": 291.9,
+          "byBucket": {
+            "other": {
+              "requests": 93,
+              "networkMb": 5.8,
+              "fromHttpCache": 0,
+              "fromNetwork": 93,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 92,
+                "400": 1
+              },
+              "duplicateUrls": 30,
+              "duplicateNetworkFetches": 31,
+              "headers": {
+                "cc=max-age=0, no-store, no-cache, must-revalidate etag=yes expires=yes": 91,
+                "cc=- etag=no expires=no": 1
+              },
+              "urlShapes": {
+                "api.open-meteo.com/v1/forecast?…": 1,
+                "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png": 91,
+                "archive-api.open-meteo.com/v1/archive?…": 1
+              },
+              "hosts": {
+                "api.open-meteo.com": 1,
+                "gibs.earthdata.nasa.gov": 91,
+                "archive-api.open-meteo.com": 1
+              }
+            },
+            "app": {
+              "requests": 8,
+              "networkMb": 25.2,
+              "fromHttpCache": 0,
+              "fromNetwork": 8,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 5
+              },
+              "duplicateUrls": 2,
+              "duplicateNetworkFetches": 3,
+              "headers": {},
+              "urlShapes": {
+                "127.0.0.1:4181/sky/tiles/manifest.json": 1,
+                "127.0.0.1:4181/models/moon-nasa-lro-topo.glb": 1,
+                "127.0.0.1:4181/light-pollution/viirs-vnl-2024-500m.cog.tif": 2,
+                "127.0.0.1:4181/assets/demSeaSpikes.worker-BNtmcpU-.js": 3,
+                "127.0.0.1:4181/sky/milkyway_globe.webp": 1
+              },
+              "hosts": {
+                "127.0.0.1:4181": 8
+              }
+            },
+            "mapterhorn": {
+              "requests": 1555,
+              "networkMb": 219.2,
+              "fromHttpCache": 40,
+              "fromNetwork": 1515,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 1555
+              },
+              "duplicateUrls": 20,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=public, max-age=604800 etag=no expires=no": 1555
+              },
+              "urlShapes": {
+                "tiles.mapterhorn.com/N/N/N.webp": 1555
+              },
+              "hosts": {
+                "tiles.mapterhorn.com": 1555
+              }
+            },
+            "esri": {
+              "requests": 2695,
+              "networkMb": 41.8,
+              "fromHttpCache": 0,
+              "fromNetwork": 2695,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 2695
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=max-age=86400 etag=yes expires=no": 2695
+              },
+              "urlShapes": {
+                "server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/N/N/N": 2695
+              },
+              "hosts": {
+                "server.arcgisonline.com": 2695
+              }
+            }
+          },
+          "workerOnlyRequests": {
+            "mapterhorn": 413
+          },
+          "duplicateSamples": [
+            {
+              "url": "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png 8/91/132.png",
+              "times": 3,
+              "network": 3,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/265/182.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/265/181.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/266/181.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/266/182.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/264/182.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/265/183.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/2.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/3/2.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/3.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/3/3.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/1.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            }
+          ],
+          "appCounters": {
+            "netStats": {
+              "127.0.0.1:4181": {
+                "data": "25 Mo",
+                "requests": 4,
+                "failed": 0,
+                "avgWaitMs": 260,
+                "statuses": {
+                  "200": 4
+                }
+              },
+              "server.arcgisonline.com": {
+                "data": "41 Mo",
+                "requests": 2703,
+                "failed": 0,
+                "avgWaitMs": 28,
+                "statuses": {
+                  "200": 2703
+                }
+              },
+              "tiles.mapterhorn.com": {
+                "data": "224 Mo",
+                "requests": 1555,
+                "failed": 0,
+                "avgWaitMs": 59,
+                "statuses": {
+                  "200": 1555
+                }
+              },
+              "gibs.earthdata.nasa.gov": {
+                "data": "5.7 Mo",
+                "requests": 91,
+                "failed": 0,
+                "avgWaitMs": 408,
+                "statuses": {
+                  "200": 91
+                }
+              },
+              "archive-api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 130,
+                "statuses": {
+                  "200": 1
+                }
+              },
+              "api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 1,
+                "avgWaitMs": 438,
+                "statuses": {
+                  "400": 1
+                }
+              },
+              "": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 16,
+                "statuses": {
+                  "200": 1
+                }
+              }
+            },
+            "tileCache": null
+          },
+          "storage": {
+            "usageMb": 0,
+            "quotaMb": 10240
+          }
+        },
+        {
+          "label": "s1_mirador_high",
+          "firstTerrainMeshMs": 1979,
+          "terrainUnlockedMs": 2044,
+          "terrainReadyMs": 21503,
+          "loaderHiddenMs": 2551,
+          "timedOut": false,
+          "marks": {
+            "dem-fetched": 1098,
+            "near-mesh": 1475,
+            "preview-imagery": 1530,
+            "preview-grid": 1664,
+            "preview-rings": 1816,
+            "dem-sharp": 4447,
+            "near-atlases": 7711,
+            "full-ortho": 8730,
+            "refined": 13278,
+            "adaptive": 13760,
+            "detail-discs": 18364,
+            "far-rings": 21336
+          },
+          "cdpNetMbDuringLoad": 170.1,
+          "totalNetworkMb": 170.1,
+          "byBucket": {
+            "esri": {
+              "requests": 6326,
+              "networkMb": 73.3,
+              "fromHttpCache": 20,
+              "fromNetwork": 6306,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 6326
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=max-age=86400 etag=yes expires=no": 6326
+              },
+              "urlShapes": {
+                "server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/N/N/N": 6326
+              },
+              "hosts": {
+                "server.arcgisonline.com": 6326
+              }
+            },
+            "other": {
+              "requests": 73,
+              "networkMb": 2.5,
+              "fromHttpCache": 0,
+              "fromNetwork": 73,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 72,
+                "400": 1
+              },
+              "duplicateUrls": 20,
+              "duplicateNetworkFetches": 21,
+              "headers": {
+                "cc=max-age=0, no-store, no-cache, must-revalidate etag=yes expires=yes": 71,
+                "cc=- etag=no expires=no": 1
+              },
+              "urlShapes": {
+                "api.open-meteo.com/v1/forecast?…": 1,
+                "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png": 71,
+                "archive-api.open-meteo.com/v1/archive?…": 1
+              },
+              "hosts": {
+                "api.open-meteo.com": 1,
+                "gibs.earthdata.nasa.gov": 71,
+                "archive-api.open-meteo.com": 1
+              }
+            },
+            "app": {
+              "requests": 8,
+              "networkMb": 0,
+              "fromHttpCache": 0,
+              "fromNetwork": 8,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 4,
+                "206": 1
+              },
+              "duplicateUrls": 2,
+              "duplicateNetworkFetches": 3,
+              "headers": {},
+              "urlShapes": {
+                "127.0.0.1:4181/sky/tiles/manifest.json": 1,
+                "127.0.0.1:4181/models/moon-nasa-lro-topo.glb": 1,
+                "127.0.0.1:4181/light-pollution/viirs-vnl-2024-500m.cog.tif": 2,
+                "127.0.0.1:4181/assets/demSeaSpikes.worker-BNtmcpU-.js": 3,
+                "127.0.0.1:4181/sky/milkyway_globe.webp": 1
+              },
+              "hosts": {
+                "127.0.0.1:4181": 8
+              }
+            },
+            "mapterhorn": {
+              "requests": 1059,
+              "networkMb": 94.3,
+              "fromHttpCache": 130,
+              "fromNetwork": 929,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 1004,
+                "404": 55
+              },
+              "duplicateUrls": 19,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=public, max-age=604800 etag=no expires=no": 1004
+              },
+              "urlShapes": {
+                "tiles.mapterhorn.com/N/N/N.webp": 1059
+              },
+              "hosts": {
+                "tiles.mapterhorn.com": 1059
+              }
+            }
+          },
+          "workerOnlyRequests": {
+            "mapterhorn": 628
+          },
+          "duplicateSamples": [
+            {
+              "url": "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png 8/106/115.png",
+              "times": 3,
+              "network": 3,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/230/213.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/230/212.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/231/213.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/231/212.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/229/213.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/229/212.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/230/214.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/2.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/3/2.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/3.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/3/3.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            }
+          ],
+          "appCounters": {
+            "netStats": {
+              "127.0.0.1:4181": {
+                "data": "0.0 Mo",
+                "requests": 4,
+                "failed": 0,
+                "avgWaitMs": 61,
+                "statuses": {
+                  "200": 3,
+                  "206": 1
+                }
+              },
+              "server.arcgisonline.com": {
+                "data": "71 Mo",
+                "requests": 6334,
+                "failed": 0,
+                "avgWaitMs": 25,
+                "statuses": {
+                  "200": 6334
+                }
+              },
+              "tiles.mapterhorn.com": {
+                "data": "98 Mo",
+                "requests": 1059,
+                "failed": 55,
+                "avgWaitMs": 38,
+                "statuses": {
+                  "200": 1004,
+                  "404": 55
+                }
+              },
+              "archive-api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 50,
+                "statuses": {
+                  "200": 1
+                }
+              },
+              "gibs.earthdata.nasa.gov": {
+                "data": "2.5 Mo",
+                "requests": 71,
+                "failed": 0,
+                "avgWaitMs": 274,
+                "statuses": {
+                  "200": 71
+                }
+              },
+              "api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 1,
+                "avgWaitMs": 152,
+                "statuses": {
+                  "400": 1
+                }
+              },
+              "": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 11,
+                "statuses": {
+                  "200": 1
+                }
+              }
+            },
+            "tileCache": null
+          },
+          "storage": {
+            "usageMb": 0,
+            "quotaMb": 10240
+          }
+        },
+        {
+          "label": "s2_lacblanc_high",
+          "firstTerrainMeshMs": 2120,
+          "terrainUnlockedMs": 2229,
+          "terrainReadyMs": 19325,
+          "loaderHiddenMs": 2727,
+          "timedOut": false,
+          "marks": {
+            "dem-fetched": 1222,
+            "near-mesh": 1638,
+            "preview-imagery": 1662,
+            "preview-grid": 1813,
+            "preview-rings": 1968,
+            "dem-sharp": 4692,
+            "near-atlases": 5341,
+            "full-ortho": 7089,
+            "refined": 12202,
+            "adaptive": 12684,
+            "detail-discs": 16165,
+            "far-rings": 19171
+          },
+          "cdpNetMbDuringLoad": 5.8,
+          "totalNetworkMb": 5.8,
+          "byBucket": {
+            "esri": {
+              "requests": 2695,
+              "networkMb": 0,
+              "fromHttpCache": 2695,
+              "fromNetwork": 0,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 2695
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=max-age=86400 etag=yes expires=no": 2695
+              },
+              "urlShapes": {
+                "server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/N/N/N": 2695
+              },
+              "hosts": {
+                "server.arcgisonline.com": 2695
+              }
+            },
+            "other": {
+              "requests": 92,
+              "networkMb": 5.8,
+              "fromHttpCache": 0,
+              "fromNetwork": 92,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 91,
+                "400": 1
+              },
+              "duplicateUrls": 29,
+              "duplicateNetworkFetches": 30,
+              "headers": {
+                "cc=max-age=0, no-store, no-cache, must-revalidate etag=yes expires=yes": 90,
+                "cc=- etag=no expires=no": 1
+              },
+              "urlShapes": {
+                "api.open-meteo.com/v1/forecast?…": 1,
+                "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png": 90,
+                "archive-api.open-meteo.com/v1/archive?…": 1
+              },
+              "hosts": {
+                "api.open-meteo.com": 1,
+                "gibs.earthdata.nasa.gov": 90,
+                "archive-api.open-meteo.com": 1
+              }
+            },
+            "app": {
+              "requests": 8,
+              "networkMb": 0,
+              "fromHttpCache": 0,
+              "fromNetwork": 8,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 3,
+                "206": 1,
+                "304": 1
+              },
+              "duplicateUrls": 2,
+              "duplicateNetworkFetches": 3,
+              "headers": {},
+              "urlShapes": {
+                "127.0.0.1:4181/sky/tiles/manifest.json": 1,
+                "127.0.0.1:4181/models/moon-nasa-lro-topo.glb": 1,
+                "127.0.0.1:4181/light-pollution/viirs-vnl-2024-500m.cog.tif": 2,
+                "127.0.0.1:4181/assets/demSeaSpikes.worker-BNtmcpU-.js": 3,
+                "127.0.0.1:4181/sky/milkyway_globe.webp": 1
+              },
+              "hosts": {
+                "127.0.0.1:4181": 8
+              }
+            },
+            "mapterhorn": {
+              "requests": 1555,
+              "networkMb": 0,
+              "fromHttpCache": 1555,
+              "fromNetwork": 0,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 1555
+              },
+              "duplicateUrls": 20,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=public, max-age=604800 etag=no expires=no": 1555
+              },
+              "urlShapes": {
+                "tiles.mapterhorn.com/N/N/N.webp": 1555
+              },
+              "hosts": {
+                "tiles.mapterhorn.com": 1555
+              }
+            }
+          },
+          "workerOnlyRequests": {
+            "mapterhorn": 399
+          },
+          "duplicateSamples": [
+            {
+              "url": "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png 8/91/132.png",
+              "times": 3,
+              "network": 3,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/265/182.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/265/181.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/266/181.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/266/182.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/264/182.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/265/183.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/264/181.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/266/183.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/2.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/3/2.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/3.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            }
+          ],
+          "appCounters": {
+            "netStats": {
+              "127.0.0.1:4181": {
+                "data": "0.0 Mo",
+                "requests": 4,
+                "failed": 0,
+                "avgWaitMs": 221,
+                "statuses": {
+                  "200": 3,
+                  "206": 1
+                }
+              },
+              "server.arcgisonline.com": {
+                "data": "41 Mo",
+                "requests": 2703,
+                "failed": 0,
+                "avgWaitMs": 12,
+                "statuses": {
+                  "200": 2703
+                }
+              },
+              "tiles.mapterhorn.com": {
+                "data": "224 Mo",
+                "requests": 1555,
+                "failed": 0,
+                "avgWaitMs": 31,
+                "statuses": {
+                  "200": 1555
+                }
+              },
+              "archive-api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 40,
+                "statuses": {
+                  "200": 1
+                }
+              },
+              "gibs.earthdata.nasa.gov": {
+                "data": "5.7 Mo",
+                "requests": 90,
+                "failed": 0,
+                "avgWaitMs": 251,
+                "statuses": {
+                  "200": 90
+                }
+              },
+              "api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 1,
+                "avgWaitMs": 352,
+                "statuses": {
+                  "400": 1
+                }
+              },
+              "": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 25,
+                "statuses": {
+                  "200": 1
+                }
+              }
+            },
+            "tileCache": null
+          },
+          "storage": {
+            "usageMb": 0,
+            "quotaMb": 10240
+          }
+        }
+      ]
+    },
+    {
+      "site": "mirador:high+lacblanc:high+mirador:high",
+      "siteName": "Mirador del Rio",
+      "quality": "high",
+      "loads": [
+        {
+          "label": "s0_mirador_high",
+          "firstTerrainMeshMs": 2450,
+          "terrainUnlockedMs": 2514,
+          "terrainReadyMs": 22940,
+          "loaderHiddenMs": 3005,
+          "timedOut": false,
+          "marks": {
+            "dem-fetched": 1545,
+            "near-mesh": 1860,
+            "preview-imagery": 1900,
+            "preview-grid": 2044,
+            "preview-rings": 2212,
+            "dem-sharp": 4772,
+            "near-atlases": 8297,
+            "full-ortho": 9299,
+            "refined": 14289,
+            "adaptive": 14788,
+            "detail-discs": 19654,
+            "far-rings": 22689
+          },
+          "cdpNetMbDuringLoad": 197.3,
+          "totalNetworkMb": 197.3,
+          "byBucket": {
+            "esri": {
+              "requests": 6334,
+              "networkMb": 73.6,
+              "fromHttpCache": 0,
+              "fromNetwork": 6334,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 6334
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=max-age=86400 etag=yes expires=no": 6334
+              },
+              "urlShapes": {
+                "server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/N/N/N": 6334
+              },
+              "hosts": {
+                "server.arcgisonline.com": 6334
+              }
+            },
+            "other": {
+              "requests": 74,
+              "networkMb": 2.6,
+              "fromHttpCache": 0,
+              "fromNetwork": 74,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 73,
+                "400": 1
+              },
+              "duplicateUrls": 21,
+              "duplicateNetworkFetches": 22,
+              "headers": {
+                "cc=max-age=0, no-store, no-cache, must-revalidate etag=yes expires=yes": 72,
+                "cc=- etag=no expires=no": 1
+              },
+              "urlShapes": {
+                "api.open-meteo.com/v1/forecast?…": 1,
+                "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png": 72,
+                "archive-api.open-meteo.com/v1/archive?…": 1
+              },
+              "hosts": {
+                "api.open-meteo.com": 1,
+                "gibs.earthdata.nasa.gov": 72,
+                "archive-api.open-meteo.com": 1
+              }
+            },
+            "app": {
+              "requests": 8,
+              "networkMb": 25.2,
+              "fromHttpCache": 0,
+              "fromNetwork": 8,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 5
+              },
+              "duplicateUrls": 2,
+              "duplicateNetworkFetches": 3,
+              "headers": {},
+              "urlShapes": {
+                "127.0.0.1:4181/sky/tiles/manifest.json": 1,
+                "127.0.0.1:4181/models/moon-nasa-lro-topo.glb": 1,
+                "127.0.0.1:4181/light-pollution/viirs-vnl-2024-500m.cog.tif": 2,
+                "127.0.0.1:4181/assets/demSeaSpikes.worker-BNtmcpU-.js": 3,
+                "127.0.0.1:4181/sky/milkyway_globe.webp": 1
+              },
+              "hosts": {
+                "127.0.0.1:4181": 8
+              }
+            },
+            "mapterhorn": {
+              "requests": 1059,
+              "networkMb": 96,
+              "fromHttpCache": 115,
+              "fromNetwork": 944,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 1004,
+                "404": 55
+              },
+              "duplicateUrls": 19,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=public, max-age=604800 etag=no expires=no": 1004
+              },
+              "urlShapes": {
+                "tiles.mapterhorn.com/N/N/N.webp": 1059
+              },
+              "hosts": {
+                "tiles.mapterhorn.com": 1059
+              }
+            }
+          },
+          "workerOnlyRequests": {
+            "mapterhorn": 635
+          },
+          "duplicateSamples": [
+            {
+              "url": "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png 8/106/115.png",
+              "times": 3,
+              "network": 3,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/230/213.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/230/212.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/231/213.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/231/212.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/229/213.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/229/212.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/230/214.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/2.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/3/2.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/3.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/3/3.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            }
+          ],
+          "appCounters": {
+            "netStats": {
+              "127.0.0.1:4181": {
+                "data": "25 Mo",
+                "requests": 4,
+                "failed": 0,
+                "avgWaitMs": 218,
+                "statuses": {
+                  "200": 4
+                }
+              },
+              "server.arcgisonline.com": {
+                "data": "71 Mo",
+                "requests": 6334,
+                "failed": 0,
+                "avgWaitMs": 26,
+                "statuses": {
+                  "200": 6334
+                }
+              },
+              "tiles.mapterhorn.com": {
+                "data": "98 Mo",
+                "requests": 1059,
+                "failed": 55,
+                "avgWaitMs": 41,
+                "statuses": {
+                  "200": 1004,
+                  "404": 55
+                }
+              },
+              "gibs.earthdata.nasa.gov": {
+                "data": "2.5 Mo",
+                "requests": 72,
+                "failed": 0,
+                "avgWaitMs": 429,
+                "statuses": {
+                  "200": 72
+                }
+              },
+              "archive-api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 110,
+                "statuses": {
+                  "200": 1
+                }
+              },
+              "api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 1,
+                "avgWaitMs": 406,
+                "statuses": {
+                  "400": 1
+                }
+              },
+              "": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 8,
+                "statuses": {
+                  "200": 1
+                }
+              }
+            },
+            "tileCache": null
+          },
+          "storage": {
+            "usageMb": 0,
+            "quotaMb": 10240
+          }
+        },
+        {
+          "label": "s1_lacblanc_high",
+          "firstTerrainMeshMs": 2137,
+          "terrainUnlockedMs": 2203,
+          "terrainReadyMs": 20429,
+          "loaderHiddenMs": 2741,
+          "timedOut": false,
+          "marks": {
+            "dem-fetched": 1208,
+            "near-mesh": 1622,
+            "preview-imagery": 1650,
+            "preview-grid": 1799,
+            "preview-rings": 1988,
+            "dem-sharp": 5330,
+            "near-atlases": 7056,
+            "full-ortho": 7880,
+            "refined": 12688,
+            "adaptive": 13079,
+            "detail-discs": 16911,
+            "far-rings": 20274
+          },
+          "cdpNetMbDuringLoad": 264.5,
+          "totalNetworkMb": 264.5,
+          "byBucket": {
+            "esri": {
+              "requests": 2695,
+              "networkMb": 41.6,
+              "fromHttpCache": 20,
+              "fromNetwork": 2675,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 2695
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=max-age=86400 etag=yes expires=no": 2695
+              },
+              "urlShapes": {
+                "server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/N/N/N": 2695
+              },
+              "hosts": {
+                "server.arcgisonline.com": 2695
+              }
+            },
+            "other": {
+              "requests": 92,
+              "networkMb": 5.8,
+              "fromHttpCache": 0,
+              "fromNetwork": 92,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 91,
+                "400": 1
+              },
+              "duplicateUrls": 29,
+              "duplicateNetworkFetches": 30,
+              "headers": {
+                "cc=max-age=0, no-store, no-cache, must-revalidate etag=yes expires=yes": 90,
+                "cc=- etag=no expires=no": 1
+              },
+              "urlShapes": {
+                "api.open-meteo.com/v1/forecast?…": 1,
+                "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png": 90,
+                "archive-api.open-meteo.com/v1/archive?…": 1
+              },
+              "hosts": {
+                "api.open-meteo.com": 1,
+                "gibs.earthdata.nasa.gov": 90,
+                "archive-api.open-meteo.com": 1
+              }
+            },
+            "app": {
+              "requests": 8,
+              "networkMb": 0,
+              "fromHttpCache": 0,
+              "fromNetwork": 8,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 4,
+                "206": 1
+              },
+              "duplicateUrls": 2,
+              "duplicateNetworkFetches": 3,
+              "headers": {},
+              "urlShapes": {
+                "127.0.0.1:4181/sky/tiles/manifest.json": 1,
+                "127.0.0.1:4181/models/moon-nasa-lro-topo.glb": 1,
+                "127.0.0.1:4181/light-pollution/viirs-vnl-2024-500m.cog.tif": 2,
+                "127.0.0.1:4181/assets/demSeaSpikes.worker-BNtmcpU-.js": 3,
+                "127.0.0.1:4181/sky/milkyway_globe.webp": 1
+              },
+              "hosts": {
+                "127.0.0.1:4181": 8
+              }
+            },
+            "mapterhorn": {
+              "requests": 1555,
+              "networkMb": 217.1,
+              "fromHttpCache": 57,
+              "fromNetwork": 1498,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 1555
+              },
+              "duplicateUrls": 20,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=public, max-age=604800 etag=no expires=no": 1555
+              },
+              "urlShapes": {
+                "tiles.mapterhorn.com/N/N/N.webp": 1555
+              },
+              "hosts": {
+                "tiles.mapterhorn.com": 1555
+              }
+            }
+          },
+          "workerOnlyRequests": {
+            "mapterhorn": 402
+          },
+          "duplicateSamples": [
+            {
+              "url": "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png 8/91/132.png",
+              "times": 3,
+              "network": 3,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/265/182.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/265/181.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/266/181.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/266/182.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/264/182.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/265/183.webp",
+              "times": 2,
+              "network": 1,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/2.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/3/2.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/3.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/3/3.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/1.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            }
+          ],
+          "appCounters": {
+            "netStats": {
+              "127.0.0.1:4181": {
+                "data": "0.0 Mo",
+                "requests": 4,
+                "failed": 0,
+                "avgWaitMs": 67,
+                "statuses": {
+                  "200": 3,
+                  "206": 1
+                }
+              },
+              "server.arcgisonline.com": {
+                "data": "41 Mo",
+                "requests": 2703,
+                "failed": 0,
+                "avgWaitMs": 27,
+                "statuses": {
+                  "200": 2703
+                }
+              },
+              "tiles.mapterhorn.com": {
+                "data": "224 Mo",
+                "requests": 1555,
+                "failed": 0,
+                "avgWaitMs": 44,
+                "statuses": {
+                  "200": 1555
+                }
+              },
+              "archive-api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 48,
+                "statuses": {
+                  "200": 1
+                }
+              },
+              "gibs.earthdata.nasa.gov": {
+                "data": "5.7 Mo",
+                "requests": 90,
+                "failed": 0,
+                "avgWaitMs": 267,
+                "statuses": {
+                  "200": 90
+                }
+              },
+              "api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 1,
+                "avgWaitMs": 217,
+                "statuses": {
+                  "400": 1
+                }
+              },
+              "": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 10,
+                "statuses": {
+                  "200": 1
+                }
+              }
+            },
+            "tileCache": null
+          },
+          "storage": {
+            "usageMb": 0,
+            "quotaMb": 10240
+          }
+        },
+        {
+          "label": "s2_mirador_high",
+          "firstTerrainMeshMs": 2210,
+          "terrainUnlockedMs": 2289,
+          "terrainReadyMs": 21157,
+          "loaderHiddenMs": 2829,
+          "timedOut": false,
+          "marks": {
+            "dem-fetched": 1328,
+            "near-mesh": 1719,
+            "preview-imagery": 1736,
+            "preview-grid": 1880,
+            "preview-rings": 2030,
+            "dem-sharp": 4242,
+            "near-atlases": 7009,
+            "full-ortho": 8176,
+            "refined": 13151,
+            "adaptive": 13559,
+            "detail-discs": 17972,
+            "far-rings": 21000
+          },
+          "cdpNetMbDuringLoad": 2.6,
+          "totalNetworkMb": 2.6,
+          "byBucket": {
+            "other": {
+              "requests": 73,
+              "networkMb": 2.5,
+              "fromHttpCache": 0,
+              "fromNetwork": 73,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 72,
+                "400": 1
+              },
+              "duplicateUrls": 20,
+              "duplicateNetworkFetches": 21,
+              "headers": {
+                "cc=max-age=0, no-store, no-cache, must-revalidate etag=yes expires=yes": 71,
+                "cc=- etag=no expires=no": 1
+              },
+              "urlShapes": {
+                "api.open-meteo.com/v1/forecast?…": 1,
+                "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png": 71,
+                "archive-api.open-meteo.com/v1/archive?…": 1
+              },
+              "hosts": {
+                "api.open-meteo.com": 1,
+                "gibs.earthdata.nasa.gov": 71,
+                "archive-api.open-meteo.com": 1
+              }
+            },
+            "app": {
+              "requests": 8,
+              "networkMb": 0,
+              "fromHttpCache": 0,
+              "fromNetwork": 8,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 4,
+                "206": 1
+              },
+              "duplicateUrls": 2,
+              "duplicateNetworkFetches": 3,
+              "headers": {},
+              "urlShapes": {
+                "127.0.0.1:4181/sky/tiles/manifest.json": 1,
+                "127.0.0.1:4181/models/moon-nasa-lro-topo.glb": 1,
+                "127.0.0.1:4181/light-pollution/viirs-vnl-2024-500m.cog.tif": 2,
+                "127.0.0.1:4181/assets/demSeaSpikes.worker-BNtmcpU-.js": 3,
+                "127.0.0.1:4181/sky/milkyway_globe.webp": 1
+              },
+              "hosts": {
+                "127.0.0.1:4181": 8
+              }
+            },
+            "mapterhorn": {
+              "requests": 1059,
+              "networkMb": 0,
+              "fromHttpCache": 1004,
+              "fromNetwork": 55,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 1004,
+                "404": 55
+              },
+              "duplicateUrls": 19,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=public, max-age=604800 etag=no expires=no": 1004
+              },
+              "urlShapes": {
+                "tiles.mapterhorn.com/N/N/N.webp": 1059
+              },
+              "hosts": {
+                "tiles.mapterhorn.com": 1059
+              }
+            },
+            "esri": {
+              "requests": 6326,
+              "networkMb": 0,
+              "fromHttpCache": 6326,
+              "fromNetwork": 0,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 6326
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=max-age=86400 etag=yes expires=no": 6326
+              },
+              "urlShapes": {
+                "server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/N/N/N": 6326
+              },
+              "hosts": {
+                "server.arcgisonline.com": 6326
+              }
+            }
+          },
+          "workerOnlyRequests": {
+            "mapterhorn": 655
+          },
+          "duplicateSamples": [
+            {
+              "url": "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png 8/106/115.png",
+              "times": 3,
+              "network": 3,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/230/213.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/230/212.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/231/213.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/231/212.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/229/213.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/229/212.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 9/230/214.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/2.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/3/2.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/4/3.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            },
+            {
+              "url": "tiles.mapterhorn.com/N/N/N.webp 3/3/3.webp",
+              "times": 2,
+              "network": 0,
+              "canceled": 0
+            }
+          ],
+          "appCounters": {
+            "netStats": {
+              "127.0.0.1:4181": {
+                "data": "0.0 Mo",
+                "requests": 4,
+                "failed": 0,
+                "avgWaitMs": 243,
+                "statuses": {
+                  "200": 3,
+                  "206": 1
+                }
+              },
+              "server.arcgisonline.com": {
+                "data": "71 Mo",
+                "requests": 6334,
+                "failed": 0,
+                "avgWaitMs": 8,
+                "statuses": {
+                  "200": 6334
+                }
+              },
+              "tiles.mapterhorn.com": {
+                "data": "98 Mo",
+                "requests": 1059,
+                "failed": 55,
+                "avgWaitMs": 23,
+                "statuses": {
+                  "200": 1004,
+                  "404": 55
+                }
+              },
+              "gibs.earthdata.nasa.gov": {
+                "data": "2.5 Mo",
+                "requests": 71,
+                "failed": 0,
+                "avgWaitMs": 303,
+                "statuses": {
+                  "200": 71
+                }
+              },
+              "archive-api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 67,
+                "statuses": {
+                  "200": 1
+                }
+              },
+              "api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 1,
+                "avgWaitMs": 387,
+                "statuses": {
+                  "400": 1
+                }
+              },
+              "": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 10,
+                "statuses": {
+                  "200": 1
+                }
+              }
+            },
+            "tileCache": null
+          },
+          "storage": {
+            "usageMb": 0,
+            "quotaMb": 10240
+          }
+        }
+      ]
+    }
+  ],
+  "summary": [
+    {
+      "site": "lacblanc:high+mirador:high+lacblanc:high",
+      "quality": "high",
+      "s0_lacblanc_highNetMb": 291.9,
+      "s0_lacblanc_highUnlockedMs": 2575,
+      "s0_lacblanc_highReadyMs": 20658,
+      "s1_mirador_highNetMb": 170.1,
+      "s1_mirador_highUnlockedMs": 2044,
+      "s1_mirador_highReadyMs": 21503,
+      "s2_lacblanc_highNetMb": 5.8,
+      "s2_lacblanc_highUnlockedMs": 2229,
+      "s2_lacblanc_highReadyMs": 19325
+    },
+    {
+      "site": "mirador:high+lacblanc:high+mirador:high",
+      "quality": "high",
+      "s0_mirador_highNetMb": 197.3,
+      "s0_mirador_highUnlockedMs": 2514,
+      "s0_mirador_highReadyMs": 22940,
+      "s1_lacblanc_highNetMb": 264.5,
+      "s1_lacblanc_highUnlockedMs": 2203,
+      "s1_lacblanc_highReadyMs": 20429,
+      "s2_mirador_highNetMb": 2.6,
+      "s2_mirador_highUnlockedMs": 2289,
+      "s2_mirador_highReadyMs": 21157
+    }
+  ]
+}

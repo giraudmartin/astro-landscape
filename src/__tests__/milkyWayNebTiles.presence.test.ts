@@ -10,7 +10,7 @@ describe('shipping milky-way tiles', () => {
     expect(MILKY_WAY_TILE_LAYER).toBe('milkyway')
   })
 
-  it('manifest lists milkyway from enhanced_3 EXR', () => {
+  it('manifest lists milkyway from enhanced_5 EXR', () => {
     const manifest = JSON.parse(
       readFileSync(join(root, 'manifest.json'), 'utf8'),
     ) as {
@@ -18,7 +18,7 @@ describe('shipping milky-way tiles', () => {
     }
     expect(manifest.layers.milkyway).toBeTruthy()
     expect(manifest.layers['milkyway-neb']).toBeUndefined()
-    expect(String(manifest.layers.milkyway.source)).toMatch(/enhanced_3/i)
+    expect(String(manifest.layers.milkyway.source)).toMatch(/enhanced_5/i)
   })
 
   it('ships z0+z1 EXRs', () => {

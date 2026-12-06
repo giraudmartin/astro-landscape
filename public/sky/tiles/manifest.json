@@ -7,13 +7,13 @@
   "layers": {
     "milkyway": {
       "layer": "milkyway",
-      "source": "milkyway_2020_32k_enhanced_3.exr",
+      "source": "milkyway_2020_32k_enhanced_5.exr",
       "width": 32768,
       "height": 16384,
       "tileSize": 1024,
       "maxZ": 1,
       "minZ": 0,
-      "note": "NASA SVS #4851 base + Martin Giraud photo nebulae (enhanced_3)"
+      "note": "NASA SVS #4851 base + Martin Giraud photo nebulae (enhanced_5)"
     }
   }
 }

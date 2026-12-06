@@ -306,7 +306,7 @@ export function createNightSky(opts?: {
       blending: THREE.NormalBlending,
       transparent: true,
       depthTest: true,
-      cacheTag: 'milky-v14-exr',
+      cacheTag: 'milky-v16-exr',
       configureMaterial: milkyShaderHook,
     })
     if (!milkyWayTiles) {

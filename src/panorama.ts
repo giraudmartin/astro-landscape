@@ -259,6 +259,20 @@ function wrapAzimuthDeg(deg: number): number {
 
 const PANO_AIM_PITCH_MAX_DEG = 89
 
+/** Valid telephoto plans may span slightly more than the head's 178 degrees travel. */
+export function panoramaRowStepDeg(vfov: number, overlap: number, rows: number): number {
+  return Math.min(panoramaStepDeg(vfov, overlap),
+    2 * PANO_AIM_PITCH_MAX_DEG / Math.max(1, rows - 1))
+}
+
+/** Shift the whole grid at the poles so successive rows keep their spacing. */
+export function panoramaTopRowPitch(center: number, rows: number, step: number): number {
+  const span = (rows - 1) * step
+  return Math.min(PANO_AIM_PITCH_MAX_DEG, Math.max(
+    -PANO_AIM_PITCH_MAX_DEG + span, center + span / 2,
+  ))
+}
+
 /**
  * Head aim at the first and last shots (L→R, top→bottom) — the start / end
  * angles a motorized mount (e.g. Benro Polaris) needs for the sequence.
@@ -287,21 +301,14 @@ export function panoramaHeadRangeDeg(input: {
   const columns = clampPanoramaCount(input.columns, Number.POSITIVE_INFINITY)
   const rows = clampPanoramaCount(input.rows, Number.POSITIVE_INFINITY)
   const stepYaw = panoramaStepDeg(input.opticalHFovDeg, input.overlapPercent)
-  const stepPitch = panoramaStepDeg(input.opticalVFovDeg, input.overlapPercent)
+  const stepPitch = panoramaRowStepDeg(input.opticalVFovDeg, input.overlapPercent, rows)
   const midC = (columns - 1) / 2
-  const midR = (rows - 1) / 2
-  const clampPitch = (p: number) =>
-    Math.max(
-      -PANO_AIM_PITCH_MAX_DEG,
-      Math.min(PANO_AIM_PITCH_MAX_DEG, p),
-    )
-  // Same grid as PhotoFrameOverlay.shotAimYawPitch: expand symmetrically
-  // around the lock; row 0 is above the centre (higher pitch).
+  const top = panoramaTopRowPitch(input.centerPitchDeg, rows, stepPitch)
   return {
     yawStartDeg: wrapAzimuthDeg(input.centerYawDeg - midC * stepYaw),
     yawEndDeg: wrapAzimuthDeg(input.centerYawDeg + midC * stepYaw),
-    pitchStartDeg: clampPitch(input.centerPitchDeg + midR * stepPitch),
-    pitchEndDeg: clampPitch(input.centerPitchDeg - midR * stepPitch),
+    pitchStartDeg: top,
+    pitchEndDeg: top - (rows - 1) * stepPitch,
   }
 }
 

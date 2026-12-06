@@ -11,10 +11,12 @@ import {
   type ViewfinderFrameMode,
   type ViewfinderOrientation,
 } from './lensFov'
-import { getStageProjection, stelProjectEye } from './stelProjector'
+import { getStageProjection, perspectiveFovDeg, stelProjectEye } from './stelProjector'
 import {
   clampPanoramaCount,
   panoramaStepDeg,
+  panoramaTopRowPitch,
+  panoramaRowStepDeg,
   type PanoramaPlan,
   type PanoramaProjectionMode,
 } from './panorama'
@@ -413,8 +415,6 @@ type LockedPanoTile = {
   cells: Pt2[][]
   /** Outer boundary stroke pieces (broken at singularity jumps). */
   strokes: Pt2[][]
-  /** Any cell flattened for envelope / legacy consumers. */
-  polygon: Pt2[]
   center: Pt2 | null
   badge: Pt2 | null
 }
@@ -438,26 +438,6 @@ function polygonSignedArea(poly: Pt2[]): number {
 const PANO_PITCH_MAX_DEG = 89
 /** Samples per edge — curved spherical / dense optical boundaries. */
 const PANO_EDGE_SAMPLES = 32
-
-function shotAimYawPitch(
-  lockYawDeg: number,
-  lockPitchDeg: number,
-  col: number,
-  row: number,
-  midC: number,
-  midR: number,
-  stepYaw: number,
-  stepPitch: number,
-): { yaw: number; pitch: number } {
-  // Grid is ALWAYS centred on the lock/aim: adding columns/rows expands
-  // symmetrically left/right and above/below — never stacks only upward.
-  const yaw = lockYawDeg + (col - midC) * stepYaw
-  const pitch = Math.max(
-    -PANO_PITCH_MAX_DEG,
-    Math.min(PANO_PITCH_MAX_DEG, lockPitchDeg - (row - midR) * stepPitch),
-  )
-  return { yaw, pitch }
-}
 
 /** Tessellate optical frustum edges on the planar image rectangle (z=1). */
 function opticalFrustumEdgeDirs(
@@ -1028,6 +1008,18 @@ function projectOpticalFrustumMesh(
   div = PANO_MESH_DIV,
 ): Pt2[][] {
   const shot = cameraBasis(shotYawDeg, shotPitchDeg)
+  const projection = getStageProjection()
+  const radius = Math.atan(Math.hypot(tanHalfH, tanHalfV))
+  // Perspective maps each sensor edge to a line. In stereo a sampled outline
+  // is sufficient away from the antipode, where the outline would wrap.
+  if (projection === 'rectilinear' || (projection === 'stereographic' &&
+    dot(shot.forward, look.forward) > -Math.cos(radius + Math.PI / 6))) {
+    const dirs = opticalFrustumEdgeDirs(shotYawDeg, shotPitchDeg, tanHalfH,
+      tanHalfV, projection === 'rectilinear' ? 1 : PANO_EDGE_SAMPLES)
+    const outline = projectDirsToScreenPoly(dirs, look, stageW, stageH, stageVfovDeg)
+    const clipped = softClipToStage(outline, stageW, stageH)
+    return clipped.length >= 3 ? [clipped] : []
+  }
   // Denser under stereo: coarse quads = visible green triangle fans at zenith.
   const meshDiv =
     getStageProjection() === 'stereographic'
@@ -1274,21 +1266,6 @@ function projectBoundaryStrokesSplit(
   return strokes.filter((s) => s.length >= 8)
 }
 
-function flattenCells(cells: Pt2[][]): Pt2[] {
-  if (cells.length === 0) return []
-  // Representative poly for envelope: largest cell by |area|.
-  let best = cells[0]!
-  let bestA = Math.abs(polygonSignedArea(best))
-  for (let i = 1; i < cells.length; i += 1) {
-    const a = Math.abs(polygonSignedArea(cells[i]!))
-    if (a > bestA) {
-      best = cells[i]!
-      bestA = a
-    }
-  }
-  return best
-}
-
 /**
  * Panorama grid from the tripod point of view.
  * Centres step by fov×(1−overlap) in yaw/pitch (ball-head motion).
@@ -1307,6 +1284,8 @@ function projectLockedPanorama(input: {
   columns: number
   rows: number
   overlapPercent: number
+  showOverlap: boolean
+  showFrames: boolean
   projectionMode: PanoramaProjectionMode
   /** On-screen size of one photo. A cell much larger than this has wrapped. */
   frameW: number
@@ -1320,26 +1299,27 @@ function projectLockedPanorama(input: {
   const columns = clampPanoramaCount(input.columns, Number.POSITIVE_INFINITY)
   const rows = clampPanoramaCount(input.rows, Number.POSITIVE_INFINITY)
   const stepYaw = panoramaStepDeg(input.opticalHfovDeg, input.overlapPercent)
-  const stepPitch = panoramaStepDeg(input.opticalVfovDeg, input.overlapPercent)
+  const stepPitch = panoramaRowStepDeg(input.opticalVfovDeg, input.overlapPercent, rows)
   const midC = (columns - 1) / 2
-  const midR = (rows - 1) / 2
+  const top = panoramaTopRowPitch(input.lockPitchDeg, rows, stepPitch)
   const mode = input.projectionMode
+  const projection = getStageProjection()
+  const diagonal = Math.tan(perspectiveFovDeg(input.stageVfovDeg) * Math.PI / 360) *
+    Math.hypot(1, input.stageW / input.stageH)
+  const viewRadius = projection === 'rectilinear' ? Math.atan(diagonal)
+    : projection === 'stereographic' ? 2 * Math.atan(diagonal / 2) : Math.PI
+  const tileRadius = mode === 'optical' ? Math.atan(Math.hypot(tanHalfH, tanHalfV))
+    : (halfHDeg + halfVDeg) * Math.PI / 180
+  const minDot = Math.cos(Math.min(Math.PI, viewRadius + tileRadius))
 
   const tiles: LockedPanoTile[] = []
-  let index = 1
   for (let row = 0; row < rows; row += 1) {
     for (let col = 0; col < columns; col += 1) {
-      const { yaw: cyaw, pitch: cpitch } = shotAimYawPitch(
-        input.lockYawDeg,
-        input.lockPitchDeg,
-        col,
-        row,
-        midC,
-        midR,
-        stepYaw,
-        stepPitch,
-      )
+      const index = row * columns + col + 1
+      const cyaw = input.lockYawDeg + (col - midC) * stepYaw
+      const cpitch = top - row * stepPitch
       const aim = lookDirection(cyaw, cpitch)
+      if (dot(aim, look.forward) < minDot - 1e-10) continue
       const center = projectWorldDirToScreen(
         aim,
         look,
@@ -1353,14 +1333,7 @@ function projectLockedPanorama(input: {
       const pitch0 = cpitch - halfVDeg
       const pitch1 = cpitch + halfVDeg
 
-      // Recti: hide only shots aimed clearly behind the camera.
-      const aimEyeZ = dirToEye(aim, look).z
-      const rectiHidden =
-        getStageProjection() === 'rectilinear' && aimEyeZ < 0.02
-
-      const cells = rectiHidden
-        ? []
-        : mode === 'spherical'
+      const cells = mode === 'spherical'
           ? projectSphericalPatchMesh(
               yaw0,
               yaw1,
@@ -1382,7 +1355,7 @@ function projectLockedPanorama(input: {
               input.stageVfovDeg,
             )
 
-      const strokes = rectiHidden
+      const strokes = !input.showFrames
         ? []
         : getStageProjection() === 'rectilinear' && mode === 'optical'
           ? projectRectilinearOpticalStrokes(
@@ -1432,11 +1405,9 @@ function projectLockedPanorama(input: {
         pitch: cpitch,
         cells,
         strokes,
-        polygon: flattenCells(cells),
         center,
         badge,
       })
-      index += 1
     }
   }
 
@@ -1446,6 +1417,7 @@ function projectLockedPanorama(input: {
    * - optical → sky inside BOTH sensor frustums (must match white optical frames)
    */
   const overlaps: LockedPanoOverlap[] = []
+  if (!input.showOverlap) return { tiles, overlaps }
   const byKey = new Map(tiles.map((t) => [`${t.col},${t.row}`, t]))
 
   const overlapMeshBetween = (
@@ -1714,6 +1686,8 @@ export function PhotoFrameOverlay({
           rows: panorama.rows,
           overlapPercent: panorama.overlapPercent,
           projectionMode: panorama.projectionMode,
+          showFrames: panorama.showFrames,
+          showOverlap: panorama.showOverlap,
           frameW,
           frameH,
         })

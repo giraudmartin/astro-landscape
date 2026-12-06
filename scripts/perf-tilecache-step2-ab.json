@@ -1,0 +1,235 @@
+{
+  "generatedAt": "2026-12-06T12:36:29.998Z",
+  "notes": [
+    "Interleaved A/B on one machine: develop (e2fb891) then this branch, alternating; medians.",
+    "Each run: fresh Chromium profile, cold load then one reload."
+  ],
+  "sites": {
+    "mirador:high": {
+      "develop": {
+        "coldNetMb": 197.2,
+        "coldUnlockedMs": 2545,
+        "coldReadyMs": 23353,
+        "warm1NetMb": 2.6,
+        "warm1UnlockedMs": 2387,
+        "warm1ReadyMs": 23680,
+        "runs": [
+          {
+            "coldNetMb": 197.2,
+            "coldUnlockedMs": 2545,
+            "coldReadyMs": 23353,
+            "warm1NetMb": 2.6,
+            "warm1UnlockedMs": 2387,
+            "warm1ReadyMs": 23680
+          },
+          {
+            "coldNetMb": 197.2,
+            "coldUnlockedMs": 4064,
+            "coldReadyMs": 27220,
+            "warm1NetMb": 2.6,
+            "warm1UnlockedMs": 2792,
+            "warm1ReadyMs": 24587
+          },
+          {
+            "coldNetMb": 197.2,
+            "coldUnlockedMs": 2458,
+            "coldReadyMs": 21573,
+            "warm1NetMb": 2.6,
+            "warm1UnlockedMs": 1729,
+            "warm1ReadyMs": 20383
+          }
+        ]
+      },
+      "step2": {
+        "coldNetMb": 196.6,
+        "coldUnlockedMs": 2479,
+        "coldReadyMs": 23225,
+        "warm1NetMb": 0,
+        "warm1UnlockedMs": 2511,
+        "warm1ReadyMs": 20164,
+        "runs": [
+          {
+            "coldNetMb": 196.6,
+            "coldUnlockedMs": 2474,
+            "coldReadyMs": 23225,
+            "warm1NetMb": 0,
+            "warm1UnlockedMs": 2511,
+            "warm1ReadyMs": 20164
+          },
+          {
+            "coldNetMb": 196.7,
+            "coldUnlockedMs": 2956,
+            "coldReadyMs": 24073,
+            "warm1NetMb": 0,
+            "warm1UnlockedMs": 2247,
+            "warm1ReadyMs": 19328
+          },
+          {
+            "coldNetMb": 196.6,
+            "coldUnlockedMs": 2479,
+            "coldReadyMs": 22928,
+            "warm1NetMb": 0,
+            "warm1UnlockedMs": 3070,
+            "warm1ReadyMs": 20770
+          }
+        ]
+      }
+    },
+    "lacblanc:high": {
+      "develop": {
+        "coldNetMb": 291.9,
+        "coldUnlockedMs": 3574,
+        "coldReadyMs": 23696,
+        "warm1NetMb": 5.8,
+        "warm1UnlockedMs": 2211,
+        "warm1ReadyMs": 20361,
+        "runs": [
+          {
+            "coldNetMb": 291.4,
+            "coldUnlockedMs": 3624,
+            "coldReadyMs": 23696,
+            "warm1NetMb": 5.8,
+            "warm1UnlockedMs": 2405,
+            "warm1ReadyMs": 22027
+          },
+          {
+            "coldNetMb": 292,
+            "coldUnlockedMs": 2948,
+            "coldReadyMs": 21016,
+            "warm1NetMb": 5.8,
+            "warm1UnlockedMs": 2159,
+            "warm1ReadyMs": 20361
+          },
+          {
+            "coldNetMb": 291.9,
+            "coldUnlockedMs": 3574,
+            "coldReadyMs": 25279,
+            "warm1NetMb": 5.8,
+            "warm1UnlockedMs": 2211,
+            "warm1ReadyMs": 20199
+          }
+        ]
+      },
+      "step2": {
+        "coldNetMb": 290.2,
+        "coldUnlockedMs": 2637,
+        "coldReadyMs": 20368,
+        "warm1NetMb": 0,
+        "warm1UnlockedMs": 2292,
+        "warm1ReadyMs": 18164,
+        "runs": [
+          {
+            "coldNetMb": 290.3,
+            "coldUnlockedMs": 2632,
+            "coldReadyMs": 22213,
+            "warm1NetMb": 0,
+            "warm1UnlockedMs": 2306,
+            "warm1ReadyMs": 18715
+          },
+          {
+            "coldNetMb": 289.9,
+            "coldUnlockedMs": 2684,
+            "coldReadyMs": 20071,
+            "warm1NetMb": 0,
+            "warm1UnlockedMs": 2292,
+            "warm1ReadyMs": 18164
+          },
+          {
+            "coldNetMb": 290.2,
+            "coldUnlockedMs": 2637,
+            "coldReadyMs": 20368,
+            "warm1NetMb": 0,
+            "warm1UnlockedMs": 1893,
+            "warm1ReadyMs": 16637
+          }
+        ]
+      }
+    },
+    "mirador:low": {
+      "develop": {
+        "coldNetMb": 39.2,
+        "coldUnlockedMs": 2313.5,
+        "coldReadyMs": 7679.5,
+        "warm1NetMb": 2.6,
+        "warm1UnlockedMs": 1976,
+        "warm1ReadyMs": 8111,
+        "runs": [
+          {
+            "coldNetMb": 38.8,
+            "coldUnlockedMs": 2267,
+            "coldReadyMs": 7539,
+            "warm1NetMb": 2.6,
+            "warm1UnlockedMs": 1831,
+            "warm1ReadyMs": 8081
+          },
+          {
+            "coldNetMb": 39.2,
+            "coldUnlockedMs": 2049,
+            "coldReadyMs": 7234,
+            "warm1NetMb": 2.6,
+            "warm1UnlockedMs": 1844,
+            "warm1ReadyMs": 7873
+          },
+          {
+            "coldNetMb": 39.1,
+            "coldUnlockedMs": 2863,
+            "coldReadyMs": 10245,
+            "warm1NetMb": 2.6,
+            "warm1UnlockedMs": 2375,
+            "warm1ReadyMs": 9661
+          },
+          {
+            "coldNetMb": 39.2,
+            "coldUnlockedMs": 2360,
+            "coldReadyMs": 7820,
+            "warm1NetMb": 2.6,
+            "warm1UnlockedMs": 2108,
+            "warm1ReadyMs": 8141
+          }
+        ]
+      },
+      "step2": {
+        "coldNetMb": 38.6,
+        "coldUnlockedMs": 2303,
+        "coldReadyMs": 7717,
+        "warm1NetMb": 0,
+        "warm1UnlockedMs": 1827,
+        "warm1ReadyMs": 7301.5,
+        "runs": [
+          {
+            "coldNetMb": 38.5,
+            "coldUnlockedMs": 2312,
+            "coldReadyMs": 7750,
+            "warm1NetMb": 0,
+            "warm1UnlockedMs": 1749,
+            "warm1ReadyMs": 7651
+          },
+          {
+            "coldNetMb": 38.5,
+            "coldUnlockedMs": 2160,
+            "coldReadyMs": 7384,
+            "warm1NetMb": 0,
+            "warm1UnlockedMs": 1690,
+            "warm1ReadyMs": 7257
+          },
+          {
+            "coldNetMb": 38.7,
+            "coldUnlockedMs": 2294,
+            "coldReadyMs": 7684,
+            "warm1NetMb": 0,
+            "warm1UnlockedMs": 1905,
+            "warm1ReadyMs": 7056
+          },
+          {
+            "coldNetMb": 38.6,
+            "coldUnlockedMs": 2474,
+            "coldReadyMs": 8167,
+            "warm1NetMb": 0,
+            "warm1UnlockedMs": 2103,
+            "warm1ReadyMs": 7346
+          }
+        ]
+      }
+    }
+  }
+}

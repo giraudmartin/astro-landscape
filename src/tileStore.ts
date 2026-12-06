@@ -48,6 +48,7 @@ const STORE_WAIT_MS = 1_500
 const WRITE_CONCURRENCY = 4
 /** Writes start once no tile fetch has been in flight for this long. */
 const WRITE_QUIET_MS = 1_500
+const WRITE_HOLD_MAX_MS = 60_000
 /**
  * Writes still queued past this (or past the disk budget, if lower) are
  * dropped: the tile is refetched next visit. Blobs, not JS heap.
@@ -83,6 +84,8 @@ type Store = {
   backend: Backend
   /** URLs known to be on disk; null = not loaded (workers), probe the backend. */
   keys: Set<string> | null
+  /** Last session ended with unindexed writes: probe the backend on index misses. */
+  probe: boolean
   misses: Map<string, number>
 }
 
@@ -111,6 +114,10 @@ const stats = {
   evicted: 0,
   evictedBytes: 0,
   adopted: 0,
+  /** This session probes the backend on index misses (previous one closed mid-drain). */
+  probing: false,
+  /** Reads served from a tile still waiting to be written. */
+  queuedHits: 0,
   /** performance.now() of the first disk write this session (0 = none yet). */
   firstWriteMs: 0,
 }
@@ -256,7 +263,7 @@ async function initStore(): Promise<Store | null> {
   // IndexedDB open, no writes (the main thread stores what it fetches).
   if (typeof document === 'undefined') {
     const backend = await openCacheBackend()
-    return backend ? { db: null, backend, keys: null, misses: new Map() } : null
+    return backend ? { db: null, backend, keys: null, probe: true, misses: new Map() } : null
   }
   const [db, cacheBackend] = await Promise.all([openDb(), openCacheBackend()])
   if (!db) return null
@@ -272,7 +279,57 @@ async function initStore(): Promise<Store | null> {
   stats.backend = backend.kind
   stats.openMs = Math.round(performance.now() - t0)
   stats.openedAtMs = Math.round(performance.now())
-  return { db, backend, keys: new Set(k as string[]), misses }
+  const probe = readDirty()
+  stats.probing = probe
+  // Ours to clear once the idle pass re-indexed the orphans.
+  dirtyMarked ||= probe
+  return { db, backend, keys: new Set(k as string[]), probe, misses }
+}
+
+/**
+ * Set while writes or their metadata are pending, cleared once all landed:
+ * still set at startup → the previous page closed mid-drain.
+ */
+const DIRTY_KEY = `${TILE_CACHE_NAME}:dirty`
+let dirtyMarked = false
+/** Metadata transactions not committed yet. */
+let metaFlushes = 0
+
+function localStore(): Storage | null {
+  try {
+    return (globalThis as { localStorage?: Storage }).localStorage ?? null
+  } catch {
+    return null
+  }
+}
+
+function readDirty(): boolean {
+  try {
+    return localStore()?.getItem(DIRTY_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markDirty() {
+  if (dirtyMarked) return
+  dirtyMarked = true
+  try {
+    localStore()?.setItem(DIRTY_KEY, '1')
+  } catch {
+    /* quota / disabled: probing stays off, the idle pass still re-indexes */
+  }
+}
+
+function markCleanIfIdle() {
+  if (!dirtyMarked || writeQueue.length > 0 || activeWrites.size > 0) return
+  if (pendingMeta.size > 0 || metaFlushes > 0) return
+  dirtyMarked = false
+  try {
+    localStore()?.removeItem(DIRTY_KEY)
+  } catch {
+    /* ignore */
+  }
 }
 
 function getStore(): Promise<Store | null> {
@@ -310,11 +367,15 @@ function scheduleMetaFlush(store: MainStore) {
 }
 
 async function flushMeta(store: MainStore): Promise<void> {
-  if (pendingMeta.size === 0 && pendingMiss.size === 0) return
+  if (pendingMeta.size === 0 && pendingMiss.size === 0) {
+    markCleanIfIdle()
+    return
+  }
   const meta = [...pendingMeta.values()]
   const miss = [...pendingMiss.values()]
   pendingMeta.clear()
   pendingMiss.clear()
+  metaFlushes++
   try {
     const tx = store.db.transaction(['meta', 'miss'], 'readwrite')
     const metaStore = tx.objectStore('meta')
@@ -324,7 +385,11 @@ async function flushMeta(store: MainStore): Promise<void> {
     await idbDone(tx)
   } catch {
     /* metadata is advisory: a lost record only weakens LRU order */
+    return
+  } finally {
+    metaFlushes--
   }
+  markCleanIfIdle()
 }
 
 function touch(store: MainStore, url: string, source: TileSource, bytes: number, storedAt: number) {
@@ -348,28 +413,49 @@ const writeQueue: WriteJob[] = []
 const activeWrites = new Set<Promise<void>>()
 let pendingWriteBytes = 0
 
-const queuedUrls = new Set<string>()
+/** Tiles fetched but not on disk yet (queued or being written): later reads use these. */
+const queuedBlobs = new Map<string, Blob>()
 /** Tile fetches in flight on this thread; writes wait for the network to go quiet. */
 let netInFlight = 0
 let lastNetEnd = 0
 let pumpTimer: ReturnType<typeof setTimeout> | null = null
+/** Writes wait until this time while a terrain build is in progress. */
+let holdUntil = 0
 /** Tests: drain without waiting for a quiet network. */
 let drainNow = false
 
-function enqueueWrite(store: MainStore, url: string, source: TileSource, blob: Blob) {
-  if (writesDisabled || blob.size === 0 || queuedUrls.has(url) || store.keys.has(url)) return
-  if (pendingWriteBytes + blob.size > Math.min(MAX_PENDING_WRITE_BYTES, capBytes)) {
-    stats.writeDrops++
-    return
+/**
+ * Defer disk writes while a terrain build competes for the CPU. A hold that is
+ * never released expires after `WRITE_HOLD_MAX_MS`.
+ */
+export function holdTileStoreWrites(hold: boolean): void {
+  holdUntil = hold ? Date.now() + WRITE_HOLD_MAX_MS : 0
+  if (pumpTimer) {
+    clearTimeout(pumpTimer)
+    pumpTimer = null
   }
+  pumpWrites()
+}
+
+function canQueue(store: MainStore, url: string, size: number): boolean {
+  if (writesDisabled || size === 0 || queuedBlobs.has(url) || store.keys.has(url)) return false
+  if (pendingWriteBytes + size > Math.min(MAX_PENDING_WRITE_BYTES, capBytes)) {
+    stats.writeDrops++
+    return false
+  }
+  return true
+}
+
+function enqueueWrite(store: MainStore, url: string, source: TileSource, blob: Blob) {
+  markDirty()
   pendingWriteBytes += blob.size
-  queuedUrls.add(url)
+  queuedBlobs.set(url, blob)
   writeQueue.push({ store, url, source, blob, at: Date.now() })
   pumpWrites()
 }
 
 function persist(store: MainStore, url: string, source: TileSource, bytes: ArrayBuffer, type: string) {
-  if (writesDisabled || bytes.byteLength === 0) return
+  if (!canQueue(store, url, bytes.byteLength)) return
   // Blob copies now: the caller may transfer `bytes` to a worker right after.
   enqueueWrite(store, url, source, new Blob([bytes], { type }))
 }
@@ -387,7 +473,7 @@ function pumpWrites() {
   // Disk writes during a burst of tile downloads slow the first load by ~10 %.
   if (!drainNow) {
     if (netInFlight > 0) return
-    const wait = lastNetEnd + WRITE_QUIET_MS - Date.now()
+    const wait = Math.max(lastNetEnd + WRITE_QUIET_MS, holdUntil) - Date.now()
     if (wait > 0) {
       schedulePump(wait)
       return
@@ -399,7 +485,7 @@ function pumpWrites() {
     const write: Promise<void> = runWrite(job).finally(() => {
       if (!activeWrites.delete(write)) return
       pendingWriteBytes -= job.blob.size
-      queuedUrls.delete(job.url)
+      queuedBlobs.delete(job.url)
       if (writeQueue.length > 0) pumpWrites()
       else if (activeWrites.size === 0) void flushMeta(job.store)
     })
@@ -418,11 +504,12 @@ export function setTileStoreRelay(fn: Relay | null): void {
 /** Main thread: store a tile a worker fetched from the network. */
 export function storeRelayedTile(source: TileSource, url: string, blob: Blob): void {
   const store = openedStore
-  if (writable(store)) enqueueWrite(store, url, source, blob)
+  if (writable(store) && canQueue(store, url, blob.size)) enqueueWrite(store, url, source, blob)
 }
 
 async function runWrite({ store, url, source, blob, at }: WriteJob): Promise<void> {
   if (writesDisabled) return
+  const size = blob.size
   try {
     await store.backend.write(url, blob, at)
   } catch (err) {
@@ -435,10 +522,10 @@ async function runWrite({ store, url, source, blob, at }: WriteJob): Promise<voi
     return
   }
   stats.writes++
-  stats.writeBytes += blob.size
+  stats.writeBytes += size
   store.keys?.add(url)
   touched.add(url)
-  pendingMeta.set(url, { u: url, b: blob.size, s: at, t: at, k: source })
+  pendingMeta.set(url, { u: url, b: size, s: at, t: at, k: source })
   scheduleMetaFlush(store)
   if (maintenance) {
     scheduleEviction(EVICT_DEBOUNCE_MS)
@@ -453,8 +540,38 @@ async function fetchNetwork(url: string, opts: TileLoadOptions): Promise<
   | { kind: 'missing' }
   | { kind: 'error'; status: number }
 > {
-  const controller = new AbortController()
+  const signal = opts.signal
+  netInFlight++
+  try {
+    stats.networkFetches++
+    const res = await fetch(opts.fetchUrl ?? url, { signal })
+    // 204 = dev proxy's rewrite of an upstream 404.
+    if (res.status === 404 || res.status === 204) return { kind: 'missing' }
+    if (!res.ok) return { kind: 'error', status: res.status }
+    const bytes = await res.arrayBuffer()
+    stats.networkBytes += bytes.byteLength
+    return { kind: 'ok', bytes, type: res.headers.get('content-type') ?? '' }
+  } catch (err) {
+    if (signal?.aborted) throw err
+    return { kind: 'error', status: 0 }
+  } finally {
+    lastNetEnd = Date.now()
+    if (--netInFlight === 0) pumpWrites()
+  }
+}
+
+/**
+ * Tile bytes for `url` (the upstream URL, used as the storage key).
+ * Rejects only when `opts.signal` aborts; a timeout is `{ kind: 'error', status: 0 }`.
+ */
+export async function loadTile(
+  source: TileSource,
+  url: string,
+  opts: TileLoadOptions = {},
+): Promise<TileResult> {
   const outer = opts.signal
+  outer?.throwIfAborted()
+  const controller = new AbortController()
   const onAbort = () => controller.abort(outer?.reason)
   outer?.addEventListener('abort', onAbort, { once: true })
   const timer =
@@ -464,38 +581,29 @@ async function fetchNetwork(url: string, opts: TileLoadOptions): Promise<
           opts.timeoutMs,
         )
       : null
-  netInFlight++
   try {
-    stats.networkFetches++
-    const res = await fetch(opts.fetchUrl ?? url, { signal: controller.signal })
-    // 204 = dev proxy's rewrite of an upstream 404.
-    if (res.status === 404 || res.status === 204) return { kind: 'missing' }
-    if (!res.ok) return { kind: 'error', status: res.status }
-    const bytes = await res.arrayBuffer()
-    stats.networkBytes += bytes.byteLength
-    return { kind: 'ok', bytes, type: res.headers.get('content-type') ?? '' }
+    return await loadTileOnce(source, url, { fetchUrl: opts.fetchUrl, signal: controller.signal })
   } catch (err) {
-    if (outer?.aborted) throw err
+    if (outer?.aborted || !controller.signal.aborted) throw err
     return { kind: 'error', status: 0 }
   } finally {
     if (timer) clearTimeout(timer)
     outer?.removeEventListener('abort', onAbort)
-    lastNetEnd = Date.now()
-    if (--netInFlight === 0) pumpWrites()
   }
 }
 
-/**
- * Tile bytes for `url` (the upstream URL, used as the storage key).
- * Rejects only when `opts.signal` aborts.
- */
-export async function loadTile(
+async function loadTileOnce(
   source: TileSource,
   url: string,
-  opts: TileLoadOptions = {},
+  opts: TileLoadOptions,
 ): Promise<TileResult> {
   const store = await waitStore()
   opts.signal?.throwIfAborted()
+  const queued = queuedBlobs.get(url)
+  if (queued) {
+    stats.queuedHits++
+    return { kind: 'ok', bytes: await queued.arrayBuffer(), from: 'disk' }
+  }
   let stale: ArrayBuffer | null = null
   if (store) {
     const missAt = store.misses.get(url)
@@ -503,20 +611,21 @@ export async function loadTile(
       stats.negativeHits++
       return MISSING
     }
-    if (!store.keys || store.keys.has(url)) {
+    if (!store.keys || store.keys.has(url) || store.probe) {
       const hit = await store.backend.read(url).catch(() => null)
       opts.signal?.throwIfAborted()
-      if (hit) {
-        if (Date.now() - hit.storedAt < TTL_MS[source]) {
-          stats.diskHits++
-          stats.diskBytes += hit.bytes.byteLength
-          if (writable(store)) touch(store, url, source, hit.bytes.byteLength, hit.storedAt)
-          return { kind: 'ok', bytes: hit.bytes, from: 'disk' }
+      if (hit && Date.now() - hit.storedAt < TTL_MS[source]) {
+        stats.diskHits++
+        stats.diskBytes += hit.bytes.byteLength
+        if (writable(store)) {
+          store.keys.add(url)
+          touch(store, url, source, hit.bytes.byteLength, hit.storedAt)
         }
-        stale = hit.bytes
-      } else {
-        store.keys?.delete(url)
+        return { kind: 'ok', bytes: hit.bytes, from: 'disk' }
       }
+      // Expired or gone: the refetch below rewrites it.
+      if (hit) stale = hit.bytes
+      store.keys?.delete(url)
     }
   }
   const net = await fetchNetwork(url, opts)
@@ -636,7 +745,7 @@ function sourceOf(url: string): TileSource {
  */
 async function adoptOrphans(store: MainStore): Promise<void> {
   const orphans = (await store.backend.list()).filter(
-    (u) => !store.keys.has(u) && !queuedUrls.has(u),
+    (u) => !store.keys.has(u) && !queuedBlobs.has(u),
   )
   for (let i = 0; i < orphans.length; i += EVICT_BATCH) {
     for (const u of orphans.slice(i, i + EVICT_BATCH)) {
@@ -649,6 +758,8 @@ async function adoptOrphans(store: MainStore): Promise<void> {
     await flushMeta(store)
     await new Promise((r) => setTimeout(r, 0))
   }
+  store.probe = false
+  await flushMeta(store)
 }
 
 async function dropOldVersions(): Promise<void> {
@@ -724,7 +835,7 @@ export async function clearTileStore(): Promise<void> {
   const store = await getStore()
   if (!writable(store)) return
   for (const job of writeQueue) pendingWriteBytes -= job.blob.size
-  for (const job of writeQueue) queuedUrls.delete(job.url)
+  for (const job of writeQueue) queuedBlobs.delete(job.url)
   writeQueue.length = 0
   pendingMeta.clear()
   pendingMiss.clear()
@@ -753,10 +864,11 @@ export function resetTileStoreForTests(): void {
   capBytes = TILE_STORE_DESKTOP_BUDGET_BYTES
   writeQueue.length = 0
   activeWrites.clear()
-  queuedUrls.clear()
+  queuedBlobs.clear()
   pendingWriteBytes = 0
   netInFlight = 0
   lastNetEnd = 0
+  holdUntil = 0
   drainNow = false
   relay = null
   if (pumpTimer) clearTimeout(pumpTimer)
@@ -771,9 +883,12 @@ export function resetTileStoreForTests(): void {
   if (startupTimer) clearTimeout(startupTimer)
   startupTimer = null
   for (const k of Object.keys(stats) as (keyof typeof stats)[]) {
-    if (k !== 'backend') (stats[k] as number) = 0
+    if (typeof stats[k] === 'number') (stats[k] as number) = 0
   }
   stats.backend = 'none'
+  stats.probing = false
+  dirtyMarked = false
+  metaFlushes = 0
 }
 
 /** Test-only: run the LRU pass now. */
@@ -800,4 +915,5 @@ export async function settleTileStoreForTests(): Promise<void> {
   }
   const store = await getStore()
   if (writable(store)) await flushMeta(store)
+  while (metaFlushes > 0) await new Promise((r) => setTimeout(r, 0))
 }

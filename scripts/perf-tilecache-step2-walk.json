@@ -1,0 +1,585 @@
+{
+  "generatedAt": "2026-12-06T12:21:13.350Z",
+  "git": {
+    "ref": "perf/tile-cache",
+    "sha": "6d73095"
+  },
+  "appVersion": "0.1.9",
+  "blockCacheStorage": false,
+  "httpCacheMb": "chromium default",
+  "notes": [
+    "Fresh Chromium profile per run: cold = empty HTTP cache + empty Cache Storage.",
+    "networkMb = CDP encodedDataLength of responses not served from the HTTP cache.",
+    "workerOnlyRequests = requests Playwright saw that the page CDP session did not (dedicated workers)."
+  ],
+  "runs": [
+    {
+      "site": "lacblanc:high:walk+lacblanc:high",
+      "siteName": "Lac Blanc (Chamonix)",
+      "quality": "high",
+      "loads": [
+        {
+          "label": "s0_lacblanc_high",
+          "storeDrainMs": 3166,
+          "firstStoreWriteMs": 21970,
+          "storeOpenedMs": -1,
+          "firstTerrainMeshMs": 2613,
+          "terrainUnlockedMs": 2723,
+          "terrainReadyMs": 20832,
+          "loaderHiddenMs": 3059,
+          "timedOut": false,
+          "marks": {
+            "dem-fetched": 1538,
+            "near-mesh": 1916,
+            "preview-imagery": 1937,
+            "preview-grid": 2107,
+            "preview-rings": 2321,
+            "dem-sharp": 6350,
+            "near-atlases": 7098,
+            "full-ortho": 7928,
+            "refined": 12783,
+            "adaptive": 13153,
+            "detail-discs": 16973,
+            "far-rings": 20595
+          },
+          "cdpNetMbDuringLoad": 289.3,
+          "totalNetworkMb": 289.3,
+          "byBucket": {
+            "esri": {
+              "requests": 2703,
+              "networkMb": 41.9,
+              "fromHttpCache": 0,
+              "fromNetwork": 2703,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 2703
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=max-age=86400 etag=yes expires=no": 2703
+              },
+              "urlShapes": {
+                "server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/N/N/N": 2703
+              },
+              "hosts": {
+                "server.arcgisonline.com": 2703
+              }
+            },
+            "other": {
+              "requests": 62,
+              "networkMb": 3.5,
+              "fromHttpCache": 0,
+              "fromNetwork": 62,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 61,
+                "400": 1
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=max-age=0, no-store, no-cache, must-revalidate etag=yes expires=yes": 60,
+                "cc=- etag=no expires=no": 1
+              },
+              "urlShapes": {
+                "api.open-meteo.com/v1/forecast?…": 1,
+                "gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/N-01-01/GoogleMapsCompatible_Level8/N/N/N.png": 60,
+                "archive-api.open-meteo.com/v1/archive?…": 1
+              },
+              "hosts": {
+                "api.open-meteo.com": 1,
+                "gibs.earthdata.nasa.gov": 60,
+                "archive-api.open-meteo.com": 1
+              }
+            },
+            "app": {
+              "requests": 8,
+              "networkMb": 25.2,
+              "fromHttpCache": 0,
+              "fromNetwork": 8,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 5
+              },
+              "duplicateUrls": 2,
+              "duplicateNetworkFetches": 3,
+              "headers": {},
+              "urlShapes": {
+                "127.0.0.1:4181/sky/tiles/manifest.json": 1,
+                "127.0.0.1:4181/models/moon-nasa-lro-topo.glb": 1,
+                "127.0.0.1:4181/light-pollution/viirs-vnl-2024-500m.cog.tif": 2,
+                "127.0.0.1:4181/assets/demSeaSpikes.worker-i9KBpBQL.js": 3,
+                "127.0.0.1:4181/sky/milkyway_globe.webp": 1
+              },
+              "hosts": {
+                "127.0.0.1:4181": 8
+              }
+            },
+            "mapterhorn": {
+              "requests": 1523,
+              "networkMb": 218.7,
+              "fromHttpCache": 10,
+              "fromNetwork": 1513,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 1523
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=public, max-age=604800 etag=no expires=no": 1523
+              },
+              "urlShapes": {
+                "tiles.mapterhorn.com/N/N/N.webp": 1523
+              },
+              "hosts": {
+                "tiles.mapterhorn.com": 1523
+              }
+            }
+          },
+          "workerOnlyRequests": {
+            "mapterhorn": 407
+          },
+          "duplicateSamples": [],
+          "appCounters": {
+            "netStats": {
+              "127.0.0.1:4181": {
+                "data": "25 Mo",
+                "requests": 4,
+                "failed": 0,
+                "avgWaitMs": 231,
+                "statuses": {
+                  "200": 4
+                }
+              },
+              "server.arcgisonline.com": {
+                "data": "41 Mo",
+                "requests": 2703,
+                "failed": 0,
+                "avgWaitMs": 27,
+                "statuses": {
+                  "200": 2703
+                }
+              },
+              "tiles.mapterhorn.com": {
+                "data": "220 Mo",
+                "requests": 1523,
+                "failed": 0,
+                "avgWaitMs": 53,
+                "statuses": {
+                  "200": 1523
+                }
+              },
+              "gibs.earthdata.nasa.gov": {
+                "data": "3.5 Mo",
+                "requests": 60,
+                "failed": 0,
+                "avgWaitMs": 309,
+                "statuses": {
+                  "200": 60
+                }
+              },
+              "archive-api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 143,
+                "statuses": {
+                  "200": 1
+                }
+              },
+              "api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 1,
+                "avgWaitMs": 405,
+                "statuses": {
+                  "400": 1
+                }
+              },
+              "": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 13,
+                "statuses": {
+                  "200": 1
+                }
+              }
+            },
+            "tileCache": {
+              "backend": "cache",
+              "openMs": 220,
+              "openedAtMs": 528,
+              "diskHits": 0,
+              "diskBytes": 0,
+              "staleHits": 0,
+              "networkFetches": 4286,
+              "networkBytes": 276701423,
+              "negativeHits": 0,
+              "writes": 1424,
+              "writeBytes": 143199190,
+              "writeDrops": 0,
+              "writeErrors": 0,
+              "evicted": 0,
+              "evictedBytes": 0,
+              "adopted": 0,
+              "probing": false,
+              "queuedHits": 32,
+              "firstWriteMs": 22499,
+              "capMb": 500,
+              "pendingWrites": 2969
+            }
+          },
+          "storage": {
+            "usageMb": 279,
+            "quotaMb": 10519
+          }
+        },
+        {
+          "label": "s0_walk",
+          "crossingReadyMs": 10608,
+          "crossingLoaderMs": null,
+          "totalNetworkMb": 59.3,
+          "byBucket": {
+            "mapterhorn": {
+              "requests": 360,
+              "networkMb": 52.9,
+              "fromHttpCache": 0,
+              "fromNetwork": 360,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 360
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=public, max-age=604800 etag=no expires=no": 360
+              },
+              "urlShapes": {
+                "tiles.mapterhorn.com/N/N/N.webp": 360
+              },
+              "hosts": {
+                "tiles.mapterhorn.com": 360
+              }
+            },
+            "esri": {
+              "requests": 445,
+              "networkMb": 6.4,
+              "fromHttpCache": 0,
+              "fromNetwork": 445,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 445
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=max-age=86400 etag=yes expires=no": 445
+              },
+              "urlShapes": {
+                "server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/N/N/N": 445
+              },
+              "hosts": {
+                "server.arcgisonline.com": 445
+              }
+            },
+            "other": {
+              "requests": 2,
+              "networkMb": 0,
+              "fromHttpCache": 0,
+              "fromNetwork": 2,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 1,
+                "400": 1
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=- etag=no expires=no": 1
+              },
+              "urlShapes": {
+                "api.open-meteo.com/v1/forecast?…": 1,
+                "archive-api.open-meteo.com/v1/archive?…": 1
+              },
+              "hosts": {
+                "api.open-meteo.com": 1,
+                "archive-api.open-meteo.com": 1
+              }
+            }
+          },
+          "workerOnlyRequests": {
+            "mapterhorn": 1
+          },
+          "duplicateSamples": [],
+          "appCounters": {
+            "netStats": {
+              "127.0.0.1:4181": {
+                "data": "25 Mo",
+                "requests": 4,
+                "failed": 0,
+                "avgWaitMs": 231,
+                "statuses": {
+                  "200": 4
+                }
+              },
+              "server.arcgisonline.com": {
+                "data": "47 Mo",
+                "requests": 3148,
+                "failed": 0,
+                "avgWaitMs": 25,
+                "statuses": {
+                  "200": 3148
+                }
+              },
+              "tiles.mapterhorn.com": {
+                "data": "272 Mo",
+                "requests": 1883,
+                "failed": 0,
+                "avgWaitMs": 52,
+                "statuses": {
+                  "200": 1883
+                }
+              },
+              "gibs.earthdata.nasa.gov": {
+                "data": "3.5 Mo",
+                "requests": 60,
+                "failed": 0,
+                "avgWaitMs": 309,
+                "statuses": {
+                  "200": 60
+                }
+              },
+              "archive-api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 2,
+                "failed": 0,
+                "avgWaitMs": 104,
+                "statuses": {
+                  "200": 2
+                }
+              },
+              "api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 2,
+                "failed": 2,
+                "avgWaitMs": 217,
+                "statuses": {
+                  "400": 2
+                }
+              },
+              "": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 13,
+                "statuses": {
+                  "200": 1
+                }
+              }
+            },
+            "tileCache": {
+              "backend": "cache",
+              "openMs": 220,
+              "openedAtMs": 528,
+              "diskHits": 1,
+              "diskBytes": 63816,
+              "staleHits": 0,
+              "networkFetches": 5091,
+              "networkBytes": 338483852,
+              "negativeHits": 0,
+              "writes": 5199,
+              "writeBytes": 347195968,
+              "writeDrops": 0,
+              "writeErrors": 0,
+              "evicted": 0,
+              "evictedBytes": 0,
+              "adopted": 0,
+              "probing": false,
+              "queuedHits": 32,
+              "firstWriteMs": 22499,
+              "capMb": 500,
+              "pendingWrites": 0
+            }
+          },
+          "storage": {
+            "usageMb": 336,
+            "quotaMb": 10576
+          }
+        },
+        {
+          "label": "s1_lacblanc_high",
+          "storeDrainMs": 1,
+          "firstStoreWriteMs": null,
+          "storeOpenedMs": 121,
+          "firstTerrainMeshMs": 1667,
+          "terrainUnlockedMs": 1667,
+          "terrainReadyMs": 17118,
+          "loaderHiddenMs": 2266,
+          "timedOut": false,
+          "marks": {
+            "dem-fetched": 883,
+            "near-mesh": 1175,
+            "preview-imagery": 1199,
+            "preview-grid": 1402,
+            "preview-rings": 1598,
+            "dem-sharp": 4153,
+            "near-atlases": 4551,
+            "full-ortho": 5229,
+            "refined": 11322,
+            "adaptive": 11781,
+            "detail-discs": 14651,
+            "far-rings": 16974
+          },
+          "cdpNetMbDuringLoad": 0,
+          "totalNetworkMb": 0,
+          "byBucket": {
+            "other": {
+              "requests": 2,
+              "networkMb": 0,
+              "fromHttpCache": 0,
+              "fromNetwork": 2,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 1,
+                "400": 1
+              },
+              "duplicateUrls": 0,
+              "duplicateNetworkFetches": 0,
+              "headers": {
+                "cc=- etag=no expires=no": 1
+              },
+              "urlShapes": {
+                "api.open-meteo.com/v1/forecast?…": 1,
+                "archive-api.open-meteo.com/v1/archive?…": 1
+              },
+              "hosts": {
+                "api.open-meteo.com": 1,
+                "archive-api.open-meteo.com": 1
+              }
+            },
+            "app": {
+              "requests": 8,
+              "networkMb": 0,
+              "fromHttpCache": 0,
+              "fromNetwork": 8,
+              "failed": 0,
+              "canceled": 0,
+              "statuses": {
+                "200": 3,
+                "206": 1,
+                "304": 1
+              },
+              "duplicateUrls": 2,
+              "duplicateNetworkFetches": 3,
+              "headers": {},
+              "urlShapes": {
+                "127.0.0.1:4181/sky/tiles/manifest.json": 1,
+                "127.0.0.1:4181/models/moon-nasa-lro-topo.glb": 1,
+                "127.0.0.1:4181/light-pollution/viirs-vnl-2024-500m.cog.tif": 2,
+                "127.0.0.1:4181/assets/demSeaSpikes.worker-i9KBpBQL.js": 3,
+                "127.0.0.1:4181/sky/milkyway_globe.webp": 1
+              },
+              "hosts": {
+                "127.0.0.1:4181": 8
+              }
+            }
+          },
+          "workerOnlyRequests": {},
+          "duplicateSamples": [],
+          "appCounters": {
+            "netStats": {
+              "127.0.0.1:4181": {
+                "data": "0.0 Mo",
+                "requests": 4,
+                "failed": 0,
+                "avgWaitMs": 24,
+                "statuses": {
+                  "200": 3,
+                  "206": 1
+                }
+              },
+              "archive-api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 46,
+                "statuses": {
+                  "200": 1
+                }
+              },
+              "api.open-meteo.com": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 1,
+                "avgWaitMs": 107,
+                "statuses": {
+                  "400": 1
+                }
+              },
+              "": {
+                "data": "0.0 Mo",
+                "requests": 1,
+                "failed": 0,
+                "avgWaitMs": 7,
+                "statuses": {
+                  "200": 1
+                }
+              }
+            },
+            "tileCache": {
+              "backend": "cache",
+              "openMs": 317,
+              "openedAtMs": 480,
+              "diskHits": 4318,
+              "diskBytes": 281337615,
+              "staleHits": 0,
+              "networkFetches": 0,
+              "networkBytes": 0,
+              "negativeHits": 0,
+              "writes": 0,
+              "writeBytes": 0,
+              "writeDrops": 0,
+              "writeErrors": 0,
+              "evicted": 0,
+              "evictedBytes": 0,
+              "adopted": 0,
+              "probing": false,
+              "queuedHits": 0,
+              "firstWriteMs": 0,
+              "capMb": 500,
+              "pendingWrites": 0
+            }
+          },
+          "storage": {
+            "usageMb": 337,
+            "quotaMb": 10577
+          }
+        }
+      ]
+    }
+  ],
+  "summary": [
+    {
+      "site": "lacblanc:high:walk+lacblanc:high",
+      "quality": "high",
+      "s0_lacblanc_highNetMb": 289.3,
+      "s0_lacblanc_highUnlockedMs": 2723,
+      "s0_lacblanc_highReadyMs": 20832,
+      "s0_walkNetMb": 59.3,
+      "s1_lacblanc_highNetMb": 0,
+      "s1_lacblanc_highUnlockedMs": 1667,
+      "s1_lacblanc_highReadyMs": 17118
+    }
+  ]
+}

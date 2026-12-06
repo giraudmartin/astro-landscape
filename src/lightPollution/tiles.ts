@@ -7,6 +7,7 @@
  */
 
 import type { ExpressionSpecification } from 'maplibre-gl'
+import { cacheSetBounded } from '../lruMap'
 import { loadTile } from '../tileStore'
 import {
   LIGHT_POLLUTION_YEAR,
@@ -96,11 +97,38 @@ export function lightPollutionTileUrl(z: number, x: number, y: number): string {
   return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/${LIGHT_POLLUTION_YEAR}/GoogleMapsCompatible_Level8/${z}/${y}/${x}.png`
 }
 
+const IMAGE_DATA_CACHE_LIMIT = 128
+const imageDataCache = new Map<string, Promise<ImageData | null>>()
+
 /**
  * Decoded Black Marble tile through the tile store (GIBS answers `no-store`,
  * so the HTTP cache never keeps these). Null when missing or unreachable.
+ * Shared by the zenith, horizon-glow and Bortle samplers: callers must not
+ * mutate the pixels.
  */
-export async function loadLightPollutionImageData(
+export function loadLightPollutionImageData(
+  z: number,
+  x: number,
+  y: number,
+): Promise<ImageData | null> {
+  const key = `${z}/${x}/${y}`
+  const hit = imageDataCache.get(key)
+  if (hit) return hit
+  const pending = decodeLightPollutionTile(z, x, y)
+  cacheSetBounded(imageDataCache, key, pending, IMAGE_DATA_CACHE_LIMIT)
+  // A failed fetch is retried on the next call.
+  pending.then(
+    (image) => {
+      if (!image && imageDataCache.get(key) === pending) imageDataCache.delete(key)
+    },
+    () => {
+      if (imageDataCache.get(key) === pending) imageDataCache.delete(key)
+    },
+  )
+  return pending
+}
+
+async function decodeLightPollutionTile(
   z: number,
   x: number,
   y: number,

@@ -5,6 +5,7 @@ import {
   evictTileStoreNowForTests,
   getTileStoreStats,
   getTileStoreUsage,
+  holdTileStoreWrites,
   loadTile,
   resetTileStoreForTests,
   setTileStoreRelay,
@@ -34,11 +35,27 @@ function reload() {
 
 let idb: ReturnType<typeof createFakeIndexedDb>
 let cacheStorage: ReturnType<typeof createFakeCacheStorage>
+let local: Storage
+
+function createFakeLocalStorage(): Storage {
+  const m = new Map<string, string>()
+  return {
+    get length() {
+      return m.size
+    },
+    clear: () => m.clear(),
+    getItem: (k) => m.get(k) ?? null,
+    key: (i) => [...m.keys()][i] ?? null,
+    removeItem: (k) => void m.delete(k),
+    setItem: (k, v) => void m.set(k, String(v)),
+  }
+}
 
 beforeEach(() => {
   resetTileStoreForTests()
   idb = createFakeIndexedDb()
   cacheStorage = createFakeCacheStorage()
+  local = createFakeLocalStorage()
 })
 
 afterEach(() => {
@@ -91,6 +108,7 @@ describe('without browser storage', () => {
     await expect(pending).rejects.toBeDefined()
     expect(await loadTile('dem', URL_A, { timeoutMs: 10 })).toEqual({ kind: 'error', status: 0 })
   })
+
 })
 
 describe.each([
@@ -101,6 +119,7 @@ describe.each([
     vi.stubGlobal('indexedDB', idb)
     if (withCaches) vi.stubGlobal('caches', cacheStorage.storage)
     vi.stubGlobal('document', {})
+    vi.stubGlobal('localStorage', local)
   })
 
   it('serves a reload from disk without touching the network', async () => {
@@ -181,6 +200,12 @@ describe.each([
     // Back online: refetched and rewritten.
     vi.stubGlobal('fetch', okFetch(2))
     expect(await loadTile('esri', URL_A)).toMatchObject({ kind: 'ok', from: 'network' })
+    await settleTileStoreForTests()
+    reload()
+    const after = okFetch(9)
+    vi.stubGlobal('fetch', after)
+    expect(asArray(await loadTile('esri', URL_A))).toEqual([2])
+    expect(after).not.toHaveBeenCalled()
   })
 
   it('keeps DEM tiles 90 days', async () => {
@@ -269,6 +294,18 @@ describe.each([
     expect(asArray(again)).toEqual([4, 2])
   })
 
+  it('serves a tile still waiting to be written without refetching it', async () => {
+    const fetchTile = okFetch(3, 1)
+    vi.stubGlobal('fetch', fetchTile)
+    await loadTile('gibs', URL_A)
+    expect(getTileStoreStats().writes).toBe(0)
+    const again = await loadTile('gibs', URL_A)
+    expect(again).toMatchObject({ kind: 'ok', from: 'disk' })
+    expect(asArray(again)).toEqual([3, 1])
+    expect(fetchTile).toHaveBeenCalledTimes(1)
+    expect(getTileStoreStats().queuedHits).toBe(1)
+  })
+
   it('waits for the network to go quiet before writing', async () => {
     vi.stubGlobal('fetch', okFetch(1))
     await loadTile('dem', URL_A)
@@ -276,6 +313,52 @@ describe.each([
     expect(getTileStoreStats().writes).toBe(0)
     await settleTileStoreForTests()
     expect(getTileStoreStats().writes).toBe(1)
+  })
+
+  it('holds writes during a terrain build and writes once released', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.stubGlobal('fetch', okFetch(1))
+      holdTileStoreWrites(true)
+      await loadTile('dem', URL_A)
+      vi.setSystemTime(Date.now() + 5_000)
+      holdTileStoreWrites(true)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(getTileStoreStats().writes).toBe(0)
+      holdTileStoreWrites(false)
+      await vi.waitFor(() => expect(getTileStoreStats().writes).toBe(1))
+      await settleTileStoreForTests()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('clears the dirty mark once every write and its metadata landed', async () => {
+    vi.stubGlobal('fetch', okFetch(1))
+    await loadTile('dem', URL_A)
+    expect(local.getItem('terrain-tiles-v1:dirty')).toBe('1')
+    await settleTileStoreForTests()
+    expect(local.getItem('terrain-tiles-v1:dirty')).toBeNull()
+  })
+
+  it('after a page closed mid-drain, finds unindexed tiles by probing the disk', async () => {
+    vi.stubGlobal('fetch', okFetch(7))
+    await loadTile('dem', URL_A)
+    await settleTileStoreForTests()
+    await clearMetaRecords()
+    local.setItem('terrain-tiles-v1:dirty', '1')
+    reload()
+    const fetchTile = okFetch(0)
+    vi.stubGlobal('fetch', fetchTile)
+    expect(asArray(await loadTile('dem', URL_A))).toEqual([7])
+    expect(fetchTile).not.toHaveBeenCalled()
+    expect(getTileStoreStats().probing).toBe(true)
+    // The idle pass indexes the rest and ends probing for later visits.
+    await adoptTileStoreOrphansNowForTests()
+    expect(local.getItem('terrain-tiles-v1:dirty')).toBeNull()
+    reload()
+    expect(asArray(await loadTile('dem', URL_A))).toEqual([7])
+    expect(getTileStoreStats().probing).toBe(false)
   })
 
   it('re-indexes tiles whose metadata never landed', async () => {

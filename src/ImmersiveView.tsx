@@ -238,6 +238,7 @@ import {
   type QaPerfSamples,
 } from './qaTestHooks'
 import { onRenderRequest } from './renderInvalidation'
+import { holdTileStoreWrites } from './tileStore'
 
 type MoveDir = 'up' | 'down' | 'left' | 'right'
 
@@ -3367,6 +3368,12 @@ export function ImmersiveView({
   useEffect(() => {
     if (!active) return
     if (terrainReady) onTerrainReadyChangeRef.current?.(true)
+  }, [active, terrainReady])
+
+  useEffect(() => {
+    if (!active || terrainReady) return
+    holdTileStoreWrites(true)
+    return () => holdTileStoreWrites(false)
   }, [active, terrainReady])
 
   // Drop session stage zoom when leaving immersive so the next open is default FOV.

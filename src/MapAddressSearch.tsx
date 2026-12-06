@@ -11,7 +11,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { searchAddresses, type AddressSearchResult } from './addressSearch'
-import { useT } from './i18n'
+import { useLocale, useT } from './i18n'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 import {
   phoneSheetPlacement,
@@ -22,32 +22,25 @@ const DEBOUNCE_MS = 420
 const MIN_QUERY_LENGTH = 3
 const SHEET_DISMISS_FRAC = 0.28
 
-type MapCenter = { lat: number; lon: number }
-
 type MapAddressSearchProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSelect: (result: AddressSearchResult) => void
-  getMapCenter: () => MapCenter | null
-  getViewbox?: () => [number, number, number, number] | null
 }
 
 export function MapAddressSearch({
   open,
   onOpenChange,
   onSelect,
-  getMapCenter,
-  getViewbox,
 }: MapAddressSearchProps) {
   const t = useT()
+  const { locale } = useLocale()
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
   const listId = useId()
   const titleId = useId()
   const rootRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
-  const getViewboxRef = useRef(getViewbox)
-  getViewboxRef.current = getViewbox
 
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<AddressSearchResult[]>([])
@@ -169,12 +162,10 @@ export function MapAddressSearch({
       abortRef.current = controller
       setStatus('loading')
       setActiveIndex(-1)
-      const near = getMapCenter()
       void searchAddresses(trimmed, {
         limit: 5,
         signal: controller.signal,
-        near,
-        viewbox: getViewboxRef.current?.() ?? null,
+        lang: locale,
       })
         .then((next) => {
           if (controller.signal.aborted) return
@@ -194,7 +185,7 @@ export function MapAddressSearch({
     return () => {
       window.clearTimeout(timer)
     }
-  }, [open, query]) // getMapCenter / viewbox read at request time
+  }, [open, query, locale])
 
   const choose = (result: AddressSearchResult) => {
     onSelect(result)

@@ -96,18 +96,6 @@ export function MapControlsStack({
           open={addressSearchOpen}
           onOpenChange={onAddressSearchOpenChange}
           onSelect={onAddressSelect}
-          getMapCenter={() => {
-            const map = mapRef.current
-            if (!map) return null
-            const center = map.getCenter()
-            return { lat: center.lat, lon: center.lng }
-          }}
-          getViewbox={() => {
-            const map = mapRef.current
-            if (!map) return null
-            const b = map.getBounds()
-            return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]
-          }}
         />
         <div className="map-quick-actions" aria-label={t('map.controlsAria')}>
           <button

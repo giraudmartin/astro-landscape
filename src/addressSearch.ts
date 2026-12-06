@@ -3,9 +3,9 @@ export type AddressSearchResult = {
   lat: number
   lon: number
   bbox: [number, number, number, number] | null
+  /** Photon / OSM class when available (city, street, peak, …). */
+  kind?: string
 }
-
-export type MapNear = { lat: number; lon: number }
 
 /** Photon / GeocodeJSON feature properties we care about. */
 type PhotonProperties = {
@@ -18,6 +18,10 @@ type PhotonProperties = {
   state?: string
   country?: string
   postcode?: string
+  /** Photon coarse type: city | street | locality | house | district | county | state | country | other */
+  type?: string
+  osm_key?: string
+  osm_value?: string
   /** Photon extent: [minLon, maxLat, maxLon, minLat] */
   extent?: [number, number, number, number]
 }
@@ -36,28 +40,11 @@ type PhotonResponse = {
   features?: PhotonFeature[]
 }
 
-function haversineKm(a: MapNear, b: MapNear): number {
-  const toRad = (d: number) => (d * Math.PI) / 180
-  const dLat = toRad(b.lat - a.lat)
-  const dLon = toRad(b.lon - a.lon)
-  const lat1 = toRad(a.lat)
-  const lat2 = toRad(b.lat)
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2
-  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)))
-}
-
-/** Rank hits by distance to the map center (never drops distant unique places). */
-export function sortByDistanceTo(
-  results: AddressSearchResult[],
-  near: MapNear,
-): AddressSearchResult[] {
-  return [...results].sort(
-    (a, b) =>
-      haversineKm(near, { lat: a.lat, lon: a.lon }) -
-      haversineKm(near, { lat: b.lat, lon: b.lon }),
-  )
+type RankedHit = AddressSearchResult & {
+  /** Lower = better (Google-like place prominence). */
+  rank: number
+  /** Stable tie-break: Photon's original order. */
+  order: number
 }
 
 /** Build a single-line label from Photon GeocodeJSON properties. */
@@ -100,9 +87,142 @@ function extentToBbox(
   return [minLon, minLat, maxLon, maxLat]
 }
 
+/**
+ * Prominence score for Google-like ordering.
+ * Settlements and named natural features beat streets, stops, and shops —
+ * independent of map center (search is always worldwide).
+ */
+export function photonProminenceRank(props: PhotonProperties): number {
+  const key = (props.osm_key ?? '').toLowerCase()
+  const value = (props.osm_value ?? '').toLowerCase()
+  const type = (props.type ?? '').toLowerCase()
+  const tag = `${key}/${value}`
+
+  // Named settlements / admin places.
+  if (
+    type === 'city' ||
+    type === 'country' ||
+    type === 'state' ||
+    type === 'county' ||
+    (key === 'place' &&
+      [
+        'city',
+        'town',
+        'village',
+        'municipality',
+        'borough',
+        'suburb',
+        'quarter',
+      ].includes(value)) ||
+    (key === 'boundary' && value === 'administrative')
+  ) {
+    return 0
+  }
+
+  // Famous outdoor landmarks this app cares about.
+  if (
+    (key === 'natural' &&
+      ['peak', 'volcano', 'ridge', 'saddle', 'cliff', 'glacier'].includes(
+        value,
+      )) ||
+    tag === 'tourism/attraction' ||
+    tag === 'leisure/nature_reserve' ||
+    tag === 'boundary/national_park' ||
+    tag === 'boundary/protected_area'
+  ) {
+    return 1
+  }
+
+  // Broader named places / regions.
+  if (
+    type === 'locality' ||
+    type === 'district' ||
+    key === 'place' ||
+    (key === 'natural' &&
+      ['bay', 'cape', 'beach', 'wood', 'forest', 'water'].includes(value)) ||
+    key === 'waterway'
+  ) {
+    return 2
+  }
+
+  if (key === 'tourism' || key === 'historic' || key === 'leisure') {
+    return 3
+  }
+
+  // Highway furniture (stops, signs) is not a "street" — bury with POIs.
+  if (
+    key === 'highway' &&
+    [
+      'bus_stop',
+      'platform',
+      'milestone',
+      'motorway_junction',
+      'traffic_signals',
+      'crossing',
+      'give_way',
+      'stop',
+    ].includes(value)
+  ) {
+    return 6
+  }
+
+  // Named roads after places.
+  if (type === 'street' || key === 'highway') {
+    return 5
+  }
+
+  // Houses, POIs, shops — last.
+  if (
+    type === 'house' ||
+    key === 'building' ||
+    key === 'amenity' ||
+    key === 'shop' ||
+    key === 'office' ||
+    key === 'aeroway' ||
+    key === 'information'
+  ) {
+    return 6
+  }
+
+  return 4
+}
+
+/** How well the Photon name matches the typed query (lower = better). */
+export function photonNameMatchRank(
+  query: string,
+  props: PhotonProperties,
+): number {
+  const q = query.trim().toLowerCase()
+  if (!q) return 2
+  const name = (props.name ?? '').trim().toLowerCase()
+  if (!name) return 3
+  if (name === q) return 0
+  // "Monte Fitz Roy" / "Chamonix-Mont-Blanc" still count as strong hits.
+  if (
+    name.startsWith(q) ||
+    name.includes(` ${q}`) ||
+    name.includes(`-${q}`) ||
+    name.endsWith(` ${q}`)
+  ) {
+    return 1
+  }
+  if (name.includes(q)) return 2
+  return 3
+}
+
+/** Sort hits: settlements / peaks first, streets last; Photon order as tie-break. */
+export function sortByPlaceProminence(
+  results: RankedHit[],
+): AddressSearchResult[] {
+  return [...results]
+    .sort((a, b) => a.rank - b.rank || a.order - b.order)
+    .map(({ rank: _rank, order: _order, ...hit }) => hit)
+}
+
 /** Map Photon GeoJSON features → AddressSearchResult (exported for unit tests). */
 export function parsePhotonFeatures(
   data: PhotonResponse | PhotonFeature[] | unknown,
+  query = '',
 ): AddressSearchResult[] {
   const features = Array.isArray(data)
     ? data
@@ -111,71 +231,71 @@ export function parsePhotonFeatures(
       : null
   if (!features) return []
 
-  return features.flatMap((feature) => {
+  const ranked: RankedHit[] = []
+  features.forEach((feature, order) => {
     const coords = feature?.geometry?.coordinates
-    if (!coords || coords.length < 2) return []
+    if (!coords || coords.length < 2) return
     const lon = Number(coords[0])
     const lat = Number(coords[1])
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return []
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
     const props = feature.properties ?? {}
     const label = formatPhotonLabel(props)
-    if (!label) return []
-    return [
-      {
-        label,
-        lat,
-        lon,
-        bbox: extentToBbox(props.extent),
-      },
-    ]
+    if (!label) return
+    const prominence = photonProminenceRank(props)
+    const nameMatch = photonNameMatchRank(query, props)
+    // Name match is secondary to place class so "Chamonix" town still
+    // beats a same-named bus stop even when both match the query string.
+    const rank = prominence * 10 + nameMatch
+    const kind =
+      props.osm_value?.trim() ||
+      props.type?.trim() ||
+      props.osm_key?.trim() ||
+      undefined
+    ranked.push({
+      label,
+      lat,
+      lon,
+      bbox: extentToBbox(props.extent),
+      kind,
+      rank,
+      order,
+    })
   })
+
+  return sortByPlaceProminence(ranked)
 }
 
 /**
  * Photon (Komoot) place search — direct browser call to photon.komoot.io.
- * Always worldwide — never Photon's hard `bbox` filter (that hid far places).
- * Soft lat/lon location bias + client distance sort only prefer nearby when
- * several hits exist.
+ * Always worldwide: never Photon's `bbox`, `lat`, or `lon` bias, and never
+ * client distance re-rank (those buried famous places behind local streets).
+ * Client re-ranks by OSM place prominence (cities / peaks before streets).
  */
 export async function searchAddresses(
   query: string,
   options?: {
     limit?: number
     signal?: AbortSignal
-    /**
-     * Soft bias toward current map view. Unused as a Photon hard filter;
-     * kept for API compatibility — prefer `near` for location bias.
-     */
+    /** Ignored — kept so older call sites compile; search is always global. */
     viewbox?: [number, number, number, number] | null
-    /** Map center — soft Photon lat/lon bias + client re-rank. */
-    near?: MapNear | null
+    /** Ignored — kept so older call sites compile; search is always global. */
+    near?: { lat: number; lon: number } | null
+    /** Photon `lang` (e.g. fr / en). */
+    lang?: string | null
   },
 ): Promise<AddressSearchResult[]> {
   const q = query.trim()
   if (q.length < 3) return []
 
   const limit = options?.limit ?? 5
-  // Ask Photon for a few extra so distance re-rank can surface nearby hits
-  // without ever excluding a unique far match like Deadvlei.
-  const fetchLimit = Math.min(10, Math.max(limit, limit * 2))
+  // Extra hits so type re-rank can surface peaks / towns that Photon lists late.
+  const fetchLimit = Math.min(20, Math.max(limit * 3, 12))
 
   const url = new URL('https://photon.komoot.io/api/')
   url.searchParams.set('q', q)
   url.searchParams.set('limit', String(fetchLimit))
-
-  // Soft location bias only — never Photon's hard `bbox=` filter.
-  const near =
-    options?.near ??
-    (options?.viewbox
-      ? {
-          lon: (options.viewbox[0] + options.viewbox[2]) / 2,
-          lat: (options.viewbox[1] + options.viewbox[3]) / 2,
-        }
-      : null)
-  if (near && Number.isFinite(near.lat) && Number.isFinite(near.lon)) {
-    url.searchParams.set('lat', String(near.lat))
-    url.searchParams.set('lon', String(near.lon))
-  }
+  const lang = options?.lang?.trim()
+  if (lang) url.searchParams.set('lang', lang)
 
   const response = await fetch(url.toString(), {
     headers: {
@@ -188,9 +308,5 @@ export async function searchAddresses(
   }
 
   const data = (await response.json()) as PhotonResponse
-  const results = parsePhotonFeatures(data)
-  if (options?.near) {
-    return sortByDistanceTo(results, options.near).slice(0, limit)
-  }
-  return results.slice(0, limit)
+  return parsePhotonFeatures(data, q).slice(0, limit)
 }

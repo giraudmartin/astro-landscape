@@ -12664,3 +12664,46 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   place-items: center;
   background: #10141b;
 }
+
+/* Status toast (link copied, ...): above every overlay, never blocks input. */
+.app-toast-region {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + var(--vf-chrome-top) + var(--vf-chrome-control-h) + 14px);
+  left: 50%;
+  z-index: 1400;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.app-toast {
+  padding: 9px 16px;
+  border: 1px solid var(--ui-accent-border);
+  border-radius: 999px;
+  background: var(--surface-float);
+  color: var(--ui-action-primary-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--ui-shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  animation: app-toast-in 180ms ease-out;
+}
+
+.app-toast--error {
+  border-color: rgba(244, 63, 94, 0.45);
+  color: var(--ui-action-danger-text);
+}
+
+@keyframes app-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-toast {
+    animation: none;
+  }
+}

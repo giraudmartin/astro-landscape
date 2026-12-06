@@ -98,6 +98,17 @@ import {
   type QaAppApi,
 } from './qaTestHooks'
 import { useT } from './i18n'
+import { AppToast } from './AppToast'
+import { useAppToast } from './useAppToast'
+import { ShareLinkIcon } from './psIcons'
+import { sampleElevationM } from './lightPollution/sampleElevation'
+import {
+  currentShareUrl,
+  readInitialShareLink,
+  shareOrCopyUrl,
+  useShareLinkUrlSync,
+} from './shareLinkSync'
+import type { ShareMapMode } from './shareLink'
 import './App.css'
 import './timelineCalendar.css'
 
@@ -230,9 +241,20 @@ export default function App() {
   )
   const [plLegendOpen, setPlLegendOpen] = useState(false)
   const [addressSearchOpen, setAddressSearchOpen] = useState(false)
-  const [demoSeed] = useState(seedDemoIfFirstLaunch)
+  const [shareLink] = useState(readInitialShareLink)
+  /** Opened from a share link: no demo seed, intro or coach until exit. */
+  const [linkSession, setLinkSession] = useState(() => shareLink != null)
+  const [demoSeed] = useState(() => (shareLink ? null : seedDemoIfFirstLaunch()))
   const [spot, setSpot] = useState<SpotState | null>(() =>
-    demoSeed
+    shareLink
+      ? {
+          lat: shareLink.lat,
+          lon: shareLink.lon,
+          heightM: 0,
+          bearingDeg: shareLink.azimuthDeg ?? 0,
+          pitchDeg: shareLink.pitchDeg ?? 0,
+        }
+      : demoSeed
       ? {
           lat: demoSeed.spot.lat,
           lon: demoSeed.spot.lon,
@@ -385,11 +407,11 @@ export default function App() {
   const clockIsUtc = spot == null
 
   const [date, setDate] = useState(() =>
-    civilDateFromUtc(Date.now(), timelineLon),
+    civilDateFromUtc(shareLink?.utcMs ?? Date.now(), timelineLon),
   )
   /** Wall-clock UTC (minute floor) — never a fixed 18:00, or globe/map disagree with “now”. */
   const [playheadUtcMs, setPlayheadUtcMs] = useState(() => {
-    const now = Date.now()
+    const now = shareLink?.utcMs ?? Date.now()
     return Math.floor(now / 60_000) * 60_000
   })
   const [scrubbingMapTime, setScrubbingMapTime] = useState(false)
@@ -415,7 +437,29 @@ export default function App() {
   const [immersiveLook, setImmersiveLook] = useState<{
     bearingDeg: number
     pitchDeg: number
-  } | null>(null)
+  } | null>(() =>
+    shareLink
+      ? {
+          bearingDeg: shareLink.azimuthDeg ?? 0,
+          pitchDeg: shareLink.pitchDeg ?? 0,
+        }
+      : null,
+  )
+  const [linkInitialView] = useState(() =>
+    shareLink
+      ? {
+          stageVfovDeg: shareLink.stageVfovDeg,
+          projection:
+            shareLink.projection === 'rect'
+              ? ('rectilinear' as const)
+              : shareLink.projection === 'stereo'
+                ? ('stereographic' as const)
+                : undefined,
+          focalMm: shareLink.focalMm,
+          eyeHeightM: shareLink.eyeHeightM,
+        }
+      : undefined,
+  )
   /** Immersive terrain fully loaded — timeline stays hidden until then. */
   const [immersiveTerrainReady, setImmersiveTerrainReady] = useState(false)
   /** Timelapse preview occupies the timeline slot — hide the dock. */
@@ -431,9 +475,36 @@ export default function App() {
 
   // Immersive coach: first look at the viewfinder once the terrain is up.
   useEffect(() => {
-    if (mode !== 'ground' || !immersiveTerrainReady) return
+    if (mode !== 'ground' || !immersiveTerrainReady || linkSession) return
     requestCoachTip('viewfinder')
-  }, [mode, immersiveTerrainReady])
+  }, [mode, immersiveTerrainReady, linkSession])
+
+  // Share link: open the tripod view at once (desktop may still ask quality).
+  const shareLinkOpenedRef = useRef(false)
+  useEffect(() => {
+    if (!shareLink || shareLinkOpenedRef.current) return
+    shareLinkOpenedRef.current = true
+    gateImmersiveEnter(() => setMode('ground'))
+  }, [shareLink, gateImmersiveEnter])
+
+  // Share link carries no ground height: refine the spot from the DEM.
+  useEffect(() => {
+    if (!shareLink) return
+    let cancelled = false
+    void sampleElevationM(shareLink.lat, shareLink.lon, 12).then((heightM) => {
+      if (cancelled || heightM == null || !Number.isFinite(heightM)) return
+      setSpot((prev) =>
+        prev &&
+        Math.abs(prev.lat - shareLink.lat) < 1e-9 &&
+        Math.abs(prev.lon - shareLink.lon) < 1e-9
+          ? { ...prev, heightM }
+          : prev,
+      )
+    }).catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [shareLink])
 
   useEffect(() => {
     savePersonalFramings(personalFramings)
@@ -1140,6 +1211,24 @@ export default function App() {
   }, [mode, spot?.lat, spot?.lon])
 
   const immersive = mode === 'ground' && spot != null
+  const mapShareMode: ShareMapMode = 'hidden'
+  useShareLinkUrlSync({
+    enabled: immersive,
+    utcMs: playheadUtcMs,
+    map: mapShareMode,
+  })
+  const { message: toastMessage, show: showToast, clear: clearToast } = useAppToast()
+  const shareCurrentView = useCallback(async () => {
+    const url = currentShareUrl(playheadUtcMsRef.current, mapShareMode)
+    if (!url) return
+    const result = await shareOrCopyUrl(url, {
+      preferNativeShare: isPhone,
+      title: t('immersive.share.shareTitle'),
+    })
+    if (result === 'copied') showToast(t('immersive.share.copied'))
+    else if (result === 'failed') showToast(t('immersive.share.failed'), 'error')
+    track('share_link', { result })
+  }, [isPhone, t, showToast, mapShareMode])
   const wasImmersiveRef = useRef(false)
   useEffect(() => {
     if (immersive && !wasImmersiveRef.current) track('immersive_enter')
@@ -1309,6 +1398,7 @@ export default function App() {
           onRequestEditSpot={onRequestEditSpot}
           markerMenuOpen={markerMenuOpen}
           onMarkerMenuOpenChange={setMarkerMenuOpen}
+          skipOnboardingIntro={shareLink != null}
         />
       </div>
       {mountImmersive && spot != null ? (
@@ -1357,7 +1447,30 @@ export default function App() {
             }}
             onFramingCanSaveChange={setImmersiveCanSaveFraming}
             framingApiRef={framingApiRef}
+            initialView={linkSession ? linkInitialView : undefined}
+            toolbarExtras={
+              <button
+                type="button"
+                className="celestial-dock__toggle immersive__share-btn"
+                aria-label={
+                  isPhone
+                    ? t('immersive.share.shareView')
+                    : t('immersive.share.copyLink')
+                }
+                title={
+                  isPhone
+                    ? t('immersive.share.shareView')
+                    : t('immersive.share.copyLink')
+                }
+                onClick={() => {
+                  void shareCurrentView()
+                }}
+              >
+                <ShareLinkIcon size={16} />
+              </button>
+            }
             onExit={() => {
+              setLinkSession(false)
               setImmersiveLook(null)
               setImmersiveTerrainReady(false)
               setTimelapsePreviewPlaying(false)
@@ -1673,8 +1786,11 @@ export default function App() {
         onCancel={onTerrainQualityCancel}
       />
 
+      <AppToast message={toastMessage} onDone={clearToast} />
+
       <CoachHost
         scope={
+          linkSession ||
           terrainQualityPromptOpen ||
           pendingSave != null ||
           editingSpot != null ||

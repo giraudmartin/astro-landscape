@@ -954,3 +954,60 @@ export function FrameRecenterIcon({ size = 14, className }: IconProps) {
   )
 }
 
+/** Lucide "link" — copy / share the current view URL. */
+export function ShareLinkIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </svg>
+  )
+}
+
+/**
+ * Map frame with the active dock state drawn in: hidden (plain map),
+ * mini (small corner inset), docked left, or phone top half.
+ */
+export function MapDockIcon({
+  size = 16,
+  className,
+  state = 'hidden',
+}: IconProps & { state?: 'hidden' | 'mini' | 'large' | 'half' }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      {state === 'mini' ? (
+        <rect x="13" y="13" width="6" height="5" rx="1" fill="currentColor" stroke="none" />
+      ) : state === 'large' ? (
+        <rect x="3" y="4" width="8" height="16" rx="2" fill="currentColor" stroke="none" />
+      ) : state === 'half' ? (
+        <rect x="3" y="4" width="18" height="8" rx="2" fill="currentColor" stroke="none" />
+      ) : (
+        <path d="m8 15 3-6 2.5 4 1.5-2 2 4" />
+      )}
+    </svg>
+  )
+}
+

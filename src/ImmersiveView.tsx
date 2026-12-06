@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type MutableRefObject,
+  type ReactNode,
 } from 'react'
 import * as THREE from 'three'
 import { loadAppSettings, patchAppSettings } from './appSettings'
@@ -71,6 +72,14 @@ import {
 import { shuffleAstroLoaderTips } from './astroLoaderTips'
 import { useLocale } from './i18n'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
+import {
+  horizontalFovDeg,
+  publishImmersiveView,
+  registerImmersiveCommands,
+  type ImmersiveViewSnapshot,
+  type TeleportOutcome,
+} from './immersiveViewBridge'
+import { computeHorizonProfile } from './terrainHorizonProfile'
 import {
   formatMegabytes,
   getNetworkBytesTotal,
@@ -321,6 +330,17 @@ type ImmersiveViewProps = {
   onFramingCanSaveChange?: (canSave: boolean) => void
   /** Imperative snapshot / restore / thumb capture for cadrages. */
   framingApiRef?: MutableRefObject<ImmersiveFramingApi | null>
+  /** Share link: stage FOV / projection / lens / eye height on first open. */
+  initialView?: ImmersiveInitialView
+  /** Extra toolbar buttons (map dock, share link), before the framings button. */
+  toolbarExtras?: ReactNode
+}
+
+export type ImmersiveInitialView = {
+  stageVfovDeg?: number
+  projection?: StageProjection
+  focalMm?: number
+  eyeHeightM?: number
 }
 
 export type ImmersiveFramingApi = {
@@ -390,6 +410,8 @@ export function ImmersiveView({
   onFramingsOpenChange,
   onFramingCanSaveChange,
   framingApiRef,
+  initialView,
+  toolbarExtras,
 }: ImmersiveViewProps) {
   const { t, locale } = useLocale()
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
@@ -406,6 +428,8 @@ export function ImmersiveView({
    * `settleMs` 0 draws one frame; the default rides out an input.
    */
   const wakeRenderLoopRef = useRef<(settleMs?: number) => void>(() => {})
+  /** Re-publish the view to the bridge (map dock, share link). */
+  const publishViewRef = useRef<() => void>(() => {})
   /** Resolves once a frame reflecting the current state is on the canvas. */
   const renderFreshFrameRef = useRef<() => Promise<void>>(() => Promise.resolve())
   /** DEM height updates from the map must NOT rebuild the WebGL scene. */
@@ -414,7 +438,12 @@ export function ImmersiveView({
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const savedImmersive = useMemo(() => loadAppSettings().immersive, [])
-  const [focalMm, setFocalMm] = useState(savedImmersive.focalMm)
+  const initialViewRef = useRef(initialView)
+  const [focalMm, setFocalMm] = useState(
+    () => initialViewRef.current?.focalMm ?? savedImmersive.focalMm,
+  )
+  const focalMmRef = useRef(focalMm)
+  focalMmRef.current = focalMm
   const [orientation, setOrientation] = useState<ViewfinderOrientation>(
     savedImmersive.orientation,
   )
@@ -552,19 +581,23 @@ export function ImmersiveView({
     })
   }, [])
   /** Locked to stereographic in product UI; QA can still switch via hooks. */
-  const [projection, setProjection] = useState<StageProjection>('stereographic')
+  const [projection, setProjection] = useState<StageProjection>(
+    () => initialViewRef.current?.projection ?? 'stereographic',
+  )
   /**
    * Independent stage zoom (mouse wheel) — not tied to focal length.
    * Ephemeral for the session: never restore a saved telephoto FOV on open.
    */
-  const [stageVfovDeg, setStageVfovDeg] = useState(STAGE_VFOV_DEFAULT_DEG)
-  const stageVfovInitRef = useRef(STAGE_VFOV_DEFAULT_DEG)
-  const stageVfovLiveRef = useRef(STAGE_VFOV_DEFAULT_DEG)
+  const initialStageVfov = initialViewRef.current?.stageVfovDeg ?? STAGE_VFOV_DEFAULT_DEG
+  const [stageVfovDeg, setStageVfovDeg] = useState(initialStageVfov)
+  const stageVfovInitRef = useRef(initialStageVfov)
+  const stageVfovLiveRef = useRef(initialStageVfov)
   stageVfovLiveRef.current = stageVfovDeg
-  const [eyeHeightM, setEyeHeightM] = useState(() =>
-    clampEyeHeightM(savedImmersive.eyeHeightM),
+  const initialEyeHeight = clampEyeHeightM(
+    initialViewRef.current?.eyeHeightM ?? savedImmersive.eyeHeightM,
   )
-  const eyeHeightRef = useRef(clampEyeHeightM(savedImmersive.eyeHeightM))
+  const [eyeHeightM, setEyeHeightM] = useState(initialEyeHeight)
+  const eyeHeightRef = useRef(initialEyeHeight)
   // Always keep Three on a resolved height (≥ 1 m; null path never reaches here).
   eyeHeightRef.current = clampEyeHeightM(eyeHeightM)
   /** Draft while typing in the elevation field (`null` = show committed value). */
@@ -2158,9 +2191,13 @@ export function ImmersiveView({
       p.release()
     }
 
+    /** Far teleport waiting on its own region preload (desktop). */
+    let teleportPreload: RegionPreload | null = null
+    let teleportPollTimer = 0
+    let teleportStartedAt = 0
     const updateWalkingRegion = () => {
       const { x, z } = camera.position
-      if (preparing || !activeTerrain?.ready) return
+      if (preparing || teleportPreload || !activeTerrain?.ready) return
       const dist = Math.hypot(x, z)
       if (regionPreloadEnabled) {
         if (dist < REGION_PRELOAD_START_M - 300) {
@@ -2193,8 +2230,14 @@ export function ImmersiveView({
       } else if (dist < TRAVEL_RELOAD_RADIUS_M) {
         return
       }
+      reloadRegionHere(eyeGroundElevMsl)
+    }
+
+    /** Classic region reload centered on the eye, behind the loader. */
+    const reloadRegionHere = (elevation: number) => {
+      if (!activeTerrain) return
+      const { x, z } = camera.position
       const nextSite = siteAt(x, z)
-      const elevation = eyeGroundElevMsl
       // Free the outgoing region before building the next one: two DEM scenes
       // at once is what exhausts phone GPUs.
       adaptTerrain = null
@@ -2287,6 +2330,173 @@ export function ImmersiveView({
         }
       })
     }
+
+    const cancelTeleport = () => {
+      window.clearInterval(teleportPollTimer)
+      teleportPollTimer = 0
+      const p = teleportPreload
+      teleportPreload = null
+      if (p && regionPreload === p) dropRegionPreload()
+    }
+    const placeEye = (x: number, z: number) => {
+      camera.position.x = x
+      camera.position.z = z
+      snapEyeToGround()
+      syncEyeUniform()
+      applyCamera()
+    }
+    const pollTeleport = () => {
+      const p = teleportPreload
+      if (!p || disposed) {
+        cancelTeleport()
+        return
+      }
+      if (regionPreload !== p) {
+        // Preload failed: fall back to the classic reload at the target.
+        const { x, z } = p.center
+        cancelTeleport()
+        if (!preparing && activeTerrain) {
+          camera.position.x = x
+          camera.position.z = z
+          reloadRegionHere(eyeGroundElevMsl)
+        }
+        scheduleViewPublish()
+        return
+      }
+      const waited = performance.now() - teleportStartedAt
+      if (!p.terrain || (!p.warm && waited < 6_000)) return
+      window.clearInterval(teleportPollTimer)
+      teleportPollTimer = 0
+      teleportPreload = null
+      camera.position.x = p.center.x
+      camera.position.z = p.center.z
+      swapToRegionPreload(p, p.terrain)
+      placeEye(camera.position.x, camera.position.z)
+      scheduleViewPublish()
+    }
+    const teleportTo = (lat: number, lon: number): TeleportOutcome => {
+      if (disposed || preparing || !activeTerrain?.ready) return 'ignored'
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'ignored'
+      const dLon = ((((lon - origin.lon) % 360) + 540) % 360) - 180
+      const x = dLon * 111320 * Math.cos((origin.lat * Math.PI) / 180)
+      const z = -(Math.max(-85, Math.min(85, lat)) - origin.lat) * 111320
+      cancelTeleport()
+      if (Math.hypot(x, z) < TRAVEL_RELOAD_RADIUS_M) {
+        placeEye(x, z)
+        updateWalkingRegion()
+        scheduleViewPublish()
+        return 'moved'
+      }
+      if (regionPreloadEnabled) {
+        dropRegionPreload()
+        startRegionPreload(x, z)
+        teleportPreload = regionPreload
+        teleportStartedAt = performance.now()
+        teleportPollTimer = window.setInterval(pollTeleport, 120)
+        scheduleViewPublish()
+        return 'loading'
+      }
+      dropRegionPreload()
+      const elevation = groundElevMslAt?.(x, -z) ?? eyeGroundElevMsl
+      camera.position.x = x
+      camera.position.z = z
+      reloadRegionHere(elevation)
+      scheduleViewPublish()
+      return 'loading'
+    }
+
+    let horizonCache: { key: string; profile: Promise<Float32Array | null> } | null = null
+    const horizonProfile = (): Promise<Float32Array | null> => {
+      const sample = groundElevMslAt
+      if (disposed || !sample || !activeTerrain?.ready || flatTerrain) {
+        return Promise.resolve(null)
+      }
+      const east = camera.position.x
+      const north = -camera.position.z
+      const eyeMsl = eyeGroundElevMsl + eyeHeightRef.current
+      const key = [
+        origin.lat.toFixed(5),
+        origin.lon.toFixed(5),
+        Math.round(east / 25),
+        Math.round(north / 25),
+        Math.round(eyeMsl),
+      ].join('|')
+      if (horizonCache?.key === key) return horizonCache.profile
+      const profile = computeHorizonProfile({
+        sampleElevationMsl: (e, n) => sample(e, n),
+        eyeEast: east,
+        eyeNorth: north,
+        eyeElevationMsl: eyeMsl,
+        isCancelled: () => disposed || groundElevMslAt !== sample,
+      })
+      horizonCache = { key, profile }
+      return profile
+    }
+
+    let publishTimer = 0
+    let lastPublishAt = 0
+    let lastPublishKey = ''
+    const publishViewNow = () => {
+      publishTimer = 0
+      if (disposed || !activeRef.current) return
+      lastPublishAt = performance.now()
+      const site = siteAt(camera.position.x, camera.position.z)
+      const projectionNow = getStageProjection()
+      const aspect = (host.clientWidth || 1) / (host.clientHeight || 1)
+      const snap: ImmersiveViewSnapshot = {
+        lat: site.lat,
+        lon: site.lon,
+        groundElevM: eyeGroundElevMsl,
+        eyeHeightM: eyeHeightRef.current,
+        yawDeg: yaw,
+        pitchDeg: pitch,
+        stageVfovDeg: stageFov,
+        hfovDeg: horizontalFovDeg(stageFov, aspect, projectionNow),
+        projection: projectionNow,
+        focalMm: focalMmRef.current,
+        regionLat: origin.lat,
+        regionLon: origin.lon,
+        nearRadiusM: NEAR_TERRAIN_RADIUS_M,
+        teleportPending: teleportPreload != null || preparing,
+      }
+      const key = [
+        snap.lat.toFixed(6),
+        snap.lon.toFixed(6),
+        snap.groundElevM.toFixed(0),
+        snap.eyeHeightM.toFixed(2),
+        snap.yawDeg.toFixed(1),
+        snap.pitchDeg.toFixed(1),
+        snap.stageVfovDeg.toFixed(1),
+        snap.hfovDeg.toFixed(1),
+        snap.projection,
+        snap.focalMm,
+        snap.regionLat,
+        snap.regionLon,
+        snap.teleportPending,
+      ].join('|')
+      if (key === lastPublishKey) return
+      lastPublishKey = key
+      publishImmersiveView(snap)
+    }
+    /** At most 10 Hz, always off the frame (a timer never wakes the renderer). */
+    const scheduleViewPublish = () => {
+      if (publishTimer || disposed) return
+      const wait = Math.max(0, 100 - (performance.now() - lastPublishAt))
+      publishTimer = window.setTimeout(publishViewNow, wait)
+    }
+    publishViewRef.current = () => {
+      lastPublishKey = ''
+      scheduleViewPublish()
+    }
+    registerImmersiveCommands({
+      setYaw: (nextYaw) => {
+        if (timelapsePreviewLookLockedRef.current) return
+        unlockTargetFollowRef.current()
+        apiRef.current?.setLook(nextYaw, pitch, roll)
+      },
+      teleportTo,
+      horizonProfile,
+    })
 
     if (flatTerrain) {
       clearParkedLocalTerrain()
@@ -3153,6 +3363,7 @@ export function ImmersiveView({
         }
       }
       for (const resolve of freshFrameWaiters.splice(0)) resolve()
+      scheduleViewPublish()
 
       const loading = preparing || (activeTerrain != null && !activeTerrain.ready)
       const animating = walking || adaptBusy || cloudsAnimating || loading
@@ -3215,6 +3426,11 @@ export function ImmersiveView({
 
     return () => {
       disposed = true
+      cancelTeleport()
+      window.clearTimeout(publishTimer)
+      publishViewRef.current = () => {}
+      registerImmersiveCommands(null)
+      publishImmersiveView(null)
       sceneLoads.abort()
       if (building !== activeTerrain) building?.dispose()
       dropRegionPreload()
@@ -3375,6 +3591,16 @@ export function ImmersiveView({
     holdTileStoreWrites(true)
     return () => holdTileStoreWrites(false)
   }, [active, terrainReady])
+
+  useEffect(() => {
+    if (active) publishViewRef.current()
+    else publishImmersiveView(null)
+  }, [active])
+
+  // Focal / eye height are React state: the scene publishes on its next frame.
+  useEffect(() => {
+    publishViewRef.current()
+  }, [focalMm, eyeHeightM])
 
   // Drop session stage zoom when leaving immersive so the next open is default FOV.
   useEffect(() => {
@@ -4342,6 +4568,7 @@ export function ImmersiveView({
             />
           </div>
         )}
+        {toolbarExtras}
         {onFramingsOpenChange ? (
           <button
             type="button"

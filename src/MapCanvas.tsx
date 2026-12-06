@@ -186,6 +186,8 @@ type MapCanvasProps = {
   onRequestEditSpot: () => void
   markerMenuOpen: boolean
   onMarkerMenuOpenChange: (open: boolean) => void
+  /** Share-link visit: do not auto-open the first-visit intro. */
+  skipOnboardingIntro?: boolean
 }
 
 const THREE_D_PITCH = 55
@@ -370,6 +372,7 @@ export function MapCanvas({
   onRequestEditSpot,
   markerMenuOpen,
   onMarkerMenuOpenChange,
+  skipOnboardingIntro = false,
 }: MapCanvasProps) {
   const t = useT()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -1721,7 +1724,7 @@ export function MapCanvas({
         onFramingsOpenChange={onFramingsOpenChange}
       />
       <MapSettingsPanel />
-      <OnboardingIntroHost />
+      <OnboardingIntroHost skipAutoOpen={skipOnboardingIntro} />
       <AppBrandMark />
     </div>
   )

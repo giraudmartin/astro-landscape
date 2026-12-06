@@ -63,6 +63,12 @@ export const fr = {
     quality: {
       label: 'Qualité du terrain immersif',
       hint: 'Appliqué au prochain chargement Three.js. Moyenne ~{mb} Mo (varie selon le lieu : Alpes souvent plus, désert moins).',
+      cacheUsage:
+        'Relief gardé sur cet appareil : {size}. Les lieux déjà visités se rechargent sans téléchargement.',
+      cacheEmpty: 'Aucun relief gardé sur cet appareil pour l’instant.',
+      clearCache: 'Vider le cache du relief',
+      cacheClearing: 'Vidage en cours…',
+      cacheCleared: 'Cache du relief vidé. Le prochain chargement retélécharge le terrain.',
     },
     language: {
       label: 'Langue de l’interface',

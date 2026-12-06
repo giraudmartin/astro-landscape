@@ -7,6 +7,7 @@
  */
 
 import type { ExpressionSpecification } from 'maplibre-gl'
+import { loadTile } from '../tileStore'
 import {
   LIGHT_POLLUTION_YEAR,
   lightPollutionTileUrl as protocolTileUrl,
@@ -93,4 +94,29 @@ export function lonLatToTile(
 export function lightPollutionTileUrl(z: number, x: number, y: number): string {
   // GIBS WMTS: {z}/{TileRow}/{TileCol} = {z}/{y}/{x}
   return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/${LIGHT_POLLUTION_YEAR}/GoogleMapsCompatible_Level8/${z}/${y}/${x}.png`
+}
+
+/**
+ * Decoded Black Marble tile through the tile store (GIBS answers `no-store`,
+ * so the HTTP cache never keeps these). Null when missing or unreachable.
+ */
+export async function loadLightPollutionImageData(
+  z: number,
+  x: number,
+  y: number,
+): Promise<ImageData | null> {
+  const tile = await loadTile('gibs', lightPollutionTileUrl(z, x, y))
+  if (tile.kind !== 'ok') return null
+  const bitmap = await createImageBitmap(new Blob([tile.bytes], { type: 'image/png' }))
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) {
+    bitmap.close()
+    return null
+  }
+  ctx.drawImage(bitmap, 0, 0)
+  bitmap.close()
+  return ctx.getImageData(0, 0, canvas.width, canvas.height)
 }

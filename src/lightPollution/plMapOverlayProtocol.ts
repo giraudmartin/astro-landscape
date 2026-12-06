@@ -6,6 +6,7 @@ import {
 } from './bortleMapColors'
 import { lightPollutionCogUrl } from './cogConfig'
 import { LIGHT_POLLUTION_YEAR } from './lightPollutionProtocol'
+import { loadTile } from '../tileStore'
 import {
   spreadMarginForZoom,
   spreadRadianceForMapOverlay,
@@ -279,11 +280,11 @@ async function renderOverviewHeatmap(
   y: number,
 ): Promise<ArrayBuffer> {
   const gibsUrl = `${GIBS_BASE}/${z}/${y}/${x}.png`
-  const res = await fetch(gibsUrl)
-  if (!res.ok) return EMPTY_PNG.buffer.slice(0)
+  const tile = await loadTile('gibs', gibsUrl)
+  if (tile.kind === 'error' && tile.status === 0) throw new Error('pl map overlay: GIBS unreachable')
+  if (tile.kind !== 'ok') return EMPTY_PNG.buffer.slice(0)
 
-  const blob = await res.blob()
-  const bitmap = await createImageBitmap(blob)
+  const bitmap = await createImageBitmap(new Blob([tile.bytes], { type: 'image/png' }))
   const canvas = document.createElement('canvas')
   canvas.width = TILE
   canvas.height = TILE

@@ -14,8 +14,9 @@ import {
   type TerrainQuality,
   type TerrainQualityPreset,
 } from './terrainQuality'
-import { mapterhornTileUrl } from './mapterhornTileUrl'
+import { loadMapterhornTile } from './mapterhornTileUrl'
 import { cleanTerrariumRgba } from './demSeaSpikesClient'
+import { loadTile } from './tileStore'
 
 const ESRI =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile'
@@ -258,13 +259,15 @@ async function fetchDemBytes(
   x: number,
   y: number,
 ): Promise<ArrayBuffer | null> {
-  try {
-    const res = await fetch(mapterhornTileUrl(z, x, y), { signal: AbortSignal.timeout(20_000) })
-    if (res.status === 404 || res.status === 204 || !res.ok) return null
-    return res.arrayBuffer()
-  } catch {
-    return null
+  const session = tileSession
+  const tile = await loadMapterhornTile(z, x, y, { timeoutMs: 20_000 })
+  if (tile.kind !== 'ok') return null
+  // Counted as a miss by fetchDemBytesCached; a disk copy is a cache hit too.
+  if (tile.from === 'disk' && session && session === tileSession) {
+    session.demHits += 1
+    session.demMisses -= 1
   }
+  return tile.bytes
 }
 
 const rawDemCache = new Map<string, Promise<ArrayBuffer | null>>()
@@ -820,16 +823,9 @@ async function fetchEsriBytes(
   const hit = esriCache.get(key)
   if (hit) return hit
   const pending = (async () => {
-    try {
-      const res = await fetch(`${ESRI}/${z}/${y}/${x}`, {
-        // A never-settling fetch cached in esriCache freezes later builds.
-        signal: AbortSignal.timeout(20_000),
-      })
-      if (!res.ok) return null
-      return res.arrayBuffer()
-    } catch {
-      return null
-    }
+    // A never-settling fetch cached in esriCache freezes later builds.
+    const tile = await loadTile('esri', `${ESRI}/${z}/${y}/${x}`, { timeoutMs: 20_000 })
+    return tile.kind === 'ok' ? tile.bytes : null
   })()
   esriCache.set(key, pending)
   return pending

@@ -1,4 +1,5 @@
 import * as maplibregl from 'maplibre-gl'
+import { loadTile } from './tileStore'
 
 const ESRI_TILE =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile'
@@ -23,11 +24,11 @@ async function fetchTileBytes(
   y: number,
   signal?: AbortSignal,
 ): Promise<ArrayBuffer> {
-  const response = await fetch(tileUrl(z, x, y), { signal })
-  if (!response.ok) {
-    throw new Error(`Esri tile HTTP ${response.status} z=${z}`)
+  const tile = await loadTile('esri', tileUrl(z, x, y), { signal })
+  if (tile.kind !== 'ok') {
+    throw new Error(`Esri tile HTTP ${tile.kind === 'error' ? tile.status : 404} z=${z}`)
   }
-  return response.arrayBuffer()
+  return tile.bytes
 }
 
 /**

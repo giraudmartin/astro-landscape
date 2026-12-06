@@ -8,7 +8,8 @@
  * browsers) callers get `null` and keep their existing decode path.
  */
 import { SEA_SPIKE_DETECT_ZOOM } from './demSeaSpikes'
-import type { SeaSpikeRequest, SeaSpikeResponse } from './demSeaSpikes.worker'
+import type { SeaSpikeRequest, SeaSpikeResponse, SeaSpikeStoreMessage } from './demSeaSpikes.worker'
+import { storeRelayedTile } from './tileStore'
 
 type Job = {
   resolve: (msg: SeaSpikeResponse) => void
@@ -37,7 +38,12 @@ function getPool(): Worker[] | null {
         new URL('./demSeaSpikes.worker.ts', import.meta.url),
         { type: 'module' },
       )
-      worker.onmessage = (event: MessageEvent<SeaSpikeResponse>) => {
+      worker.onmessage = (event: MessageEvent<SeaSpikeResponse | SeaSpikeStoreMessage>) => {
+        if ('store' in event.data) {
+          const { source, url, blob } = event.data.store
+          storeRelayedTile(source, url, blob)
+          return
+        }
         const job = pending.get(event.data.id)
         if (!job) return
         pending.delete(event.data.id)

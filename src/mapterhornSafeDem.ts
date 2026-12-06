@@ -1,6 +1,6 @@
 import * as maplibregl from 'maplibre-gl'
 import { cleanTerrariumBytes } from './demSeaSpikesClient'
-import { mapterhornTileUrl } from './mapterhornTileUrl'
+import { loadMapterhornTile } from './mapterhornTileUrl'
 
 /** Protocol URL for MapLibre (Terrarium WebP, 512px). */
 export const MAPTERHORN_SAFE_DEM_URL = 'mapterhorn-dem://{z}/{x}/{y}'
@@ -17,13 +17,12 @@ async function fetchTileBytes(
   y: number,
   signal?: AbortSignal,
 ): Promise<ArrayBuffer | null> {
-  const response = await fetch(mapterhornTileUrl(z, x, y), { signal })
-  // 204 = same-origin proxy miss (upstream 404) — no DevTools console spam.
-  if (response.status === 404 || response.status === 204) return null
-  if (!response.ok) {
-    throw new Error(`Mapterhorn DEM HTTP ${response.status} z=${z}`)
+  const tile = await loadMapterhornTile(z, x, y, { signal })
+  if (tile.kind === 'missing') return null
+  if (tile.kind === 'error') {
+    throw new Error(`Mapterhorn DEM HTTP ${tile.status} z=${z}`)
   }
-  return response.arrayBuffer()
+  return tile.bytes
 }
 
 /**

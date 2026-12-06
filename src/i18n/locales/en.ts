@@ -61,6 +61,12 @@ export const en = {
     quality: {
       label: 'Immersive terrain quality',
       hint: 'Applied on the next Three.js load. Average ~{mb} MB (varies by place: Alps often more, desert less).',
+      cacheUsage:
+        'Terrain kept on this device: {size}. Places you already visited reload without downloading.',
+      cacheEmpty: 'No terrain kept on this device yet.',
+      clearCache: 'Clear terrain cache',
+      cacheClearing: 'Clearing…',
+      cacheCleared: 'Terrain cache cleared. The next load downloads the terrain again.',
     },
     language: {
       label: 'Interface language',

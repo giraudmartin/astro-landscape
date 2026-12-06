@@ -20,7 +20,9 @@ export const OPEN_MAP_SETTINGS_EVENT = 'astro-planner:open-map-settings'
 /** Open the bug-report card (e.g. from the phone top drawer). */
 export const OPEN_BUG_REPORT_EVENT = 'astro-planner:open-bug-report'
 import { APP_PRIVACY_POINTS } from './privacy'
+import { formatMegabytes } from './networkBytesMeter'
 import { getApproxTerrainDownloadMb } from './terrainDownloadEstimate'
+import { clearTileStore, getTileStoreUsage } from './tileStore'
 import {
   emitTerrainQualityChange,
   availableTerrainQualities,
@@ -54,6 +56,59 @@ function SettingsIcon() {
       <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
       <circle cx="12" cy="12" r="3" />
     </svg>
+  )
+}
+
+/** Disk usage of the terrain tile store + a clear button; hidden without a store. */
+function TerrainCacheControl() {
+  const { t } = useLocale()
+  const [usage, setUsage] = useState<number | null>(null)
+  const [state, setState] = useState<'idle' | 'clearing' | 'cleared'>('idle')
+
+  useEffect(() => {
+    let alive = true
+    void getTileStoreUsage().then((u) => {
+      if (alive) setUsage(u ? u.bytes : null)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  if (usage == null) return null
+  return (
+    <>
+      <p className="settings-panel__intro-hint">
+        {state === 'cleared'
+          ? t('settings.quality.cacheCleared')
+          : usage > 0
+            ? t('settings.quality.cacheUsage', {
+                size: formatMegabytes(usage, t('immersive.terrain.mbUnit')),
+              })
+            : t('settings.quality.cacheEmpty')}
+      </p>
+      {usage > 0 && state !== 'cleared' ? (
+        <button
+          type="button"
+          className="settings-panel__intro-action"
+          disabled={state === 'clearing'}
+          onClick={() => {
+            setState('clearing')
+            void clearTileStore()
+              .catch(() => {})
+              .then(() => getTileStoreUsage())
+              .then((u) => {
+                setUsage(u ? u.bytes : 0)
+                setState('cleared')
+              })
+          }}
+        >
+          {state === 'clearing'
+            ? t('settings.quality.cacheClearing')
+            : t('settings.quality.clearCache')}
+        </button>
+      ) : null}
+    </>
   )
 }
 
@@ -602,6 +657,7 @@ export function MapSettingsPanel() {
                           ),
                         })}
                       </p>
+                      <TerrainCacheControl />
                     </div>
                   ) : null}
 

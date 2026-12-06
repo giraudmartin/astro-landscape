@@ -5,7 +5,7 @@
  */
 
 import { cacheSetBounded } from '../lruMap'
-import { mapterhornTileUrl } from '../mapterhornTileUrl'
+import { loadMapterhornTile } from '../mapterhornTileUrl'
 
 /** Coarse enough for 10–360 km PL rings; keeps tile fan-out sane. */
 export const LP_DEM_ZOOM = 9
@@ -44,10 +44,9 @@ async function loadDemTile(z: number, x: number, y: number): Promise<ImageData |
   if (hit) return hit
   const pending = (async () => {
     try {
-      const res = await fetch(mapterhornTileUrl(z, x, y))
-      if (res.status === 404 || res.status === 204 || !res.ok) return null
-      const blob = await res.blob()
-      const bitmap = await createImageBitmap(blob)
+      const tile = await loadMapterhornTile(z, x, y)
+      if (tile.kind !== 'ok') return null
+      const bitmap = await createImageBitmap(new Blob([tile.bytes], { type: 'image/webp' }))
       const canvas = document.createElement('canvas')
       canvas.width = bitmap.width
       canvas.height = bitmap.height

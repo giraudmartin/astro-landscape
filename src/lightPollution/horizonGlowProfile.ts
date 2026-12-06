@@ -27,7 +27,7 @@ import {
 import { cacheSetBounded } from '../lruMap'
 import {
   LIGHT_POLLUTION_MAX_ZOOM,
-  lightPollutionTileUrl,
+  loadLightPollutionImageData,
   lonLatToTile,
 } from './tiles'
 
@@ -104,27 +104,7 @@ async function loadTile(z: number, x: number, y: number): Promise<ImageData | nu
   const key = `${z}/${x}/${y}`
   const hit = tileCache.get(key)
   if (hit) return hit
-  const pending = (async () => {
-    try {
-      const res = await fetch(lightPollutionTileUrl(z, x, y))
-      if (!res.ok) return null
-      const blob = await res.blob()
-      const bitmap = await createImageBitmap(blob)
-      const canvas = document.createElement('canvas')
-      canvas.width = bitmap.width
-      canvas.height = bitmap.height
-      const ctx = canvas.getContext('2d', { willReadFrequently: true })
-      if (!ctx) {
-        bitmap.close()
-        return null
-      }
-      ctx.drawImage(bitmap, 0, 0)
-      bitmap.close()
-      return ctx.getImageData(0, 0, canvas.width, canvas.height)
-    } catch {
-      return null
-    }
-  })()
+  const pending = loadLightPollutionImageData(z, x, y).catch(() => null)
   cacheSetBounded(tileCache, key, pending, BM_TILE_CACHE_LIMIT)
   return pending
 }

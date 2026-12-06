@@ -6,8 +6,11 @@ import { initAnalytics } from './analytics/umami'
 import { loadAppSettings, patchAppSettings } from './appSettings'
 import { LocaleProvider } from './i18n'
 import { installNetworkBytesMeter } from './networkBytesMeter'
+import { startTileStoreMaintenance } from './tileStore'
+import { tileStoreCapBytes } from './tileStoreBudget'
 
 installNetworkBytesMeter()
+startTileStoreMaintenance({ capBytes: tileStoreCapBytes() })
 initAnalytics()
 
 // Mark the shell as interactive so the static SEO fallback can hide (see index.html).

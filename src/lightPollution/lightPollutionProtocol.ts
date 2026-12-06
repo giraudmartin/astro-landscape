@@ -5,6 +5,7 @@
  */
 import * as maplibregl from 'maplibre-gl'
 import { fillSolarGrid, subsolarPoint } from '../nightShadeProtocol'
+import { loadTile } from '../tileStore'
 /** Annual composite year used in the GIBS time dimension. */
 export const LIGHT_POLLUTION_YEAR = '2016-01-01'
 
@@ -79,9 +80,10 @@ async function renderLightTile(
     img = ctx.createImageData(TILE, TILE)
     img.data.set(pixels)
   } else {
-    const res = await fetch(gibsUrl)
-    if (!res.ok) return EMPTY_PNG.buffer.slice(0)
-    const bitmap = await createImageBitmap(await res.blob())
+    const tile = await loadTile('gibs', gibsUrl)
+    if (tile.kind === 'error' && tile.status === 0) throw new Error('light pollution: GIBS unreachable')
+    if (tile.kind !== 'ok') return EMPTY_PNG.buffer.slice(0)
+    const bitmap = await createImageBitmap(new Blob([tile.bytes], { type: 'image/png' }))
     try {
       ctx.drawImage(bitmap, 0, 0, TILE, TILE)
     } finally {

@@ -14,7 +14,8 @@ import {
   TERRARIUM_TILE_PX as TILE,
   tileHasCoast,
 } from './demSeaSpikes'
-import { mapterhornTileUrl } from './mapterhornTileUrl'
+import { loadMapterhornTile } from './mapterhornTileUrl'
+import { setTileStoreRelay, type TileSource } from './tileStore'
 
 export type SeaSpikeRequest = {
   id: number
@@ -33,6 +34,13 @@ export type SeaSpikeResponse = {
   changed?: boolean
   error?: string
 }
+
+/** Worker → main: a neighbour tile fetched here, for the main thread to store. */
+export type SeaSpikeStoreMessage = { store: { source: TileSource; url: string; blob: Blob } }
+
+setTileStoreRelay((source, url, blob) => {
+  self.postMessage({ store: { source, url, blob } } satisfies SeaSpikeStoreMessage)
+})
 
 // Per worker: 1 MB per decoded tile, 256 KB per non-empty mask.
 const HEIGHTS_LIMIT = 12
@@ -70,11 +78,9 @@ function tileHeights(z: number, x: number, y: number): Promise<Float32Array | nu
   if (hit) return hit
   const pending = (async () => {
     try {
-      const res = await fetch(mapterhornTileUrl(z, x, y), {
-        signal: AbortSignal.timeout(20_000),
-      })
-      if (!res.ok || res.status === 204) return null
-      return terrariumHeights(await decode(await res.arrayBuffer()))
+      const tile = await loadMapterhornTile(z, x, y, { timeoutMs: 20_000 })
+      if (tile.kind !== 'ok') return null
+      return terrariumHeights(await decode(tile.bytes))
     } catch {
       return null
     }

@@ -7,10 +7,10 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import type { AddressSearchResult } from './addressSearch'
 import {
   attachImmersiveMapDock,
+  type DockSkyOverlay,
   type ImmersiveMapDockHandle,
   type MapDockLayout,
 } from './immersiveMapDock'
-import type { Feature, LineString } from 'geojson'
 import { track } from './analytics/umami'
 import {
   DEM_MAX_ZOOM,
@@ -199,9 +199,7 @@ type MapCanvasProps = {
   onDockExpandRequest?: () => void
   onDockPlaceRequest?: (lat: number, lon: number, distanceFromRegionM: number) => void
   /** Rise / set and live body rays drawn from the tripod while docked. */
-  dockRays?: Feature<LineString>[]
-  /** Receives the dock handle (label placement); null when undocked. */
-  onDockHandleChange?: (handle: ImmersiveMapDockHandle | null, map: Map | null) => void
+  dockSky?: DockSkyOverlay | null
 }
 
 const THREE_D_PITCH = 55
@@ -390,8 +388,7 @@ export function MapCanvas({
   docked = null,
   onDockExpandRequest,
   onDockPlaceRequest,
-  dockRays,
-  onDockHandleChange,
+  dockSky,
 }: MapCanvasProps) {
   const t = useT()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -446,10 +443,10 @@ export function MapCanvas({
 
   const dockedRef = useRef(docked)
   const dockHandleRef = useRef<ImmersiveMapDockHandle | null>(null)
-  const dockCallbacksRef = useRef({ onDockExpandRequest, onDockPlaceRequest, onDockHandleChange })
+  const dockCallbacksRef = useRef({ onDockExpandRequest, onDockPlaceRequest })
   useLayoutEffect(() => {
     dockedRef.current = docked
-    dockCallbacksRef.current = { onDockExpandRequest, onDockPlaceRequest, onDockHandleChange }
+    dockCallbacksRef.current = { onDockExpandRequest, onDockPlaceRequest }
   })
   modeRef.current = mode
   spotRef.current = spot
@@ -1734,9 +1731,7 @@ export function MapCanvas({
         dockCallbacksRef.current.onDockPlaceRequest?.(lat, lon, dist),
     })
     dockHandleRef.current = handle
-    dockCallbacksRef.current.onDockHandleChange?.(handle, map)
     return () => {
-      dockCallbacksRef.current.onDockHandleChange?.(null, null)
       dockHandleRef.current = null
       handle.destroy()
     }
@@ -1747,8 +1742,8 @@ export function MapCanvas({
   }, [docked])
 
   useEffect(() => {
-    dockHandleRef.current?.setRays(dockRays ?? [])
-  }, [dockRays, isDocked])
+    dockHandleRef.current?.setSkyOverlay(dockSky ?? null)
+  }, [dockSky, isDocked])
 
   return (
     <div className="globe-shell">

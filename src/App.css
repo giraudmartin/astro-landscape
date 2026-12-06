@@ -392,6 +392,41 @@ body:has(.immersive--tlapse-playing) :is(.map-host.is-docked--mini, .map-dock-mi
   display: none;
 }
 
+.map-dock-ray-label {
+  --ray-color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: 168px;
+  margin: 4px;
+  padding: 3px 6px;
+  border-left: 2px solid var(--ray-color);
+  border-radius: 4px;
+  background: rgba(8, 10, 16, 0.72);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.map-dock-ray-label.is-faded {
+  opacity: 0.6;
+}
+
+.map-dock-ray-label__title {
+  color: var(--ray-color);
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .map-dock-ray-label {
+    max-width: 132px;
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+}
+
 /* Large / half dock: the map sits under the immersive chrome, which keeps its
    full-screen layout. Only the 3D stage (canvas + projected overlays) moves
    beside the map; the chrome layer lets pointer events through to the map

@@ -5,6 +5,7 @@
  * immersive bridge; never touches the Three.js render loop.
  */
 
+import { Marker } from 'maplibre-gl'
 import type {
   GeoJSONSource,
   LayerSpecification,
@@ -27,9 +28,22 @@ import { LIGHT_POLLUTION_LAYER_ID } from './lightPollution/tiles'
 
 export type MapDockLayout = 'mini' | 'large' | 'half'
 
-export type MapDockOverlayFeatures = {
-  /** Azimuth rays from the tripod (rise / set / live bodies). */
-  rays: Feature<LineString>[]
+/** One azimuth ray from the tripod, with its DOM label at the tip. */
+export type DockRaySpec = {
+  id: string
+  azimuthDeg: number
+  /** Rise / set rays reach past the cone; live bodies stop just beyond it. */
+  reach: 'event' | 'live'
+  color: string
+  dashed?: boolean
+  faded?: boolean
+  label: readonly string[]
+}
+
+export type DockSkyOverlay = {
+  rays: readonly DockRaySpec[]
+  /** Caption on the detailed-terrain circle. */
+  terrainLabel: string
 }
 
 export type ImmersiveMapDockOptions = {
@@ -40,10 +54,8 @@ export type ImmersiveMapDockOptions = {
 
 export type ImmersiveMapDockHandle = {
   setLayout: (layout: MapDockLayout) => void
-  /** Extra rays (step 5): rise / set and live body directions. */
-  setRays: (rays: Feature<LineString>[]) => void
-  /** Screen radius (px) the cone / rays use, for HTML label placement. */
-  rayRadiusPx: () => number
+  /** Rise / set and live body directions (large / half only). */
+  setSkyOverlay: (overlay: DockSkyOverlay | null) => void
   destroy: () => void
 }
 
@@ -56,7 +68,9 @@ const LYR_TERRAIN = 'astro-dock-terrain-limit'
 const LYR_CONE_FILL = 'astro-dock-cone-fill'
 const LYR_CONE_CASING = 'astro-dock-cone-casing'
 const LYR_CONE_LINE = 'astro-dock-cone-line'
+const LYR_RAYS_CASING = 'astro-dock-rays-casing'
 const LYR_RAYS = 'astro-dock-rays'
+const LYR_RAYS_DASHED = 'astro-dock-rays-dashed'
 const LYR_TRIPOD_HALO = 'astro-dock-tripod-halo'
 const LYR_TRIPOD = 'astro-dock-tripod'
 const DOCK_LAYERS = [
@@ -65,11 +79,16 @@ const DOCK_LAYERS = [
   LYR_CONE_FILL,
   LYR_CONE_CASING,
   LYR_CONE_LINE,
+  LYR_RAYS_CASING,
   LYR_RAYS,
+  LYR_RAYS_DASHED,
   LYR_TRIPOD_HALO,
   LYR_TRIPOD,
 ]
 const DOCK_SOURCES = [SRC_TERRAIN, SRC_CONE, SRC_TRIPOD, SRC_RAYS]
+
+/** Ray length as a multiple of the cone radius. */
+const RAY_REACH = { event: 1.55, live: 1.2 } as const
 
 const ZOOM_LARGE = 14.5
 const ZOOM_MINI = 13.6
@@ -287,6 +306,102 @@ function circlePolygon(lat: number, lon: number, radiusM: number): Polygon {
 
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
 
+type LabelItem = {
+  id: string
+  lngLat: [number, number]
+  /** Ray direction; null centers the label above its point. */
+  azimuthDeg: number | null
+  lines: readonly string[]
+  color: string
+  faded: boolean
+}
+
+type LabelEntry = { marker: Marker; item: LabelItem; text: string; w: number; h: number }
+
+const TERRAIN_LABEL_ID = 'terrain-limit'
+
+export type LabelBox = {
+  /** Anchor point in container pixels (ray tip). */
+  x: number
+  y: number
+  w: number
+  h: number
+  azimuthDeg: number | null
+}
+
+const LABEL_GAP_PX = 6
+const LABEL_STACK_PX = 3
+const LABEL_STACK_TRIES = 12
+
+/**
+ * Top-left corner of each label: past its ray tip (north-up map, so away from
+ * the tripod), kept inside `bounds`, off the `obstacles` (chrome) and off
+ * earlier labels: at each vertical stacking step, the far side of the tip
+ * first, then the near side.
+ */
+export function placeLabels(
+  boxes: readonly LabelBox[],
+  bounds: RectLike,
+  obstacles: readonly RectLike[] = [],
+): Array<{ x: number; y: number }> {
+  const placed: RectLike[] = []
+  return boxes.map((b) => {
+    const right = b.x + LABEL_GAP_PX
+    const left = b.x - b.w - LABEL_GAP_PX
+    const center = b.x - b.w / 2
+    let xs = [center]
+    let y = b.y - b.h - LABEL_GAP_PX
+    if (b.azimuthDeg != null) {
+      const rad = (b.azimuthDeg * Math.PI) / 180
+      const dx = Math.sin(rad)
+      const dy = -Math.cos(rad)
+      xs = dx > 0.38 ? [right, left] : dx < -0.38 ? [left, right] : [center, right, left]
+      y = dy > 0.38 ? b.y + LABEL_GAP_PX : dy < -0.38 ? b.y - b.h - LABEL_GAP_PX : b.y - b.h / 2
+    }
+    const clampX = (v: number) => Math.max(bounds.left, Math.min(bounds.right - b.w, v))
+    const clampY = (v: number) => Math.max(bounds.top, Math.min(bounds.bottom - b.h, v))
+    const baseY = clampY(y)
+    const step = b.h + LABEL_STACK_PX
+    const free = (x: number, top: number) =>
+      ![...placed, ...obstacles].some(
+        (p) => x < p.right && x + b.w > p.left && top < p.bottom && top + b.h > p.top,
+      )
+    let spot = { x: clampX(xs[0]!), y: baseY }
+    search: for (let k = 0; k <= LABEL_STACK_TRIES; k += 1) {
+      const top = clampY(baseY + Math.ceil(k / 2) * step * (k % 2 === 1 ? 1 : -1))
+      for (const rawX of xs) {
+        const x = clampX(rawX)
+        if (free(x, top)) {
+          spot = { x, y: top }
+          break search
+        }
+      }
+    }
+    placed.push({ left: spot.x, top: spot.y, right: spot.x + b.w, bottom: spot.y + b.h })
+    return spot
+  })
+}
+
+function fillLabel(el: HTMLElement, item: LabelItem): void {
+  el.replaceChildren()
+  el.style.setProperty('--ray-color', item.color)
+  el.classList.toggle('is-faded', item.faded)
+  item.lines.forEach((line, i) => {
+    const span = document.createElement('span')
+    span.className = i === 0 ? 'map-dock-ray-label__title' : 'map-dock-ray-label__line'
+    span.textContent = line
+    el.appendChild(span)
+  })
+}
+
+function labelElement(item: LabelItem): HTMLElement {
+  const el = document.createElement('div')
+  el.className = 'map-dock-marker map-dock-ray-label'
+  el.setAttribute('aria-hidden', 'true')
+  fillLabel(el, item)
+  return el
+}
+
 function whenStyleReady(map: Map, fn: () => void): () => void {
   if (map.isStyleLoaded()) {
     fn()
@@ -319,7 +434,8 @@ export function attachImmersiveMapDock(
   let active = false
   let destroyed = false
   let lastView: ImmersiveViewSnapshot | null = null
-  let rays: Feature<LineString>[] = []
+  let sky: DockSkyOverlay | null = null
+  const labels = new globalThis.Map<string, LabelEntry>()
   let coneDrag: { pointerId: number | 'mouse' | 'touch' } | null = null
   let suppressClickUntil = 0
   let yawRaf = 0
@@ -328,6 +444,8 @@ export function attachImmersiveMapDock(
   let lastTripodKey = ''
   let lastTerrainKey = ''
   let padding: DockPadding = { ...ZERO_PADDING }
+  /** Chrome rects over the map, in map-container pixels. */
+  let obstacles: RectLike[] = []
 
   const takeSnapshot = (): MapStateSnapshot => {
     const handlers: Record<string, boolean> = {}
@@ -422,17 +540,6 @@ export function attachImmersiveMapDock(
       },
     })
     add({
-      id: LYR_RAYS,
-      type: 'line',
-      source: SRC_RAYS,
-      layout: { 'line-cap': 'round' },
-      paint: {
-        'line-color': ['coalesce', ['get', 'color'], '#ffffff'],
-        'line-width': ['coalesce', ['get', 'width'], 2],
-        'line-opacity': ['coalesce', ['get', 'opacity'], 0.9],
-      },
-    })
-    add({
       id: LYR_CONE_FILL,
       type: 'fill',
       source: SRC_CONE,
@@ -449,6 +556,41 @@ export function attachImmersiveMapDock(
       type: 'line',
       source: SRC_CONE,
       paint: { 'line-color': '#b8f1cf', 'line-width': 1.6, 'line-opacity': 0.95 },
+    })
+    add({
+      id: LYR_RAYS_CASING,
+      type: 'line',
+      source: SRC_RAYS,
+      layout: { 'line-cap': 'round' },
+      paint: {
+        'line-color': '#0b0d12',
+        'line-width': 4.5,
+        'line-opacity': ['*', 0.55, ['get', 'opacity']],
+      },
+    })
+    add({
+      id: LYR_RAYS,
+      type: 'line',
+      source: SRC_RAYS,
+      filter: ['!', ['get', 'dashed']],
+      layout: { 'line-cap': 'round' },
+      paint: {
+        'line-color': ['get', 'color'],
+        'line-width': 2.2,
+        'line-opacity': ['get', 'opacity'],
+      },
+    })
+    add({
+      id: LYR_RAYS_DASHED,
+      type: 'line',
+      source: SRC_RAYS,
+      filter: ['get', 'dashed'],
+      paint: {
+        'line-color': ['get', 'color'],
+        'line-width': 2.2,
+        'line-opacity': ['get', 'opacity'],
+        'line-dasharray': [2, 1.6],
+      },
     })
     add({
       id: LYR_TRIPOD_HALO,
@@ -556,11 +698,171 @@ export function attachImmersiveMapDock(
         geometry: circlePolygon(view.regionLat, view.regionLon, view.nearRadiusM),
       })
     }
+    drawRays(force)
   }
 
-  const drawRays = () => {
+  /** Map-container rect the chrome leaves visible, inset for labels. */
+  const labelZone = (): RectLike => {
+    const c = map.getContainer()
+    const inset = 4
+    return {
+      left: padding.left + inset,
+      top: padding.top + inset,
+      right: c.clientWidth - padding.right - inset,
+      bottom: c.clientHeight - padding.bottom - inset,
+    }
+  }
+
+  /** Point of the detailed-terrain circle nearest the visible area, if visible. */
+  const terrainLabelPoint = (view: ImmersiveViewSnapshot, zone: RectLike) => {
+    const mid = map.unproject([(zone.left + zone.right) / 2, (zone.top + zone.bottom) / 2])
+    const toward = bearingDeg(view.regionLat, view.regionLon, mid.lat, mid.lng)
+    const at = offsetLngLat(view.regionLat, view.regionLon, toward, view.nearRadiusM)
+    const p = map.project(at)
+    const inside = p.x >= zone.left && p.x <= zone.right && p.y >= zone.top && p.y <= zone.bottom
+    return inside ? at : null
+  }
+
+  const measureObstacles = () => {
+    const mapRect = map.getContainer().getBoundingClientRect()
+    obstacles = chromeRects()
+      .filter(
+        (r) =>
+          r.right > mapRect.left &&
+          r.left < mapRect.right &&
+          r.bottom > mapRect.top &&
+          r.top < mapRect.bottom &&
+          !(r.width >= mapRect.width * 0.9 && r.height >= mapRect.height * 0.9),
+      )
+      .map((r) => ({
+        left: r.left - mapRect.left - LABEL_GAP_PX,
+        top: r.top - mapRect.top - LABEL_GAP_PX,
+        right: r.right - mapRect.left + LABEL_GAP_PX,
+        bottom: r.bottom - mapRect.top + LABEL_GAP_PX,
+      }))
+  }
+
+  const layoutLabels = () => {
+    const view = lastView
+    if (!active || !view || labels.size === 0) return
+    const zone = labelZone()
+    const entries = [...labels.values()]
+    const boxes: LabelBox[] = []
+    const shown: LabelEntry[] = []
+    for (const entry of entries) {
+      if (entry.item.id === TERRAIN_LABEL_ID) {
+        const at = terrainLabelPoint(view, zone)
+        entry.marker.getElement().style.visibility = at ? '' : 'hidden'
+        if (!at) continue
+        entry.item = { ...entry.item, lngLat: at }
+        entry.marker.setLngLat(at)
+      }
+      const p = map.project(entry.item.lngLat)
+      boxes.push({ x: p.x, y: p.y, w: entry.w, h: entry.h, azimuthDeg: entry.item.azimuthDeg })
+      shown.push(entry)
+    }
+    const c = map.getContainer()
+    const bounds = { left: 4, top: 4, right: c.clientWidth - 4, bottom: c.clientHeight - 4 }
+    const spots = placeLabels(boxes, bounds, obstacles)
+    shown.forEach((entry, i) => {
+      const b = boxes[i]!
+      const s = spots[i]!
+      entry.marker.setOffset([Math.round(s.x - b.x), Math.round(s.y - b.y)])
+    })
+  }
+
+  const measure = (entry: LabelEntry) => {
+    const el = entry.marker.getElement()
+    entry.w = el.offsetWidth
+    entry.h = el.offsetHeight
+  }
+
+  const syncLabels = (items: readonly LabelItem[]) => {
+    const keep = new Set<string>()
+    for (const item of items) {
+      keep.add(item.id)
+      const text = item.lines.join('\n')
+      const entry = labels.get(item.id)
+      if (!entry) {
+        const marker = new Marker({ element: labelElement(item), anchor: 'top-left' })
+          .setLngLat(item.lngLat)
+          .addTo(map)
+        const created: LabelEntry = { marker, item, text, w: 0, h: 0 }
+        measure(created)
+        labels.set(item.id, created)
+        continue
+      }
+      const restyle = entry.text !== text || entry.item.faded !== item.faded
+      entry.item = item
+      entry.marker.setLngLat(item.lngLat)
+      if (restyle) {
+        fillLabel(entry.marker.getElement(), item)
+        entry.text = text
+        measure(entry)
+      }
+    }
+    for (const [id, entry] of labels) {
+      if (keep.has(id)) continue
+      entry.marker.remove()
+      labels.delete(id)
+    }
+    layoutLabels()
+  }
+
+  let lastRaysKey = ''
+  const drawRays = (force = false) => {
     if (!active) return
-    setSourceData(SRC_RAYS, { type: 'FeatureCollection', features: rays })
+    const view = lastView
+    if (!view || !sky || layout === 'mini') {
+      if (lastRaysKey !== '') setSourceData(SRC_RAYS, EMPTY)
+      lastRaysKey = ''
+      syncLabels([])
+      return
+    }
+    const radius = coneRadiusM(view.lat)
+    const key = [
+      view.lat.toFixed(6),
+      view.lon.toFixed(6),
+      radius.toFixed(0),
+      view.regionLat,
+      view.regionLon,
+      view.nearRadiusM,
+    ].join('|')
+    if (!force && key === lastRaysKey) return
+    lastRaysKey = key
+    measureObstacles()
+    const features: Feature<LineString>[] = []
+    const items: LabelItem[] = []
+    for (const ray of sky.rays) {
+      const tip = offsetLngLat(view.lat, view.lon, ray.azimuthDeg, radius * RAY_REACH[ray.reach])
+      features.push({
+        type: 'Feature',
+        properties: {
+          color: ray.color,
+          dashed: ray.dashed === true,
+          opacity: ray.faded ? 0.5 : 0.95,
+        },
+        geometry: { type: 'LineString', coordinates: [[view.lon, view.lat], tip] },
+      })
+      items.push({
+        id: ray.id,
+        lngLat: tip,
+        azimuthDeg: ray.azimuthDeg,
+        lines: ray.label,
+        color: ray.color,
+        faded: ray.faded === true,
+      })
+    }
+    items.push({
+      id: TERRAIN_LABEL_ID,
+      lngLat: offsetLngLat(view.regionLat, view.regionLon, 0, view.nearRadiusM),
+      azimuthDeg: null,
+      lines: [sky.terrainLabel],
+      color: '#ffffff',
+      faded: false,
+    })
+    setSourceData(SRC_RAYS, { type: 'FeatureCollection', features })
+    syncLabels(items)
   }
 
   /**
@@ -658,12 +960,13 @@ export function attachImmersiveMapDock(
     setVisibility(LIGHT_POLLUTION_LAYER_ID, 'none')
     ensureOverlayLayers()
     drawOverlays(true)
-    drawRays()
   }
 
   const leave = () => {
     if (!active) return
     active = false
+    syncLabels([])
+    lastRaysKey = ''
     removeOverlayLayers()
     clearFreeZone()
     const snap = snapshot
@@ -788,7 +1091,10 @@ export function attachImmersiveMapDock(
   const onResize = () => {
     if (active && lastView) follow(lastView, true)
     drawOverlays()
+    if (labels.size > 0) measureObstacles()
+    layoutLabels()
   }
+  const onMove = () => layoutLabels()
 
   map.on('mousedown', onMouseDown)
   map.on('touchstart', onTouchStart)
@@ -796,6 +1102,7 @@ export function attachImmersiveMapDock(
   map.on('click', onClick)
   map.on('zoomend', onZoomEnd)
   map.on('resize', onResize)
+  map.on('move', onMove)
 
   lastView = getImmersiveView()
   const unsubscribe = subscribeImmersiveView(onView)
@@ -813,11 +1120,10 @@ export function attachImmersiveMapDock(
       else if (from === 'mini') centerOnTripod(ZOOM_LARGE)
       drawOverlays(true)
     },
-    setRays: (next) => {
-      rays = next
-      drawRays()
+    setSkyOverlay: (next) => {
+      sky = next
+      drawRays(true)
     },
-    rayRadiusPx,
     destroy: () => {
       destroyed = true
       cancelReady()
@@ -830,6 +1136,7 @@ export function attachImmersiveMapDock(
       map.off('click', onClick)
       map.off('zoomend', onZoomEnd)
       map.off('resize', onResize)
+      map.off('move', onMove)
       leave()
     },
   }

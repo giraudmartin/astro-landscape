@@ -102,6 +102,7 @@ import {
   type QaAppApi,
 } from './qaTestHooks'
 import { useLocale } from './i18n'
+import { useDockSkyOverlay } from './useDockSkyOverlay'
 import { AppToast } from './AppToast'
 import { useAppToast } from './useAppToast'
 import { ShareLinkIcon } from './psIcons'
@@ -1253,6 +1254,10 @@ export default function App() {
         : mapDock.desktopMode
   const mapShareMode: ShareMapMode =
     dockLayout === 'half' ? 'large' : (dockLayout ?? 'hidden')
+  const dockSky = useDockSkyOverlay(
+    dockLayout === 'large' || dockLayout === 'half',
+    playheadUtcMs,
+  )
   const cycleMapDock = useCallback(() => {
     const next = mapDockPhoneBand
       ? { ...mapDock, phoneOpen: !mapDock.phoneOpen }
@@ -1511,6 +1516,7 @@ export default function App() {
           docked={dockLayout}
           onDockExpandRequest={onDockExpandRequest}
           onDockPlaceRequest={onDockPlaceRequest}
+          dockSky={dockSky}
         />
       </div>
       {dockLayout ? (

@@ -5,6 +5,7 @@ import {
   conePolygon,
   distanceM,
   occlusionPadding,
+  placeLabels,
   offsetLngLat,
 } from '../immersiveMapDock'
 import {
@@ -55,6 +56,48 @@ describe('dock geometry', () => {
     const disc = conePolygon(45, 6, 90, 360, 1000).coordinates[0]!
     expect(disc[0]).not.toEqual([6, 45])
     expect(disc[disc.length - 1]).toEqual(disc[0])
+  })
+})
+
+describe('placeLabels', () => {
+  const zone = { left: 100, top: 50, right: 600, bottom: 800 }
+  const box = (x: number, y: number, azimuthDeg: number | null) => ({ x, y, w: 120, h: 40, azimuthDeg })
+
+  it('puts the label past the ray tip, away from the tripod', () => {
+    const [east, north, southWest] = placeLabels(
+      [box(400, 400, 90), box(350, 200, 0), box(250, 600, 225)],
+      zone,
+    )
+    expect(east).toEqual({ x: 406, y: 380 })
+    expect(north).toEqual({ x: 290, y: 154 })
+    expect(southWest).toEqual({ x: 124, y: 606 })
+  })
+
+  it('keeps labels inside the free zone', () => {
+    const [west, south] = placeLabels([box(110, 300, 270), box(300, 790, 180)], zone)
+    expect(west!.x).toBe(100)
+    expect(south!.y).toBe(760)
+  })
+
+  it('steps around chrome over the map, other side first', () => {
+    const timeline = { left: 400, top: 300, right: 600, bottom: 800 }
+    const [east] = placeLabels([box(400, 400, 90)], zone, [timeline])
+    expect(east).toEqual({ x: 274, y: 380 })
+  })
+
+  it('never overlaps two labels', () => {
+    const spots = placeLabels(
+      [box(400, 400, 90), box(402, 404, 92), box(401, 398, 88), box(399, 402, 91)],
+      zone,
+    )
+    for (let i = 0; i < spots.length; i += 1) {
+      for (let j = i + 1; j < spots.length; j += 1) {
+        const a = spots[i]!
+        const b = spots[j]!
+        const overlap = Math.abs(a.x - b.x) < 120 && Math.abs(a.y - b.y) < 40
+        expect(overlap).toBe(false)
+      }
+    }
   })
 })
 

@@ -57,7 +57,7 @@ export function horizonAltitudeForAzimuth(
 
 type IdleDeadlineLike = { timeRemaining: () => number }
 
-function nextIdle(): Promise<IdleDeadlineLike> {
+export function nextIdle(): Promise<IdleDeadlineLike> {
   return new Promise((resolve) => {
     const w = globalThis as typeof globalThis & {
       requestIdleCallback?: (cb: (d: IdleDeadlineLike) => void, opts?: { timeout: number }) => number

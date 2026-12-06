@@ -228,6 +228,11 @@ html.is-rail-resizing .my-events-rail {
   width: var(--map-dock-left);
 }
 
+.map-host.is-docked--half {
+  inset: 0 var(--map-rail-width) auto 0;
+  height: var(--map-dock-top);
+}
+
 /* Floating mini-map over the 3D (the stage keeps its size). Corner insets
    clear the pitch ruler (left), the HUD tool column (right), the toolbar
    (top) and the move pad + expanded timeline (bottom). */
@@ -467,18 +472,20 @@ html:is(.map-dock-large, .map-dock-half)
   }
 }
 
+/* Above the map, under the immersive chrome (same z as the docked map, later
+   in the DOM); sits wholly on the map side so the 3D stage never covers it. */
 .map-dock-separator {
   position: fixed;
   top: 0;
   bottom: 0;
   left: var(--map-dock-left);
-  z-index: 8;
+  z-index: 4;
   width: 14px;
-  transform: translateX(-50%);
+  transform: translateX(-100%);
   cursor: col-resize;
   touch-action: none;
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
 }
 
 .map-dock-separator::before {
@@ -492,13 +499,13 @@ html:is(.map-dock-large, .map-dock-half)
 .map-dock-separator__grip {
   position: absolute;
   top: 50%;
-  left: 50%;
+  right: 0;
   width: 6px;
   height: 44px;
   border-radius: 3px;
   background: rgba(14, 16, 22, 0.92);
   border: 1px solid var(--ui-stroke);
-  transform: translate(-50%, -50%);
+  transform: translateY(-50%);
 }
 
 .map-dock-separator:hover::before,
@@ -517,14 +524,15 @@ html.is-rail-resizing .map-dock-separator::before {
 
 .map-dock-status {
   position: fixed;
-  z-index: 7;
+  z-index: 4;
   display: flex;
   justify-content: center;
   pointer-events: none;
 }
 
 /* Top of the map area the immersive chrome leaves visible. */
-.map-dock-status--large {
+.map-dock-status--large,
+.map-dock-status--half {
   top: calc(var(--map-dock-free-top, 60px) + 8px);
   left: calc(var(--map-dock-free-left, 0px) + 8px);
   width: calc(
@@ -12059,10 +12067,16 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   }
 
   /* Immersive phone: one top row — LED+focal · search · move · settings · framings · quit. */
+  /* Nine items in the row (LED+focal + 8 tools): shrink a little below
+     ~414px wide rather than squeezing the LED+focal pill out. */
   .immersive {
     --imm-phone-top: max(10px, env(safe-area-inset-top, 0px));
-    --imm-phone-bar-h: 40px;
-    --imm-phone-gap: 6px;
+    --imm-phone-gap: clamp(3px, calc((100vw - 16px - 9 * 40px) / 8), 6px);
+    --imm-phone-bar-h: clamp(
+      32px,
+      calc((100vw - 16px - 8 * var(--imm-phone-gap)) / 9),
+      40px
+    );
     --imm-phone-capsule-band: 40px;
   }
 
@@ -12135,7 +12149,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   /* Collapsed: LED + focal grows to fill leftover width. */
   .vf-capture-capsule.is-compact {
     flex: 1 1 auto;
-    min-width: 0;
+    min-width: var(--imm-phone-bar-h);
     max-width: none;
   }
 

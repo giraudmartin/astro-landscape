@@ -48,6 +48,11 @@ type TimelineDockProps = {
   coveredByLegend?: boolean
   /** Immersive / search selection → optional 4th altitude curve. */
   selectedCelestial?: CelestialObject | null
+  /**
+   * Show the collapsed pill without touching the saved preference (phone
+   * map half). The pill still opens the dock until the flag flips again.
+   */
+  forceCompact?: boolean
   onDateChange: (date: string) => void
   onScrubbingChange: (active: boolean) => void
   onPlayheadChange: (utcMs: number) => void
@@ -78,6 +83,7 @@ export function TimelineDock({
   clockIsUtc = false,
   coveredByLegend = false,
   selectedCelestial = null,
+  forceCompact = false,
   onDateChange,
   onPlayheadChange,
   onScrubbingChange,
@@ -93,6 +99,13 @@ export function TimelineDock({
   const [advanced, setAdvanced] = useState(
     () => loadAppSettings().timeline.advanced,
   )
+  const [compactPeek, setCompactPeek] = useState(false)
+  const [compactFor, setCompactFor] = useState(forceCompact)
+  if (compactFor !== forceCompact) {
+    setCompactFor(forceCompact)
+    setCompactPeek(false)
+  }
+  const showCollapsed = forceCompact ? !compactPeek : collapsed
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [jumpRequest, setJumpRequest] = useState(0)
   const [editingClock, setEditingClock] = useState(false)
@@ -143,7 +156,12 @@ export function TimelineDock({
   const collapseTimeline = () => {
     setCalendarOpen(false)
     setEditingClock(false)
-    setCollapsed(true)
+    if (forceCompact) setCompactPeek(false)
+    else setCollapsed(true)
+  }
+  const expandTimeline = () => {
+    if (forceCompact) setCompactPeek(true)
+    else setCollapsed(false)
   }
 
   const swipeCollapse = useSwipeToDismiss(collapseTimeline, isPhone)
@@ -224,7 +242,7 @@ export function TimelineDock({
     setJumpRequest((n) => n + 1)
   }
 
-  if (collapsed) {
+  if (showCollapsed) {
     const timeHm = playheadClock.slice(0, 5)
     const zoneLabel = clockIsUtc ? t('timeline.utc') : t('timeline.local')
     return (
@@ -243,7 +261,7 @@ export function TimelineDock({
           aria-label={t('timeline.show')}
           title={t('timeline.show')}
           tabIndex={coveredByLegend ? -1 : undefined}
-          onClick={() => setCollapsed(false)}
+          onClick={expandTimeline}
         >
           <span className="moon-timeline-dock__collapsed-date">
             {formatDockDateShort(date)}

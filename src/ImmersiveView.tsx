@@ -314,6 +314,8 @@ type ImmersiveViewProps = {
   onTimelapsePreviewPlayingChange?: (active: boolean) => void
   /** Phone: move pad replaces the timeline dock while open. */
   onMovePadOpenChange?: (open: boolean) => void
+  /** Phone map half: hide the move pad and its toggle (open state kept). */
+  movePadSuppressed?: boolean
   /**
    * When false, the WebGL scene stays mounted (same-spot cache) but skips
    * rendering — used while the user is back on the orbit map.
@@ -403,6 +405,7 @@ export function ImmersiveView({
   onTerrainReadyChange,
   onTimelapsePreviewPlayingChange,
   onMovePadOpenChange,
+  movePadSuppressed = false,
   active = true,
   flatTerrain = false,
   terrainQuality: requestedTerrainQuality = DEFAULT_TERRAIN_QUALITY,
@@ -1177,9 +1180,10 @@ export function ImmersiveView({
     onTimelapsePreviewPlayingChange?.(timelapsePreviewActive)
   }, [timelapsePreviewActive, onTimelapsePreviewPlayingChange])
 
+  const movePadShown = isPhone && movePadOpen && !movePadSuppressed
   useEffect(() => {
-    onMovePadOpenChange?.(isPhone && movePadOpen)
-  }, [isPhone, movePadOpen, onMovePadOpenChange])
+    onMovePadOpenChange?.(movePadShown)
+  }, [movePadShown, onMovePadOpenChange])
 
   useEffect(() => {
     if (!active || !isPhone) setMovePadOpen(false)
@@ -3822,7 +3826,7 @@ export function ImmersiveView({
         'immersive',
         loaderVisible ? 'immersive--loading' : '',
         reloadingRegion ? 'immersive--recentering' : '',
-        isPhone && movePadOpen ? 'immersive--move-pad' : '',
+        movePadShown ? 'immersive--move-pad' : '',
         timelapsePreviewActive ? 'immersive--tlapse-playing' : '',
       ]
         .filter(Boolean)
@@ -4353,7 +4357,7 @@ export function ImmersiveView({
             />
           ) : null}
         </div>
-        {isPhone ? (
+        {isPhone && !movePadSuppressed ? (
           <button
             type="button"
             className={

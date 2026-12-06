@@ -1242,11 +1242,17 @@ export default function App() {
   const mapDockDesktopFits = useMatchMedia(MAP_DOCK_DESKTOP_MQ)
   /** Phone, and tablets too narrow for a side dock: top-half map only. */
   const mapDockPhoneBand = isPhone || !mapDockDesktopFits
-  const dockLayout: MapDockLayout | null =
-    !immersive || mapDockPhoneBand || mapDock.desktopMode === 'hidden'
-      ? null
-      : mapDock.desktopMode
-  const mapShareMode: ShareMapMode = dockLayout ?? 'hidden'
+  const dockLayout: MapDockLayout | null = !immersive
+    ? null
+    : mapDockPhoneBand
+      ? mapDock.phoneOpen
+        ? 'half'
+        : null
+      : mapDock.desktopMode === 'hidden'
+        ? null
+        : mapDock.desktopMode
+  const mapShareMode: ShareMapMode =
+    dockLayout === 'half' ? 'large' : (dockLayout ?? 'hidden')
   const cycleMapDock = useCallback(() => {
     const next = mapDockPhoneBand
       ? { ...mapDock, phoneOpen: !mapDock.phoneOpen }
@@ -1288,14 +1294,18 @@ export default function App() {
   useLayoutEffect(() => {
     const root = document.documentElement
     const large = dockLayout === 'large'
+    const half = dockLayout === 'half'
     root.style.setProperty(
       '--map-dock-left',
       large ? largeDockLeftCss(mapDock.largeWidthFrac) : '0px',
     )
+    root.style.setProperty('--map-dock-top', half ? '50%' : '0px')
     root.classList.toggle('map-dock-large', large)
+    root.classList.toggle('map-dock-half', half)
     return () => {
       root.style.setProperty('--map-dock-left', '0px')
-      root.classList.remove('map-dock-large')
+      root.style.setProperty('--map-dock-top', '0px')
+      root.classList.remove('map-dock-large', 'map-dock-half')
     }
   }, [dockLayout, mapDock.largeWidthFrac])
   useEffect(() => {
@@ -1548,6 +1558,7 @@ export default function App() {
             onTerrainReadyChange={setImmersiveTerrainReady}
             onTimelapsePreviewPlayingChange={setTimelapsePreviewPlaying}
             onMovePadOpenChange={setImmersiveMovePadOpen}
+            movePadSuppressed={dockLayout === 'half'}
             flatTerrain={flatTerrain}
             terrainQuality={effectiveTerrainQuality}
             framingsOpen={framingsOpen}
@@ -1566,22 +1577,20 @@ export default function App() {
             initialView={linkSession ? linkInitialView : undefined}
             toolbarExtras={
               <>
-              {!mapDockPhoneBand ? (
-                <button
-                  type="button"
-                  className={
-                    dockLayout
-                      ? 'celestial-dock__toggle immersive__map-dock-btn is-active'
-                      : 'celestial-dock__toggle immersive__map-dock-btn'
-                  }
-                  aria-pressed={dockLayout != null}
-                  aria-label={mapDockButtonLabel}
-                  title={mapDockButtonLabel}
-                  onClick={cycleMapDock}
-                >
-                  <MapDockIcon size={16} state={dockLayout ?? 'hidden'} />
-                </button>
-              ) : null}
+              <button
+                type="button"
+                className={
+                  dockLayout
+                    ? 'celestial-dock__toggle immersive__map-dock-btn is-active'
+                    : 'celestial-dock__toggle immersive__map-dock-btn'
+                }
+                aria-pressed={dockLayout != null}
+                aria-label={mapDockButtonLabel}
+                title={mapDockButtonLabel}
+                onClick={cycleMapDock}
+              >
+                <MapDockIcon size={16} state={dockLayout ?? 'hidden'} />
+              </button>
               <button
                 type="button"
                 className="celestial-dock__toggle immersive__share-btn"
@@ -1906,6 +1915,7 @@ export default function App() {
           clockIsUtc={clockIsUtc}
           coveredByLegend={plHeatmapEnabled && plLegendOpen}
           selectedCelestial={selectedCelestial}
+          forceCompact={dockLayout === 'half'}
           onScrubbingChange={setScrubbingMapTime}
           onDateChange={onDateChange}
           onPlayheadChange={onPlayheadChange}

@@ -228,6 +228,159 @@ html.is-rail-resizing .my-events-rail {
   width: var(--map-dock-left);
 }
 
+/* Floating mini-map over the 3D (the stage keeps its size). Corner insets
+   clear the pitch ruler (left), the HUD tool column (right), the toolbar
+   (top) and the move pad + expanded timeline (bottom). */
+.map-host.is-docked--mini,
+.map-dock-mini-frame {
+  --mini-top: calc(var(--vf-chrome-top, 12px) + var(--vf-chrome-control-h, 44px) + 30px);
+  --mini-bottom: 182px;
+  --mini-left: 84px;
+  --mini-right: calc(var(--map-rail-width, 0px) + 60px);
+  position: absolute;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  width: var(--map-mini-w, 260px);
+  height: min(
+    calc(var(--map-mini-w, 260px) * 0.8),
+    calc(100% - var(--mini-top) - var(--mini-bottom) - 12px)
+  );
+}
+
+body:has(.moon-timeline-dock--advanced) .map-host.is-docked--mini,
+body:has(.moon-timeline-dock--advanced) .map-dock-mini-frame {
+  --mini-bottom: 340px;
+}
+
+.map-host.is-docked--mini {
+  border: 1px solid var(--ui-stroke);
+  border-radius: 14px;
+  box-shadow: var(--ui-shadow);
+  cursor: pointer;
+}
+
+.map-host.is-docked--mini.is-mini-dragging {
+  cursor: grabbing;
+  opacity: 0.88;
+}
+
+.map-host.is-docked--mini.is-corner-tl,
+.map-dock-mini-frame.is-corner-tl {
+  top: var(--mini-top);
+  left: var(--mini-left);
+}
+
+.map-host.is-docked--mini.is-corner-tr,
+.map-dock-mini-frame.is-corner-tr {
+  top: var(--mini-top);
+  right: var(--mini-right);
+}
+
+.map-host.is-docked--mini.is-corner-bl,
+.map-dock-mini-frame.is-corner-bl {
+  bottom: var(--mini-bottom);
+  left: var(--mini-left);
+}
+
+.map-host.is-docked--mini.is-corner-br,
+.map-dock-mini-frame.is-corner-br {
+  bottom: var(--mini-bottom);
+  right: var(--mini-right);
+}
+
+/* Toolbar panels open downward: never let a top mini cover them. */
+body:has(.immersive__top-bar [aria-expanded='true'], .immersive .vf-sky-panel--float)
+  :is(.map-host.is-docked--mini, .map-dock-mini-frame):is(.is-corner-tl, .is-corner-tr),
+body:has(.immersive--tlapse-playing) :is(.map-host.is-docked--mini, .map-dock-mini-frame) {
+  visibility: hidden;
+}
+
+.map-dock-mini-frame {
+  z-index: 7;
+  pointer-events: none;
+}
+
+.map-dock-mini-frame__tools {
+  position: absolute;
+  top: 6px;
+  display: flex;
+  gap: 4px;
+}
+
+.map-dock-mini-frame.is-corner-tl .map-dock-mini-frame__tools,
+.map-dock-mini-frame.is-corner-bl .map-dock-mini-frame__tools {
+  left: 6px;
+}
+
+.map-dock-mini-frame.is-corner-tr .map-dock-mini-frame__tools,
+.map-dock-mini-frame.is-corner-br .map-dock-mini-frame__tools {
+  right: 6px;
+}
+
+.map-dock-mini-frame__btn {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--ui-stroke);
+  border-radius: 8px;
+  background: rgba(10, 12, 18, 0.82);
+  color: var(--ui-text);
+  cursor: pointer;
+}
+
+.map-dock-mini-frame__grip {
+  cursor: grab;
+  touch-action: none;
+}
+
+.map-dock-mini-frame__btn:hover,
+.map-dock-mini-frame__btn:focus-visible {
+  border-color: rgba(var(--ui-accent-rgb), 0.7);
+  color: var(--ui-accent);
+}
+
+/* Resize grip on the corner facing the stage centre. */
+.map-dock-mini-frame__resize {
+  pointer-events: auto;
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid var(--ui-accent);
+  border-radius: 4px;
+  background: rgba(10, 12, 18, 0.9);
+  touch-action: none;
+}
+
+.map-dock-mini-frame.is-corner-br .map-dock-mini-frame__resize {
+  top: -7px;
+  left: -7px;
+  cursor: nwse-resize;
+}
+
+.map-dock-mini-frame.is-corner-bl .map-dock-mini-frame__resize {
+  top: -7px;
+  right: -7px;
+  cursor: nesw-resize;
+}
+
+.map-dock-mini-frame.is-corner-tr .map-dock-mini-frame__resize {
+  bottom: -7px;
+  left: -7px;
+  cursor: nesw-resize;
+}
+
+.map-dock-mini-frame.is-corner-tl .map-dock-mini-frame__resize {
+  bottom: -7px;
+  right: -7px;
+  cursor: nwse-resize;
+}
+
 .map-host.is-docked .maplibregl-marker:not(.map-dock-marker),
 .map-host.is-docked .maplibregl-popup,
 .map-host.is-docked .settings-anchor {

@@ -117,6 +117,7 @@ import { MapDockIcon } from './psIcons'
 import type { MapDockLayout } from './immersiveMapDock'
 import {
   largeDockLeftCss,
+  nextDesktopMapMode,
   type ImmersiveMapSettings,
 } from './immersiveMapSettings'
 import { ImmersiveMapDockChrome } from './ImmersiveMapDockChrome'
@@ -1249,11 +1250,7 @@ export default function App() {
   const cycleMapDock = useCallback(() => {
     const next = mapDockPhoneBand
       ? { ...mapDock, phoneOpen: !mapDock.phoneOpen }
-      : {
-          ...mapDock,
-          desktopMode:
-            mapDock.desktopMode === 'hidden' ? ('large' as const) : ('hidden' as const),
-        }
+      : { ...mapDock, desktopMode: nextDesktopMapMode(mapDock.desktopMode) }
     setMapDock(next)
     track('map_dock_change', {
       state: mapDockPhoneBand ? (next.phoneOpen ? 'half' : 'hidden') : next.desktopMode,
@@ -1264,8 +1261,10 @@ export default function App() {
       ? t('immersive.mapDock.toHidden')
       : t('immersive.mapDock.toHalf')
     : mapDock.desktopMode === 'hidden'
-      ? t('immersive.mapDock.toLarge')
-      : t('immersive.mapDock.toHidden')
+      ? t('immersive.mapDock.toMini')
+      : mapDock.desktopMode === 'mini'
+        ? t('immersive.mapDock.toLarge')
+        : t('immersive.mapDock.toHidden')
   const [teleportConfirm, setTeleportConfirm] = useState<{
     lat: number
     lon: number
@@ -1298,6 +1297,9 @@ export default function App() {
       root.classList.remove('map-dock-large')
     }
   }, [dockLayout, mapDock.largeWidthFrac])
+  useEffect(() => {
+    document.documentElement.style.setProperty('--map-mini-w', `${mapDock.miniWidthPx}px`)
+  }, [mapDock.miniWidthPx])
   useShareLinkUrlSync({
     enabled: immersive,
     utcMs: playheadUtcMs,
@@ -1374,9 +1376,11 @@ export default function App() {
         className={
           !immersive
             ? 'map-host'
-            : dockLayout
-              ? `map-host is-docked is-docked--${dockLayout}`
-              : 'map-host is-covered'
+            : dockLayout === 'mini'
+              ? `map-host is-docked is-docked--mini is-corner-${mapDock.miniCorner}`
+              : dockLayout
+                ? `map-host is-docked is-docked--${dockLayout}`
+                : 'map-host is-covered'
         }
         aria-hidden={immersive && !dockLayout}
         role={dockLayout ? 'region' : undefined}
@@ -1505,6 +1509,10 @@ export default function App() {
           onLargeWidthCommit={(frac) =>
             setMapDock((prev) => ({ ...prev, largeWidthFrac: frac }))
           }
+          miniCorner={mapDock.miniCorner}
+          miniWidthPx={mapDock.miniWidthPx}
+          onMiniChange={(patch) => setMapDock((prev) => ({ ...prev, ...patch }))}
+          onExpand={onDockExpandRequest}
           touch={isPhone}
         />
       ) : null}

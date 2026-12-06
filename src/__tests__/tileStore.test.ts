@@ -185,15 +185,15 @@ describe.each([
     vi.stubGlobal('fetch', okFetch(1))
     await loadTile('esri', URL_A)
     await settleTileStoreForTests()
-    // Imagery lives 30 days: day 20 is still a disk hit.
-    vi.spyOn(Date, 'now').mockReturnValue(now + 20 * DAY)
+    // Imagery lives 7 days: day 5 is still a disk hit.
+    vi.spyOn(Date, 'now').mockReturnValue(now + 5 * DAY)
     reload()
     const unused = okFetch(2)
     vi.stubGlobal('fetch', unused)
     expect(await loadTile('esri', URL_A)).toMatchObject({ kind: 'ok', from: 'disk' })
     expect(unused).not.toHaveBeenCalled()
-    // Day 31: expired, offline → the old copy.
-    vi.spyOn(Date, 'now').mockReturnValue(now + 31 * DAY)
+    // Day 8: expired, offline → the old copy.
+    vi.spyOn(Date, 'now').mockReturnValue(now + 8 * DAY)
     reload()
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('offline'))))
     expect(asArray(await loadTile('esri', URL_A))).toEqual([1])

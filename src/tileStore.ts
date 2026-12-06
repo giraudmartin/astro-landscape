@@ -39,7 +39,7 @@ const SIZE_HEADER = 'x-tile-bytes'
 const DAY_MS = 86_400_000
 const TTL_MS: Record<TileSource, number> = {
   dem: 90 * DAY_MS,
-  esri: 30 * DAY_MS,
+  esri: 7 * DAY_MS,
   gibs: 30 * DAY_MS,
 }
 const MISS_TTL_MS = 3 * DAY_MS
@@ -775,7 +775,8 @@ function askPersistence() {
   persistAsked = true
   const storage = globalThis.navigator?.storage
   if (!storage?.persist) return
-  // Never awaited: Chrome answers silently, Firefox shows its own prompt.
+  // Firefox answers persist() with a permission prompt on first load.
+  if (/Firefox\//.test(globalThis.navigator?.userAgent ?? '')) return
   void storage
     .persisted()
     .then((yes) => (yes ? true : storage.persist()))

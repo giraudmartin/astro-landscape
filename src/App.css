@@ -125,6 +125,9 @@
   --map-ui-reserve: 332px;
   --map-fab-reserve: 72px;
   --map-rail-width: 0px;
+  /* Immersive 2D map dock: left column (desktop) / top half (phone). */
+  --map-dock-left: 0px;
+  --map-dock-top: 0px;
   --viewfinder-rail-width: 0px;
   --timeline-dock-max: 720px;
   --ui-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
@@ -211,6 +214,201 @@ html.is-rail-resizing .my-events-rail {
   visibility: hidden;
   pointer-events: none;
   transition: none;
+}
+
+/* Same MapLibre container, moved beside the immersive stage. */
+.map-host.is-docked {
+  z-index: 6;
+  transition: none;
+  background: #0a0b10;
+}
+
+.map-host.is-docked--large {
+  inset: 0 auto 0 0;
+  width: var(--map-dock-left);
+}
+
+.map-host.is-docked .maplibregl-marker:not(.map-dock-marker),
+.map-host.is-docked .maplibregl-popup,
+.map-host.is-docked .settings-anchor {
+  display: none;
+}
+
+/* Narrow 3D stage beside the large dock: the timeline centres in the space
+   left of the move stack, and the help text moves to the free top-left. */
+html.map-dock-large {
+  --map-dock-stage-w: calc(100vw - var(--map-rail-width, 0px) - var(--map-dock-left));
+  --map-dock-pad-reserve: calc(3 * 40px + 2 * 4px + 2 * 8px + 24px);
+}
+
+html.map-dock-large .moon-timeline-dock,
+html.map-dock-large .moon-timeline-dock__collapsed {
+  left: calc(
+    var(--map-dock-left) + 12px +
+      (var(--map-dock-stage-w) - 12px - var(--map-dock-pad-reserve)) / 2
+  );
+}
+
+html.map-dock-large .moon-timeline-dock {
+  width: min(
+    var(--timeline-dock-max, 720px),
+    calc(var(--map-dock-stage-w) - 24px - var(--map-dock-pad-reserve))
+  );
+}
+
+html.map-dock-large .moon-timeline-dock--advanced {
+  max-width: min(
+    calc(var(--timeline-dock-max, 720px) + 40px),
+    calc(var(--map-dock-stage-w) - 24px - var(--map-dock-pad-reserve))
+  );
+}
+
+html.map-dock-large .immersive__hint {
+  top: calc(var(--vf-chrome-top, 12px) + var(--vf-chrome-control-h, 44px) + 18px);
+  bottom: auto;
+}
+
+/* Size the top bar from the stage, not the viewport: the large dock narrows
+   the stage on wide screens. Phone opts out below (its sheets are fixed). */
+.immersive-host {
+  container: immersive-stage / inline-size;
+}
+
+@container immersive-stage (max-width: 860px) {
+  .vf-capture-capsule__divider,
+  .vf-capture-capsule__dot,
+  .vf-capture-capsule__detail {
+    display: none;
+  }
+}
+
+@container immersive-stage (max-width: 770px) {
+  .vf-capture-capsule__mode > span,
+  .vf-capture-capsule__timelapse > span {
+    display: none;
+  }
+}
+
+/* Desktop density (larger capsule) beside the dock. */
+@container immersive-stage (max-width: 1000px) {
+  html.map-dock-large .vf-capture-capsule__bar {
+    min-height: 36px;
+    padding: 3px 5px;
+    gap: 4px;
+  }
+
+  html.map-dock-large .vf-capture-capsule__divider,
+  html.map-dock-large .vf-capture-capsule__dot,
+  html.map-dock-large .vf-capture-capsule__detail {
+    display: none;
+  }
+
+  html.map-dock-large .vf-capture-capsule__gear,
+  html.map-dock-large .vf-capture-capsule__mode,
+  html.map-dock-large .vf-capture-capsule__icon-btn,
+  html.map-dock-large .vf-capture-capsule__timelapse {
+    min-height: 28px;
+    padding: 4px 8px;
+    font-size: 0.7rem;
+  }
+}
+
+@container immersive-stage (max-width: 860px) {
+  html.map-dock-large .vf-capture-capsule__mode > span,
+  html.map-dock-large .vf-capture-capsule__timelapse > span {
+    display: none;
+  }
+
+  html.map-dock-large .immersive__top-bar__tools {
+    gap: 4px;
+  }
+}
+
+@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  .immersive-host {
+    container-type: normal;
+  }
+}
+
+.map-dock-separator {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: var(--map-dock-left);
+  z-index: 8;
+  width: 14px;
+  transform: translateX(-50%);
+  cursor: col-resize;
+  touch-action: none;
+  display: flex;
+  justify-content: center;
+}
+
+.map-dock-separator::before {
+  content: '';
+  width: 2px;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.14);
+  transition: background var(--motion-fast) var(--motion-ease-out);
+}
+
+.map-dock-separator__grip {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 44px;
+  border-radius: 3px;
+  background: rgba(14, 16, 22, 0.92);
+  border: 1px solid var(--ui-stroke);
+  transform: translate(-50%, -50%);
+}
+
+.map-dock-separator:hover::before,
+.map-dock-separator:focus-visible::before,
+html.is-rail-resizing .map-dock-separator::before {
+  background: var(--ui-accent);
+}
+
+.map-dock-separator:focus-visible {
+  outline: none;
+}
+
+.map-dock-separator:focus-visible .map-dock-separator__grip {
+  border-color: var(--ui-accent);
+}
+
+.map-dock-status {
+  position: fixed;
+  z-index: 7;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.map-dock-status--large {
+  left: 12px;
+  width: calc(var(--map-dock-left) - 24px);
+  bottom: 14px;
+}
+
+.map-dock-status__pill {
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-stroke);
+  background: rgba(10, 12, 18, 0.82);
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.map-dock-status__pill--busy {
+  color: var(--ui-text);
+  border-color: rgba(var(--ui-accent-rgb), 0.55);
 }
 
 .hud-btn {
@@ -4299,7 +4497,7 @@ html.is-rail-resizing .rail-resize-handle::after {
 /* Shrink with the cadrages / spots rail (desktop), like the map stage. */
 .immersive-host {
   position: absolute;
-  inset: 0 var(--map-rail-width) 0 0;
+  inset: var(--map-dock-top) var(--map-rail-width) 0 var(--map-dock-left);
   z-index: 5;
   overflow: hidden;
   transition: inset var(--motion-panel, 220ms) var(--motion-ease-out, ease);

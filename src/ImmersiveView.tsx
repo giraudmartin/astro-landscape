@@ -3866,9 +3866,9 @@ export function ImmersiveView({
 
       <ViewBearingHud
         bearingDeg={yawDeg}
-        altitudeMslM={groundElevationM + eyeHeightM}
+        altitudeMslM={observerElevation + eyeHeightM}
         altitudeAriaLabel={t('immersive.altAria', {
-          m: Math.round(groundElevationM + eyeHeightM),
+          m: Math.round(observerElevation + eyeHeightM),
         })}
       />
       {qualityNoticeVisible && sessionQuality.reason && !sceneFailure && !loaderVisible ? (

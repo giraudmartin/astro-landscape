@@ -34,7 +34,11 @@ import { SkyBrightnessPanel } from './SkyBrightnessPanel'
 import { SpotSaveCard } from './SpotSaveCard'
 import { PlMapOverlayLegend } from './PlMapOverlayLegend'
 import { TimelineDock } from './TimelineDock'
-import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
+import {
+  MAP_DOCK_DESKTOP_MQ,
+  OPERATE_PHONE_MQ,
+  useMatchMedia,
+} from './useMatchMedia'
 import { WeatherCard } from './WeatherCard'
 import {
   civilDateFromUtc,
@@ -97,7 +101,7 @@ import {
   qaUtcForSite,
   type QaAppApi,
 } from './qaTestHooks'
-import { useT } from './i18n'
+import { useLocale } from './i18n'
 import { AppToast } from './AppToast'
 import { useAppToast } from './useAppToast'
 import { ShareLinkIcon } from './psIcons'
@@ -109,6 +113,17 @@ import {
   useShareLinkUrlSync,
 } from './shareLinkSync'
 import type { ShareMapMode } from './shareLink'
+import { MapDockIcon } from './psIcons'
+import type { MapDockLayout } from './immersiveMapDock'
+import {
+  largeDockLeftCss,
+  type ImmersiveMapSettings,
+} from './immersiveMapSettings'
+import { ImmersiveMapDockChrome } from './ImmersiveMapDockChrome'
+import {
+  getImmersiveCommands,
+  getImmersiveView,
+} from './immersiveViewBridge'
 import './App.css'
 import './timelineCalendar.css'
 
@@ -122,7 +137,7 @@ type PendingSave = {
 }
 
 export default function App() {
-  const t = useT()
+  const { t, locale } = useLocale()
   const savedMap = useMemo(() => loadAppSettings().map, [])
   const savedImmersive = useMemo(() => loadAppSettings().immersive, [])
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
@@ -1211,7 +1226,78 @@ export default function App() {
   }, [mode, spot?.lat, spot?.lon])
 
   const immersive = mode === 'ground' && spot != null
-  const mapShareMode: ShareMapMode = 'hidden'
+  const [mapDock, setMapDock] = useState<ImmersiveMapSettings>(() => {
+    const saved = loadAppSettings().immersiveMap
+    if (!shareLink?.map) return saved
+    return {
+      ...saved,
+      desktopMode: shareLink.map,
+      phoneOpen: shareLink.map !== 'hidden',
+    }
+  })
+  useEffect(() => {
+    patchAppSettings({ immersiveMap: mapDock })
+  }, [mapDock])
+  const mapDockDesktopFits = useMatchMedia(MAP_DOCK_DESKTOP_MQ)
+  /** Phone, and tablets too narrow for a side dock: top-half map only. */
+  const mapDockPhoneBand = isPhone || !mapDockDesktopFits
+  const dockLayout: MapDockLayout | null =
+    !immersive || mapDockPhoneBand || mapDock.desktopMode === 'hidden'
+      ? null
+      : mapDock.desktopMode
+  const mapShareMode: ShareMapMode = dockLayout ?? 'hidden'
+  const cycleMapDock = useCallback(() => {
+    const next = mapDockPhoneBand
+      ? { ...mapDock, phoneOpen: !mapDock.phoneOpen }
+      : {
+          ...mapDock,
+          desktopMode:
+            mapDock.desktopMode === 'hidden' ? ('large' as const) : ('hidden' as const),
+        }
+    setMapDock(next)
+    track('map_dock_change', {
+      state: mapDockPhoneBand ? (next.phoneOpen ? 'half' : 'hidden') : next.desktopMode,
+    })
+  }, [mapDockPhoneBand, mapDock])
+  const mapDockButtonLabel = mapDockPhoneBand
+    ? mapDock.phoneOpen
+      ? t('immersive.mapDock.toHidden')
+      : t('immersive.mapDock.toHalf')
+    : mapDock.desktopMode === 'hidden'
+      ? t('immersive.mapDock.toLarge')
+      : t('immersive.mapDock.toHidden')
+  const [teleportConfirm, setTeleportConfirm] = useState<{
+    lat: number
+    lon: number
+    km: number
+  } | null>(null)
+  const onDockPlaceRequest = useCallback(
+    (lat: number, lon: number, distanceFromRegionM: number) => {
+      const nearRadiusM = getImmersiveView()?.nearRadiusM ?? Infinity
+      if (distanceFromRegionM > nearRadiusM) {
+        setTeleportConfirm({ lat, lon, km: distanceFromRegionM / 1000 })
+        return
+      }
+      getImmersiveCommands()?.teleportTo(lat, lon)
+    },
+    [],
+  )
+  const onDockExpandRequest = useCallback(() => {
+    setMapDock((prev) => ({ ...prev, desktopMode: 'large' }))
+  }, [])
+  useEffect(() => {
+    const root = document.documentElement
+    const large = dockLayout === 'large'
+    root.style.setProperty(
+      '--map-dock-left',
+      large ? largeDockLeftCss(mapDock.largeWidthFrac) : '0px',
+    )
+    root.classList.toggle('map-dock-large', large)
+    return () => {
+      root.style.setProperty('--map-dock-left', '0px')
+      root.classList.remove('map-dock-large')
+    }
+  }, [dockLayout, mapDock.largeWidthFrac])
   useShareLinkUrlSync({
     enabled: immersive,
     utcMs: playheadUtcMs,
@@ -1285,8 +1371,16 @@ export default function App() {
       {/* Keep the map mounted across immersive sessions — remounting it was
           rewriting spot.heightM via DEM and forcing a full Three.js rebuild. */}
       <div
-        className={immersive ? 'map-host is-covered' : 'map-host'}
-        aria-hidden={immersive}
+        className={
+          !immersive
+            ? 'map-host'
+            : dockLayout
+              ? `map-host is-docked is-docked--${dockLayout}`
+              : 'map-host is-covered'
+        }
+        aria-hidden={immersive && !dockLayout}
+        role={dockLayout ? 'region' : undefined}
+        aria-label={dockLayout ? t('immersive.mapDock.regionAria') : undefined}
       >
         <MapCanvas
           mode={mode}
@@ -1399,8 +1493,21 @@ export default function App() {
           markerMenuOpen={markerMenuOpen}
           onMarkerMenuOpenChange={setMarkerMenuOpen}
           skipOnboardingIntro={shareLink != null}
+          docked={dockLayout}
+          onDockExpandRequest={onDockExpandRequest}
+          onDockPlaceRequest={onDockPlaceRequest}
         />
       </div>
+      {dockLayout ? (
+        <ImmersiveMapDockChrome
+          layout={dockLayout}
+          largeWidthFrac={mapDock.largeWidthFrac}
+          onLargeWidthCommit={(frac) =>
+            setMapDock((prev) => ({ ...prev, largeWidthFrac: frac }))
+          }
+          touch={isPhone}
+        />
+      ) : null}
       {mountImmersive && spot != null ? (
         <div
           className="immersive-host"
@@ -1449,6 +1556,23 @@ export default function App() {
             framingApiRef={framingApiRef}
             initialView={linkSession ? linkInitialView : undefined}
             toolbarExtras={
+              <>
+              {!mapDockPhoneBand ? (
+                <button
+                  type="button"
+                  className={
+                    dockLayout
+                      ? 'celestial-dock__toggle immersive__map-dock-btn is-active'
+                      : 'celestial-dock__toggle immersive__map-dock-btn'
+                  }
+                  aria-pressed={dockLayout != null}
+                  aria-label={mapDockButtonLabel}
+                  title={mapDockButtonLabel}
+                  onClick={cycleMapDock}
+                >
+                  <MapDockIcon size={16} state={dockLayout ?? 'hidden'} />
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="celestial-dock__toggle immersive__share-btn"
@@ -1468,6 +1592,7 @@ export default function App() {
               >
                 <ShareLinkIcon size={16} />
               </button>
+              </>
             }
             onExit={() => {
               setLinkSession(false)
@@ -1785,6 +1910,25 @@ export default function App() {
         onChoose={onTerrainQualityChoose}
         onCancel={onTerrainQualityCancel}
       />
+
+      {teleportConfirm && immersive ? (
+        <ConfirmCard
+          title={t('immersive.mapDock.confirmFarTitle')}
+          message={t('immersive.mapDock.confirmFarMsg', {
+            km: teleportConfirm.km.toLocaleString(locale, {
+              maximumFractionDigits: teleportConfirm.km < 10 ? 1 : 0,
+            }),
+          })}
+          confirmLabel={t('immersive.mapDock.confirmFarAction')}
+          tone="primary"
+          onConfirm={() => {
+            const target = teleportConfirm
+            setTeleportConfirm(null)
+            getImmersiveCommands()?.teleportTo(target.lat, target.lon)
+          }}
+          onClose={() => setTeleportConfirm(null)}
+        />
+      ) : null}
 
       <AppToast message={toastMessage} onDone={clearToast} />
 

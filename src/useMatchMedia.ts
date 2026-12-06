@@ -39,3 +39,10 @@ export const OPERATE_LAPTOP_MQ =
  */
 export const OPERATE_TOUR_COMPACT_MQ =
   '(max-width: 1440px) and (min-width: 721px)'
+
+/**
+ * Immersive 2D map: the left dock / floating mini-map need a 3D stage of at
+ * least `MAP_DOCK_MIN_STAGE_PX` beside a 300px map. Narrower tablets use the
+ * phone top-half layout. Keep in sync with `--map-dock-left` clamp in App.css.
+ */
+export const MAP_DOCK_DESKTOP_MQ = '(min-width: 940px)'

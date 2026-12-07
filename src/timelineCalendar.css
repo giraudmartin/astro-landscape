@@ -167,6 +167,17 @@
     visibility 0s linear 0s;
 }
 
+/* Large map dock: center + clamp inside the Three pane. */
+html.map-dock-large .moon-timeline-dock {
+  left: calc(
+    var(--map-dock-left) + (100vw - var(--map-rail-width, 0px) - var(--map-dock-left)) / 2
+  );
+  width: min(
+    var(--timeline-dock-max, 720px),
+    calc(100vw - var(--map-rail-width, 0px) - var(--map-dock-left) - 24px)
+  );
+}
+
 .moon-timeline-dock.is-legend-covered,
 .moon-timeline-dock__collapsed.is-legend-covered {
   opacity: 0;
@@ -327,6 +338,12 @@
     opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
     transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
     visibility 0s linear 0s;
+}
+
+html.map-dock-large .moon-timeline-dock__collapsed {
+  left: calc(
+    var(--map-dock-left) + (100vw - var(--map-rail-width, 0px) - var(--map-dock-left)) / 2
+  );
 }
 
 /* Collapsed pill = proto 14 « Date numérique ».

@@ -230,8 +230,12 @@ export function OnboardingIntro({ open, onClose }: OnboardingIntroProps) {
 }
 
 /** Host: first visit + reopen via OPEN_ONBOARDING_INTRO_EVENT. */
-export function OnboardingIntroHost() {
-  const [open, setOpen] = useState(() => !hasSeenOnboardingIntro())
+export function OnboardingIntroHost({
+  skipAutoOpen = false,
+}: {
+  skipAutoOpen?: boolean
+} = {}) {
+  const [open, setOpen] = useState(() => !skipAutoOpen && !hasSeenOnboardingIntro())
   /** Bumps on each reopen so the dialog remounts at slide 0 (no flash). */
   const [session, setSession] = useState(0)
 

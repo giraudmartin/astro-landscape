@@ -12,6 +12,7 @@
  *     [--out scripts/perf-baseline.json]
  *     [--sites mirador,lacblanc] [--qualities high,standard,medium,low]
  *     [--viewport 1600x900] [--dpr 2] [--uncapped] [--no-ablate]
+ *     [--map-dock hidden|mini|large|half]   (half = phone top-half map)
  *   node scripts/perf-measure.mjs --summarize-only scripts/perf-baseline.json
  */
 import { execSync, spawn } from 'node:child_process'
@@ -61,6 +62,8 @@ function parseArgs(argv) {
     uncapped: false,
     ablate: true,
     skipBuild: false,
+    /** Immersive 2D map dock on desktop: hidden | mini | large. */
+    mapDock: 'hidden',
   }
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
@@ -83,8 +86,38 @@ function parseArgs(argv) {
     else if (a === '--profile-load') args.profileLoad = true
     else if (a === '--crossing-only') args.crossingOnly = true
     else if (a === '--summarize-only') args.summarizeOnly = path.resolve(next())
+    else if (a === '--map-dock') args.mapDock = next()
   }
   return args
+}
+
+let runUserDataDir = ''
+
+/**
+ * Private / working-set MB of this run's Chromium GPU process (Windows only):
+ * covers every WebGL context on the page (three.js scene and MapLibre).
+ */
+function gpuProcessMemoryMb() {
+  if (process.platform !== 'win32' || !runUserDataDir) return null
+  try {
+    const dir = path.basename(runUserDataDir).replace(/'/g, "''")
+    const ps =
+      "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' OR Name='chromium.exe'\" | " +
+      `Where-Object { $_.CommandLine -like '*${dir}*' -and $_.CommandLine -like '*--type=gpu-process*' } | ` +
+      'Select-Object -First 1 PrivatePageCount, WorkingSetSize | ConvertTo-Json -Compress'
+    const encoded = Buffer.from(ps, 'utf16le').toString('base64')
+    const raw = execSync(`powershell -NoProfile -EncodedCommand ${encoded}`, {
+      encoding: 'utf8',
+    }).trim()
+    if (!raw) return null
+    const row = JSON.parse(raw)
+    return {
+      privateMb: Math.round(Number(row.PrivatePageCount) / 1048576),
+      workingSetMb: Math.round(Number(row.WorkingSetSize) / 1048576),
+    }
+  } catch {
+    return null
+  }
 }
 
 function run(cmd, cmdArgs, env) {
@@ -764,6 +797,10 @@ async function measureSite(page, cdp, siteKey, quality, args) {
   }
   await page.waitForTimeout(2000)
   out.sceneAfterLoad = await sceneState(page)
+  out.mapHostClass = await page.evaluate(
+    () => document.querySelector('.map-host')?.className ?? null,
+  )
+  out.gpuProcessMb = gpuProcessMemoryMb()
   if (args.crossingOnly) {
     out.crossing = await crossing(page, site)
     console.log('crossing', JSON.stringify({ ...out.crossing, wholeReload: undefined }))
@@ -937,6 +974,7 @@ async function main() {
   }
   const preview = await startPreview(args.url)
   const userDataDir = await mkdtemp(path.join(os.tmpdir(), 'astro-perf-'))
+  runUserDataDir = userDataDir
   const launchArgs = [
     '--disable-background-timer-throttling',
     '--disable-backgrounding-occluded-windows',
@@ -960,6 +998,7 @@ async function main() {
     viewport: args.viewport,
     dpr: args.dpr,
     vsync: !args.uncapped,
+    mapDock: args.mapDock,
     panDegPerS: PAN_DEG_PER_S,
     date: QA_DATE,
     dayLocalHour: DAY_HOUR,
@@ -984,15 +1023,20 @@ async function main() {
     report.refreshHz = await measureRefreshHz(page)
 
     for (const quality of args.qualities) {
-      await page.evaluate((q) => {
-        localStorage.setItem(
-          'astro-landscape.settings.v1',
-          JSON.stringify({
-            locale: 'fr',
-            immersive: { terrainQuality: q, terrainQualityChosen: true },
-          }),
-        )
-      }, quality)
+      await page.evaluate(
+        ({ q, mapDock }) => {
+          localStorage.setItem(
+            'astro-landscape.settings.v1',
+            JSON.stringify({
+              locale: 'fr',
+              immersive: { terrainQuality: q, terrainQualityChosen: true },
+              immersiveMap:
+                mapDock === 'half' ? { phoneOpen: true } : { desktopMode: mapDock },
+            }),
+          )
+        },
+        { q: quality, mapDock: args.mapDock },
+      )
       for (const siteKey of args.sites) {
         try {
           const row = await measureSite(page, cdp, siteKey, quality, args)

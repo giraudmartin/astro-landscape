@@ -97,6 +97,11 @@ import {
   normalizeTerrainQuality,
   type TerrainQuality,
 } from './terrainQuality'
+import {
+  DEFAULT_IMMERSIVE_MAP_SETTINGS,
+  normalizeImmersiveMap,
+  type ImmersiveMapSettings,
+} from './immersiveMapSettings'
 
 export const APP_SETTINGS_STORAGE_KEY = 'astro-landscape.settings.v1'
 
@@ -214,6 +219,8 @@ export type AppSettings = {
   map: MapSettings
   immersive: ImmersiveSettings
   timeline: TimelineSettings
+  /** 2D map docked in the immersive view (mini / large / phone half). */
+  immersiveMap: ImmersiveMapSettings
 }
 
 export const DEFAULT_MAP_SETTINGS: MapSettings = {
@@ -291,6 +298,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     timelapse: { ...DEFAULT_TIMELAPSE_PLAN },
   },
   timeline: { ...DEFAULT_TIMELINE_SETTINGS },
+  immersiveMap: { ...DEFAULT_IMMERSIVE_MAP_SETTINGS },
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -615,6 +623,7 @@ export function loadAppSettings(): AppSettings {
       map: normalizeMap(parsed.map),
       immersive: normalizeImmersive(parsed.immersive),
       timeline: normalizeTimeline(parsed.timeline),
+      immersiveMap: normalizeImmersiveMap(parsed.immersiveMap),
     }
   } catch {
     return defaultAppSettings()
@@ -636,6 +645,7 @@ export function patchAppSettings(
     map: Partial<MapSettings>
     immersive: Partial<ImmersiveSettings>
     timeline: Partial<TimelineSettings>
+    immersiveMap: Partial<ImmersiveMapSettings>
   }>,
 ): AppSettings {
   const current = loadAppSettings()
@@ -653,6 +663,10 @@ export function patchAppSettings(
         : { ...current.immersive.timelapse },
     },
     timeline: { ...current.timeline, ...patch.timeline },
+    immersiveMap: normalizeImmersiveMap({
+      ...current.immersiveMap,
+      ...patch.immersiveMap,
+    }),
   }
   saveAppSettings(next)
   return next

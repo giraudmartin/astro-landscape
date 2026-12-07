@@ -22,6 +22,8 @@ export type AnalyticsEvent =
   | 'settings_open'
   | 'my_spots_open'
   | 'framings_open'
+  | 'share_link'
+  | 'map_dock_change'
 
 type UmamiClient = {
   track: (

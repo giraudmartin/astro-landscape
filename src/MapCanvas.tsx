@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import { setWorkerUrl } from 'maplibre-gl'
 import type { Map, MapMouseEvent, Marker, StyleSpecification } from 'maplibre-gl'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { AddressSearchResult } from './addressSearch'
+import {
+  attachImmersiveMapDock,
+  type DockSkyOverlay,
+  type ImmersiveMapDockHandle,
+  type MapDockLayout,
+} from './immersiveMapDock'
 import { track } from './analytics/umami'
 import {
   DEM_MAX_ZOOM,
@@ -186,6 +192,14 @@ type MapCanvasProps = {
   onRequestEditSpot: () => void
   markerMenuOpen: boolean
   onMarkerMenuOpenChange: (open: boolean) => void
+  /** Share-link visit: do not auto-open the first-visit intro. */
+  skipOnboardingIntro?: boolean
+  /** Docked in the immersive view as a flat 2D map (null = normal map). */
+  docked?: MapDockLayout | null
+  onDockExpandRequest?: () => void
+  onDockPlaceRequest?: (lat: number, lon: number, distanceFromRegionM: number) => void
+  /** Rise / set and live body rays drawn from the tripod while docked. */
+  dockSky?: DockSkyOverlay | null
 }
 
 const THREE_D_PITCH = 55
@@ -370,6 +384,11 @@ export function MapCanvas({
   onRequestEditSpot,
   markerMenuOpen,
   onMarkerMenuOpenChange,
+  skipOnboardingIntro = false,
+  docked = null,
+  onDockExpandRequest,
+  onDockPlaceRequest,
+  dockSky,
 }: MapCanvasProps) {
   const t = useT()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -422,6 +441,14 @@ export function MapCanvas({
   const skyApplyGenRef = useRef(0)
   const skyRetryPendingRef = useRef(false)
 
+  const dockedRef = useRef(docked)
+  const dockHandleRef = useRef<ImmersiveMapDockHandle | null>(null)
+  const dockCallbacksRef = useRef({ onDockExpandRequest, onDockPlaceRequest })
+  // Keep docked flag sync during render so camera helpers see it before effects.
+  dockedRef.current = docked
+  useLayoutEffect(() => {
+    dockCallbacksRef.current = { onDockExpandRequest, onDockPlaceRequest }
+  })
   modeRef.current = mode
   spotRef.current = spot
   threeDimensionalRef.current = threeDimensional
@@ -767,6 +794,13 @@ export function MapCanvas({
 
     const setThreeDimensional = (next: boolean) => {
       threeDimensionalRef.current = next
+      // Immersive dock is flat mercator only — never tilt into globe/3D there.
+      if (dockedRef.current) {
+        map.stop()
+        map.setMaxPitch(0)
+        if (map.getPitch() !== 0) map.setPitch(0)
+        return
+      }
       if (modeRef.current === 'ground') {
         map.easeTo({
           pitch: next ? 78 : FLAT_PITCH,
@@ -1009,10 +1043,19 @@ export function MapCanvas({
       // and detailed light maps when the camera looks towards the horizon.
       map.setSourceTileLodParams(1, 3, PL_MAP_OVERLAY_SOURCE_ID)
       // Satellite imagery needs distance-based detail as the horizon comes into view.
-      map.setTerrain({
-        source: 'terrain',
-        exaggeration: TERRAIN_EXAGGERATION,
-      })
+      // Docked immersive maps stay flat mercator — never arm 3D terrain there.
+      if (!dockedRef.current) {
+        map.setTerrain({
+          source: 'terrain',
+          exaggeration: TERRAIN_EXAGGERATION,
+        })
+      } else {
+        try {
+          map.setTerrain(null)
+        } catch {
+          /* style mid-reload */
+        }
+      }
       ensureGlobeMilkyWayLayer(map)
       // Playhead UTC — never Date.now(), or first shade tiles disagree with the dock.
       ensureNightShadeLayer(map, skyUtcMsRef.current)
@@ -1074,6 +1117,8 @@ export function MapCanvas({
     }
 
     const onMapClick = (event: MapMouseEvent) => {
+      // Docked: the immersive dock owns clicks (place tripod / expand).
+      if (dockedRef.current) return
       if (performance.now() < suppressMapClickUntil) return
       // Right-button / non-primary must never select or place via `click`
       // (some stacks synthesize click after contextmenu).
@@ -1114,7 +1159,7 @@ export function MapCanvas({
 
     const onMapContextMenu = (event: MapMouseEvent) => {
       event.preventDefault()
-      if (personalSpotPickingRef.current) return
+      if (dockedRef.current || personalSpotPickingRef.current) return
 
       // Always place — never select. Suppress a follow-up `click` so a
       // right-click near a saved pin cannot be turned into a selection.
@@ -1144,7 +1189,7 @@ export function MapCanvas({
     const onCanvasPointerDown = (event: PointerEvent) => {
       if (event.pointerType === 'mouse') return
       if (event.button !== 0) return
-      if (personalSpotPickingRef.current) return
+      if (dockedRef.current || personalSpotPickingRef.current) return
       clearLongPressTimer()
       const canvas = map.getCanvas()
       const rect = canvas.getBoundingClientRect()
@@ -1693,9 +1738,34 @@ export function MapCanvas({
     // retries and leave noon ortho stuck after a night-spot fly.
   }, [mode, skyUtcMs, spot?.lat, spot?.lon])
 
+  const isDocked = docked != null
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !isDocked) return
+    const handle = attachImmersiveMapDock(map, dockedRef.current ?? 'large', {
+      onExpandRequest: () => dockCallbacksRef.current.onDockExpandRequest?.(),
+      onPlaceRequest: (lat, lon, dist) =>
+        dockCallbacksRef.current.onDockPlaceRequest?.(lat, lon, dist),
+    })
+    dockHandleRef.current = handle
+    return () => {
+      dockHandleRef.current = null
+      handle.destroy()
+    }
+  }, [isDocked])
+
+  useEffect(() => {
+    if (docked) dockHandleRef.current?.setLayout(docked)
+  }, [docked])
+
+  useEffect(() => {
+    dockHandleRef.current?.setSkyOverlay(dockSky ?? null)
+  }, [dockSky, isDocked])
+
   return (
     <div className="globe-shell">
       <div ref={containerRef} className="globe-canvas" />
+      {isDocked ? null : (
       <MapControlsStack
         mapRef={mapRef}
         threeDimensional={threeDimensional}
@@ -1720,9 +1790,10 @@ export function MapCanvas({
         framingsOpen={framingsOpen}
         onFramingsOpenChange={onFramingsOpenChange}
       />
+      )}
       <MapSettingsPanel />
-      <OnboardingIntroHost />
-      <AppBrandMark />
+      <OnboardingIntroHost skipAutoOpen={skipOnboardingIntro} />
+      {isDocked ? null : <AppBrandMark />}
     </div>
   )
 }

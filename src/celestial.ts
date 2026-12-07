@@ -44,7 +44,8 @@ const GALACTIC_CENTER_RA_HOURS = 17 + 45 / 60 + 40.04 / 3600
 const GALACTIC_CENTER_DEC_DEG = -29.0078
 
 let galacticCenterDefined = false
-function ensureGalacticCenterStar(): void {
+/** Binds `Body.Star1` to Sgr A* (idempotent). */
+export function ensureGalacticCenterStar(): void {
   if (galacticCenterDefined) return
   DefineStar(
     Body.Star1,

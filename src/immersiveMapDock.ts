@@ -100,10 +100,10 @@ const DOCK_LAYERS = [
 const DOCK_SOURCES = [SRC_TERRAIN, SRC_CONE, SRC_TRIPOD, SRC_RAYS]
 /** Soft radial FOV: nested solid sectors (outside -> in), not annuli. */
 const CONE_GRADIENT_RINGS = 28
-/** Prototype 02 stops (observer -> outer edge). */
+/** Prototype 02 stops (observer -> outer edge). Keep low so terrain stays readable. */
 const CONE_SOFT_STOPS: ReadonlyArray<readonly [number, number]> = [
-  [0, 0.5],
-  [0.5, 0.22],
+  [0, 0.16],
+  [0.5, 0.07],
   [1, 0],
 ]
 /** Theme accent (`--ui-accent`); fallback matches App.css mint. */

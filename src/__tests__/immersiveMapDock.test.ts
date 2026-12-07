@@ -79,10 +79,10 @@ describe('dock geometry', () => {
   })
 
   it('soft FOV opacity matches prototype 02 stops', () => {
-    expect(coneSoftOpacityAt(0)).toBeCloseTo(0.5, 5)
-    expect(coneSoftOpacityAt(0.5)).toBeCloseTo(0.22, 5)
+    expect(coneSoftOpacityAt(0)).toBeCloseTo(0.16, 5)
+    expect(coneSoftOpacityAt(0.5)).toBeCloseTo(0.07, 5)
     expect(coneSoftOpacityAt(1)).toBeCloseTo(0, 5)
-    expect(coneSoftOpacityAt(0.25)).toBeCloseTo(0.36, 3)
+    expect(coneSoftOpacityAt(0.25)).toBeCloseTo(0.115, 3)
   })
 
   it('soft FOV gradient is nested solid sectors, outside then inside', () => {

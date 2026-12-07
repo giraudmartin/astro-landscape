@@ -159,6 +159,7 @@ export function useDockSkyOverlay(enabled: boolean, utcMs: number): DockSkyOverl
         color: BODY_COLOR[body],
         dashed: true,
         faded: !above,
+        altitudeDeg: pos.altitudeDeg,
         label: [
           above
             ? t('immersive.mapDock.nowAbove', {

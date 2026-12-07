@@ -1,4 +1,4 @@
-/* Design tokens shared with Photo Sightline */
+﻿/* Design tokens shared with Photo Sightline */
 :root {
   --ui-bg: #07080c;
   --ui-text: #f4f6fb;
@@ -216,174 +216,138 @@ html.is-rail-resizing .my-events-rail {
   transition: none;
 }
 
-/* Same MapLibre container, moved beside the immersive stage. */
+/*
+ * Docked map morph (prototype 01 · Épurée): same box animates between the
+ * bottom-left square and the large left panel. Prefer equal left/bottom insets.
+ */
 .map-host.is-docked {
+  --map-dock-morph-ms: 320ms;
+  --map-dock-morph-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --map-mini-inset: max(24px, env(safe-area-inset-left, 0px), env(safe-area-inset-bottom, 0px));
+  --map-mini-size: 210px;
   z-index: 6;
-  transition: none;
   background: #0a0b10;
-}
-
-.map-host.is-docked--large {
-  inset: 0 auto 0 0;
-  width: var(--map-dock-left);
-}
-
-.map-host.is-docked--half {
-  inset: 0 var(--map-rail-width) auto 0;
-  height: var(--map-dock-top);
-}
-
-/* Floating mini-map over the 3D (the stage keeps its size). Corner insets
-   clear the pitch ruler (left), the HUD tool column (right), the toolbar
-   (top) and the move pad + expanded timeline (bottom). */
-.map-host.is-docked--mini,
-.map-dock-mini-frame {
-  --mini-top: calc(var(--vf-chrome-top, 12px) + var(--vf-chrome-control-h, 44px) + 30px);
-  --mini-bottom: 182px;
-  --mini-left: 84px;
-  --mini-right: calc(var(--map-rail-width, 0px) + 60px);
-  position: absolute;
   top: auto;
   right: auto;
   bottom: auto;
   left: auto;
-  width: var(--map-mini-w, 260px);
-  height: min(
-    calc(var(--map-mini-w, 260px) * 0.8),
-    calc(100% - var(--mini-top) - var(--mini-bottom) - 12px)
-  );
+  transition:
+    width var(--map-dock-morph-ms) var(--map-dock-morph-ease),
+    height var(--map-dock-morph-ms) var(--map-dock-morph-ease),
+    left var(--map-dock-morph-ms) var(--map-dock-morph-ease),
+    bottom var(--map-dock-morph-ms) var(--map-dock-morph-ease),
+    top var(--map-dock-morph-ms) var(--map-dock-morph-ease),
+    border-radius var(--map-dock-morph-ms) var(--map-dock-morph-ease),
+    box-shadow var(--map-dock-morph-ms) var(--map-dock-morph-ease),
+    border-color 160ms ease,
+    opacity 180ms ease;
 }
 
-body:has(.moon-timeline-dock--advanced) .map-host.is-docked--mini,
-body:has(.moon-timeline-dock--advanced) .map-dock-mini-frame {
-  --mini-bottom: 340px;
+.map-host.is-docked--large {
+  top: 0;
+  right: auto;
+  bottom: 0;
+  left: 0;
+  width: var(--map-dock-left);
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: 10px 0 30px rgba(0, 0, 0, 0.2);
+  z-index: 4;
+}
+
+.map-host.is-docked--half {
+  top: 0;
+  right: var(--map-rail-width);
+  bottom: auto;
+  left: 0;
+  width: auto;
+  height: var(--map-dock-top);
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  z-index: 4;
+}
+
+@media (max-width: 720px) {
+  .map-host.is-docked--mini {
+    --map-mini-size: min(210px, 46vw);
+  }
 }
 
 .map-host.is-docked--mini {
+  top: auto;
+  right: auto;
+  /* Equal left/bottom inset (Épurée). Never lift after timeline mounts. */
+  left: var(--map-mini-inset);
+  bottom: var(--map-mini-inset);
+  width: min(var(--map-mini-size), calc(100% - 2 * var(--map-mini-inset)));
+  height: min(var(--map-mini-size), calc(100% - 2 * var(--map-mini-inset)));
   border: 1px solid var(--ui-stroke);
-  border-radius: 14px;
-  box-shadow: var(--ui-shadow);
+  border-radius: 18px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
   cursor: pointer;
+  /* Above timeline (z≈30) so equal insets stay clickable without floating up. */
+  z-index: 32;
 }
 
-.map-host.is-docked--mini.is-mini-dragging {
-  cursor: grabbing;
-  opacity: 0.88;
+.map-host.is-docked--mini:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
 }
 
-.map-host.is-docked--mini.is-corner-tl,
-.map-dock-mini-frame.is-corner-tl {
-  top: var(--mini-top);
-  left: var(--mini-left);
+.map-host.is-docked--mini:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: 3px;
 }
 
-.map-host.is-docked--mini.is-corner-tr,
-.map-dock-mini-frame.is-corner-tr {
-  top: var(--mini-top);
-  right: var(--mini-right);
-}
-
-.map-host.is-docked--mini.is-corner-bl,
-.map-dock-mini-frame.is-corner-bl {
-  bottom: var(--mini-bottom);
-  left: var(--mini-left);
-}
-
-.map-host.is-docked--mini.is-corner-br,
-.map-dock-mini-frame.is-corner-br {
-  bottom: var(--mini-bottom);
-  right: var(--mini-right);
-}
-
-/* Toolbar panels open downward: never let a top mini cover them. */
-body:has(.immersive__top-bar [aria-expanded='true'], .immersive .vf-sky-panel--float)
-  :is(.map-host.is-docked--mini, .map-dock-mini-frame):is(.is-corner-tl, .is-corner-tr),
-body:has(.immersive--tlapse-playing) :is(.map-host.is-docked--mini, .map-dock-mini-frame) {
-  visibility: hidden;
-}
-
-.map-dock-mini-frame {
-  z-index: 7;
+/* Flat dock: cover from the first `is-docked` paint until JS marks ready.
+   Do not wait for `is-dock-loading` — that class arrives one tick later and
+   used to flash the globe / starfield on reload. */
+.map-host.is-docked:not(.is-dock-ready) .maplibregl-canvas-container,
+.map-host.is-docked:not(.is-dock-ready) .maplibregl-control-container {
+  opacity: 0;
   pointer-events: none;
 }
 
-.map-dock-mini-frame__tools {
+.map-host.is-docked:not(.is-dock-ready)::before {
+  content: '';
   position: absolute;
-  top: 6px;
-  display: flex;
-  gap: 4px;
+  inset: 0;
+  z-index: 2;
+  background: #0a0b10;
 }
 
-.map-dock-mini-frame.is-corner-tl .map-dock-mini-frame__tools,
-.map-dock-mini-frame.is-corner-bl .map-dock-mini-frame__tools {
-  left: 6px;
-}
-
-.map-dock-mini-frame.is-corner-tr .map-dock-mini-frame__tools,
-.map-dock-mini-frame.is-corner-br .map-dock-mini-frame__tools {
-  right: 6px;
-}
-
-.map-dock-mini-frame__btn {
-  pointer-events: auto;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 1px solid var(--ui-stroke);
-  border-radius: 8px;
-  background: rgba(10, 12, 18, 0.82);
-  color: var(--ui-text);
-  cursor: pointer;
-}
-
-.map-dock-mini-frame__grip {
-  cursor: grab;
-  touch-action: none;
-}
-
-.map-dock-mini-frame__btn:hover,
-.map-dock-mini-frame__btn:focus-visible {
-  border-color: rgba(var(--ui-accent-rgb), 0.7);
-  color: var(--ui-accent);
-}
-
-/* Resize grip on the corner facing the stage centre. */
-.map-dock-mini-frame__resize {
-  pointer-events: auto;
+.map-host.is-docked:not(.is-dock-ready)::after {
+  content: '';
   position: absolute;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 2px solid var(--ui-accent);
-  border-radius: 4px;
-  background: rgba(10, 12, 18, 0.9);
-  touch-action: none;
+  z-index: 3;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border: 2px solid rgba(var(--ui-accent-rgb), 0.22);
+  border-top-color: var(--ui-accent);
+  border-radius: 50%;
+  animation: map-dock-spin 0.7s linear infinite;
 }
 
-.map-dock-mini-frame.is-corner-br .map-dock-mini-frame__resize {
-  top: -7px;
-  left: -7px;
-  cursor: nwse-resize;
+@keyframes map-dock-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-.map-dock-mini-frame.is-corner-bl .map-dock-mini-frame__resize {
-  top: -7px;
-  right: -7px;
-  cursor: nesw-resize;
+@media (prefers-reduced-motion: reduce) {
+  .map-host.is-docked:not(.is-dock-ready)::after {
+    animation: none;
+    border-top-color: var(--ui-accent-muted);
+  }
 }
 
-.map-dock-mini-frame.is-corner-tr .map-dock-mini-frame__resize {
-  bottom: -7px;
-  left: -7px;
-  cursor: nesw-resize;
-}
-
-.map-dock-mini-frame.is-corner-tl .map-dock-mini-frame__resize {
-  bottom: -7px;
-  right: -7px;
-  cursor: nwse-resize;
+body:has(.immersive--tlapse-playing) .map-host.is-docked--mini {
+  visibility: hidden;
 }
 
 .map-host.is-docked .maplibregl-marker:not(.map-dock-marker),
@@ -392,95 +356,973 @@ body:has(.immersive--tlapse-playing) :is(.map-host.is-docked--mini, .map-dock-mi
   display: none;
 }
 
-.map-dock-ray-label {
-  --ray-color: #ffffff;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  max-width: 168px;
-  margin: 4px;
-  padding: 3px 6px;
-  border-left: 2px solid var(--ray-color);
-  border-radius: 4px;
-  background: rgba(8, 10, 16, 0.72);
-  color: rgba(255, 255, 255, 0.86);
+/* Caption on the detailed-terrain circle — same glass as map dock toolbar. */
+.map-dock-terrain-label {
+  margin: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--ov-stroke);
+  border-radius: 12px;
+  background: var(--vf-chrome-bg);
+  color: #e8f5ee;
   font-size: 11px;
+  font-weight: 600;
   line-height: 1.25;
+  letter-spacing: 0.01em;
   white-space: nowrap;
   pointer-events: none;
-}
-
-.map-dock-ray-label.is-faded {
-  opacity: 0.6;
-}
-
-.map-dock-ray-label__title {
-  color: var(--ray-color);
-  font-weight: 600;
+  box-shadow: var(--vf-chrome-inset);
+  backdrop-filter: var(--vf-chrome-blur);
+  -webkit-backdrop-filter: var(--vf-chrome-blur);
 }
 
 @media (max-width: 720px) {
-  .map-dock-ray-label {
-    max-width: 132px;
-    padding: 2px 5px;
+  .map-dock-terrain-label {
+    margin: 8px;
+    padding: 5px 10px;
     font-size: 10px;
   }
 }
 
-/* Large / half dock: the map sits under the immersive chrome, which keeps its
-   full-screen layout. Only the 3D stage (canvas + projected overlays) moves
-   beside the map; the chrome layer lets pointer events through to the map
-   everywhere except on its own controls. */
+/* Sky legend: glass panel, Soleil | Lune columns, readable times. */
+.map-dock-ray-legend {
+  --ray-color: #ffffff;
+  position: absolute;
+  z-index: 5;
+  left: calc(var(--map-dock-pad-left, 0px) + 10px);
+  bottom: calc(var(--map-dock-pad-bottom, 0px) + 10px);
+  width: min(
+    340px,
+    calc(100% - var(--map-dock-pad-left, 0px) - var(--map-dock-pad-right, 0px) - 20px)
+  );
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(42%, 280px);
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-stroke);
+  border-radius: var(--r-lg);
+  background: var(--vf-chrome-bg);
+  box-shadow: var(--vf-chrome-inset);
+  backdrop-filter: var(--vf-chrome-blur);
+  -webkit-backdrop-filter: var(--vf-chrome-blur);
+  color: var(--ui-text);
+  font-family: var(--font-ui);
+  pointer-events: none;
+  scrollbar-width: thin;
+}
+
+.map-dock-ray-legend[hidden] {
+  display: none !important;
+}
+
+.map-host.is-docked--mini .map-dock-ray-legend {
+  display: none !important;
+}
+
+.map-dock-ray-legend__list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.map-dock-ray-legend__item {
+  min-width: 0;
+  padding: 0 0 7px;
+  border-bottom: 1px solid var(--ui-stroke-soft);
+}
+
+.map-dock-ray-legend__item:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.map-dock-ray-legend__identity {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.map-dock-ray-legend__dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-top: 0.35em;
+  border-radius: 999px;
+  background: var(--ray-color);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.map-dock-ray-legend__name {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: var(--ui-text);
+  white-space: nowrap;
+}
+
+.map-dock-ray-legend__live {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ui-text-muted);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-dock-ray-legend__live.is-faded {
+  color: var(--ui-text-faint);
+}
+
+.map-dock-ray-legend__events {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 14px;
+  margin: 6px 0 0 15px;
+}
+
+.map-dock-ray-legend__slot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.map-dock-ray-legend__kind {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ui-text-faint);
+}
+
+.map-dock-ray-legend__clocks {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.map-dock-ray-legend__clock {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text);
+}
+
+.map-dock-ray-legend__clock--relief {
+  font-weight: 600;
+  color: var(--ui-text-muted);
+}
+
+.map-dock-ray-legend__arrow {
+  font-size: 11px;
+  color: var(--ui-text-faint);
+}
+
+.map-dock-ray-legend__note {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+
+.map-dock-ray-legend__key {
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--ui-stroke-soft);
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ui-text-faint);
+}
+
+@media (max-width: 1440px) and (min-width: 1025px) {
+  .map-dock-ray-legend {
+    width: min(
+      300px,
+      calc(100% - var(--map-dock-pad-left, 0px) - var(--map-dock-pad-right, 0px) - 20px)
+    );
+    padding: 9px 11px;
+  }
+
+  .map-dock-ray-legend__events {
+    gap: 4px 10px;
+  }
+}
+
+@media (max-width: 720px) {
+  .map-dock-ray-legend {
+    right: calc(var(--map-dock-pad-right, 0px) + 8px);
+    width: auto;
+    max-height: min(52%, 220px);
+    padding: 8px 10px;
+    gap: 6px;
+    border-radius: var(--r-md);
+  }
+
+  .map-dock-ray-legend__list {
+    gap: 6px;
+  }
+
+  .map-dock-ray-legend__item {
+    padding-bottom: 6px;
+  }
+
+  .map-dock-ray-legend__events {
+    margin: 4px 0 0 14px;
+    gap: 2px 10px;
+  }
+
+  .map-dock-ray-legend__name {
+    font-size: 12px;
+  }
+
+  .map-dock-ray-legend__clocks {
+    font-size: 12px;
+  }
+
+  .map-dock-ray-legend__key {
+    padding-top: 4px;
+  }
+}
+
+/* Map dock sky legend: opens above the bottom-left info button. */
+.map-dock-sky-legend {
+  position: fixed;
+  z-index: 9;
+  left: 10px;
+  right: calc(100% - var(--map-dock-left, 40vw) + 10px);
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(58vh, 520px);
+  overflow: auto;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--ov-stroke);
+  border-radius: var(--r-xl);
+  background: var(--vf-chrome-bg);
+  box-shadow: var(--vf-chrome-inset);
+  backdrop-filter: var(--vf-chrome-blur);
+  -webkit-backdrop-filter: var(--vf-chrome-blur);
+  color: var(--ui-text);
+  font-family: var(--font-ui);
+  pointer-events: auto;
+}
+
+html.map-dock-half .map-dock-sky-legend {
+  left: 10px;
+  right: calc(var(--map-rail-width, 0px) + 10px);
+  bottom: auto;
+  top: calc(var(--map-dock-top, 50%) - 12px);
+  transform: translateY(-100%);
+  max-height: min(42vh, 360px);
+}
+
+.map-dock-sky-legend__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: -2px 0 0;
+  padding-bottom: 2px;
+  background: transparent;
+}
+
+.map-dock-sky-legend__title {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.map-dock-sky-legend__collapse {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ov-stroke);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ui-text);
+  cursor: pointer;
+  font: inherit;
+  line-height: 1;
+}
+
+.map-dock-sky-legend__collapse:hover {
+  background: var(--vf-chrome-bg-hover);
+}
+
+.map-dock-sky-legend__foot {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--ov-stroke-soft);
+  font-size: 12px;
+  color: var(--ui-text-faint);
+}
+
+.mdsl-propal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mdsl-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ov-stroke-soft);
+  border-radius: var(--r-lg);
+  background: var(--ov-glass);
+}
+
+.mdsl-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mdsl-who__dot {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--ray-color, #fff);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+
+.mdsl-who__name {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.mdsl-who__live {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+}
+
+.mdsl-who__live.is-faded {
+  color: var(--ui-text-faint);
+  font-weight: 500;
+}
+
+.mdsl-kicker {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-text-faint);
+}
+
+/* 1: rise/set pair columns with labeled flat→relief */
+.mdsl-pair-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mdsl-pair-col {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--vf-chrome-well);
+}
+
+.mdsl-fr {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.mdsl-fr__flat,
+.mdsl-fr__relief {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mdsl-fr small {
+  font-size: 10px;
+  color: var(--ui-text-faint);
+}
+
+.mdsl-fr strong {
+  font-size: 20px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+.mdsl-fr__relief strong {
+  color: var(--ui-text-muted);
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.mdsl-fr__arrow {
+  padding-bottom: 3px;
+  color: var(--ui-text-faint);
+  font-size: 14px;
+}
+
+/* 2: event rows Lever / Coucher with flat / relief */
+.mdsl-event-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--vf-chrome-well);
+}
+
+.mdsl-event-row__kind {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mdsl-event-row__times {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mdsl-event-row__times strong {
+  font-size: 22px;
+  font-weight: 750;
+  line-height: 1;
+}
+
+.mdsl-event-row__times strong.is-relief {
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--ui-text-muted);
+}
+
+.mdsl-event-row__sep {
+  color: var(--ui-text-faint);
+  font-size: 16px;
+}
+
+.mdsl-event-row__hint {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: right;
+  font-size: 10px;
+  color: var(--ui-text-faint);
+}
+
+.mdsl-event-row__hint i {
+  font-style: normal;
+}
+
+/* 3: tickets */
+.mdsl-tickets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mdsl-ticket {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--vf-chrome-well);
+}
+
+.mdsl-ticket__clocks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.mdsl-ticket__clocks small {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 10px;
+  color: var(--ui-text-faint);
+}
+
+.mdsl-ticket__clocks strong {
+  font-size: 20px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+.mdsl-ticket__clocks strong.is-relief {
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--ui-text-muted);
+}
+
+/* 4: labeled lines */
+.mdsl-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.mdsl-lines > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--vf-chrome-well);
+}
+
+.mdsl-lines dt {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mdsl-lines dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--ui-text-muted);
+}
+
+.mdsl-lines dd b {
+  color: var(--ui-text);
+  font-size: 18px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.mdsl-lines__arrow {
+  color: var(--ui-text-faint);
+}
+
+/* 5: 3-col contrast table */
+.mdsl-table-head,
+.mdsl-table-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 1.1fr) 1fr 1fr;
+  gap: 8px;
+  align-items: center;
+}
+
+.mdsl-table-head {
+  padding: 0 4px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--ui-text-faint);
+  text-align: center;
+}
+
+.mdsl-table-head span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mdsl-table-head small {
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  opacity: 0.85;
+}
+
+.mdsl-table-row {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ov-glass);
+  border: 1px solid var(--ov-stroke-soft);
+}
+
+.mdsl-table-cell {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mdsl-table-cell b {
+  font-size: 18px;
+  font-weight: 750;
+}
+
+.mdsl-table-cell b.is-relief {
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--ui-text-muted);
+}
+
+.mdsl-table-cell span {
+  color: var(--ui-text-faint);
+}
+
+/* 6: dual panes flat vs relief */
+.mdsl-panes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mdsl-pane {
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--ov-glass);
+  border: 1px solid var(--ov-stroke-soft);
+}
+
+.mdsl-pane.is-relief-pane {
+  background: var(--vf-chrome-well);
+}
+
+.mdsl-pane h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-text-faint);
+}
+
+.mdsl-pane-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ov-stroke-soft);
+}
+
+.mdsl-pane-row:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.mdsl-pane-times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.mdsl-pane-times span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mdsl-pane-times small {
+  font-size: 10px;
+  color: var(--ui-text-faint);
+}
+
+.mdsl-pane-times strong {
+  font-size: 18px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+/* 7: hero clocks */
+.mdsl-hero-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mdsl-hero {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--vf-chrome-well);
+}
+
+.mdsl-hero__main {
+  display: block;
+  margin: 2px 0 6px;
+  font-size: 28px;
+  font-weight: 780;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.mdsl-hero__sub {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--ui-text-faint);
+}
+
+.mdsl-hero__sub em {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 8: day strip */
+.mdsl-strip {
+  display: grid;
+  grid-template-columns: 10px 1fr 10px;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+
+.mdsl-strip__rail {
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 210, 120, 0.85),
+    rgba(255, 255, 255, 0.18) 45%,
+    rgba(140, 180, 255, 0.85)
+  );
+}
+
+.mdsl-strip__mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px rgba(8, 10, 16, 0.9);
+}
+
+.mdsl-strip__mark.is-rise {
+  background: #ffd278;
+}
+
+.mdsl-strip__mark.is-set {
+  background: #8cb4ff;
+}
+
+.mdsl-strip-times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mdsl-strip-times > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mdsl-strip-times > div.is-end {
+  text-align: right;
+  align-items: flex-end;
+}
+
+.mdsl-strip-times strong {
+  font-size: 22px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+.mdsl-strip-times small {
+  font-size: 11px;
+  color: var(--ui-text-faint);
+}
+
+/* Bottom-left info control (opens rise/set legend). */
+.map-dock-info {
+  position: fixed;
+  z-index: 10;
+  left: 10px;
+  bottom: 12px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--vf-chrome-control-h);
+  min-width: var(--vf-chrome-control-h);
+  height: var(--vf-chrome-control-h);
+  min-height: var(--vf-chrome-control-h);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ov-stroke);
+  border-radius: 12px;
+  background: var(--vf-chrome-bg);
+  color: #e8f5ee;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: var(--vf-chrome-inset);
+  backdrop-filter: var(--vf-chrome-blur);
+  -webkit-backdrop-filter: var(--vf-chrome-blur);
+  pointer-events: auto;
+}
+
+.map-dock-info svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.map-dock-info:hover {
+  background: var(--vf-chrome-bg-hover);
+}
+
+.map-dock-info:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: var(--ui-focus-ring-offset);
+}
+
+html.map-dock-half .map-dock-info {
+  bottom: auto;
+  top: calc(var(--map-dock-top, 50%) - 12px);
+  transform: translateY(-100%);
+}
+
+@media (max-width: 720px) {
+  .map-dock-sky-legend {
+    left: 8px;
+    right: 8px;
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    max-height: min(52vh, 440px);
+  }
+
+  html.map-dock-half .map-dock-sky-legend {
+    right: 8px;
+    bottom: auto;
+    top: calc(var(--map-dock-top, 50%) - 10px);
+    transform: translateY(-100%);
+  }
+
+  .map-dock-info {
+    left: 8px;
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
+
+  html.map-dock-half .map-dock-info {
+    bottom: auto;
+    top: calc(var(--map-dock-top, 50%) - 10px);
+    transform: translateY(-100%);
+  }
+
+  .mdsl-pair-cols,
+  .mdsl-tickets,
+  .mdsl-hero-grid,
+  .mdsl-panes {
+    grid-template-columns: 1fr;
+  }
+
+  .mdsl-event-row {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .mdsl-event-row__hint {
+    display: none;
+  }
+
+  .mdsl-table-head,
+  .mdsl-table-row {
+    grid-template-columns: minmax(84px, 1fr) 1fr 1fr;
+    gap: 6px;
+  }
+
+  .mdsl-fr strong,
+  .mdsl-ticket__clocks strong,
+  .mdsl-event-row__times strong,
+  .mdsl-table-cell b,
+  .mdsl-pane-times strong,
+  .mdsl-strip-times strong {
+    font-size: 17px;
+  }
+
+  .mdsl-hero__main {
+    font-size: 24px;
+  }
+}
+
+/* Large / half dock: confine the whole immersive host (stage + chrome) to the
+   Three pane so pitch / top bar / HUD never sit on the map. */
 html:is(.map-dock-large, .map-dock-half) .map-host.is-docked {
   z-index: 4;
 }
 
-html:is(.map-dock-large, .map-dock-half) .immersive-host,
-html:is(.map-dock-large, .map-dock-half) .immersive {
-  pointer-events: none;
+html.map-dock-large .immersive-host {
+  left: var(--map-dock-left);
+  top: 0;
+  right: var(--map-rail-width, 0px);
+  bottom: 0;
+  transition:
+    left var(--map-dock-morph-ms, 320ms) var(--map-dock-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    right var(--motion-panel, 220ms) var(--motion-ease-out, ease);
+}
+
+html.map-dock-half .immersive-host {
+  left: 0;
+  top: var(--map-dock-top);
+  right: var(--map-rail-width, 0px);
+  bottom: 0;
+  transition:
+    top var(--map-dock-morph-ms, 320ms) var(--map-dock-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    right var(--motion-panel, 220ms) var(--motion-ease-out, ease);
 }
 
 html:is(.map-dock-large, .map-dock-half) .immersive {
-  background: transparent;
-}
-
-html:is(.map-dock-large, .map-dock-half) .immersive > * {
-  pointer-events: auto;
-}
-
-/* Full-width bar and help text: only the controls themselves catch input. */
-html:is(.map-dock-large, .map-dock-half) .immersive > .immersive__top-bar,
-html:is(.map-dock-large, .map-dock-half) .immersive > .immersive__hint {
-  pointer-events: none;
-}
-
-html:is(.map-dock-large, .map-dock-half) .immersive__top-bar > * {
-  pointer-events: auto;
-}
-
-/* Bright snow / imagery behind the help text. */
-html:is(.map-dock-large, .map-dock-half) .immersive__hint {
-  color: var(--ui-text);
-  text-shadow:
-    0 0 3px rgba(0, 0, 0, 0.95),
-    0 1px 2px rgba(0, 0, 0, 0.9);
-}
-
-html:is(.map-dock-large, .map-dock-half) .immersive__stage {
-  inset: var(--map-dock-top) 0 0 var(--map-dock-left);
   background: #05070c;
 }
 
+html:is(.map-dock-large, .map-dock-half) .immersive__stage {
+  inset: 0;
+}
+
+/* Bottom-left help / DEM lines yield the corner to the mini map. */
+html.map-dock-mini .immersive__hint {
+  opacity: 0;
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-host.is-docked,
+  html.map-dock-large .immersive-host,
+  html.map-dock-half .immersive-host,
+  .immersive__hint {
+    transition: none !important;
+  }
+}
+
+/* Rotated preview: host is already the Three pane, so center in it. */
 html:is(.map-dock-large, .map-dock-half)
   .immersive__stage:is(.immersive__stage--rot1, .immersive__stage--rot3) {
   inset: auto;
-  top: calc(var(--map-dock-top) + (100% - var(--map-dock-top)) / 2);
-  left: calc(var(--map-dock-left) + (100% - var(--map-dock-left)) / 2);
-  width: calc(100% - var(--map-dock-top));
-  height: calc(100% - var(--map-dock-left));
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: 100%;
 }
 
-/* Size the top bar from the stage, not the viewport (tablet toolbars).
+/* Size chrome from the Three pane width (shrinks when the map dock grows).
    Phone opts out below (its sheets are fixed). */
 .immersive-host {
   container: immersive-stage / inline-size;
@@ -492,6 +1334,10 @@ html:is(.map-dock-large, .map-dock-half)
   .vf-capture-capsule__detail {
     display: none;
   }
+
+  .moon-preview-bearing-tape {
+    width: min(220px, calc(100% - 160px));
+  }
 }
 
 @container immersive-stage (max-width: 770px) {
@@ -499,12 +1345,136 @@ html:is(.map-dock-large, .map-dock-half)
   .vf-capture-capsule__timelapse > span {
     display: none;
   }
+
+  .immersive__top-bar {
+    gap: 6px;
+  }
+
+  .moon-preview-pitch-stack {
+    left: 8px;
+  }
+
+  .moon-preview-hud-tools {
+    right: 6px;
+    gap: 6px;
+  }
+
+  .moon-preview-hud-tool {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+/* Map pushed wide: Three pane is tight — drop secondary chrome labels. */
+@container immersive-stage (max-width: 640px) {
+  .moon-preview-bearing-tape {
+    width: min(160px, calc(100% - 120px));
+  }
+
+  .immersive__tool-capsule .vf-proj-control__trigger > span,
+  .immersive__top-bar .celestial-dock__toggle > span:not(:first-child) {
+    display: none;
+  }
+
+  .move-stack {
+    right: 8px;
+    bottom: 12px;
+  }
 }
 
 @media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
   .immersive-host {
     container-type: normal;
   }
+}
+
+/* Phone half-dock: Three is the bottom pane — keep chrome inside it. */
+@media (max-width: 720px) {
+  html.map-dock-half .immersive__top-bar {
+    top: max(8px, env(safe-area-inset-top, 0px));
+  }
+
+  html.map-dock-half .moon-preview-pitch-stack {
+    left: max(8px, env(safe-area-inset-left, 0px));
+  }
+
+  html.map-dock-half .moon-preview-hud-tools {
+    right: max(6px, env(safe-area-inset-right, 0px));
+  }
+
+  html.map-dock-half .moon-timeline-dock,
+  html.map-dock-half .moon-timeline-dock__collapsed {
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/*
+ * Desktop cramped Three pane (map dock): keep full top-bar chrome, drop the
+ * bearing under the buttons, hide bottom-left hints, and park move/elevation
+ * behind the same opt-in toggle as phone.
+ */
+.immersive.immersive--chrome-adapted .moon-preview-bearing-tape {
+  top: calc(var(--vf-chrome-top) + var(--vf-chrome-control-h) + 8px);
+  width: min(280px, calc(100% - 48px));
+}
+
+.immersive.immersive--chrome-adapted .immersive__hint {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.immersive.immersive--chrome-adapted:not(.immersive--move-pad) .move-stack {
+  display: none;
+}
+
+.immersive.immersive--chrome-adapted.immersive--move-pad .move-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  position: absolute;
+  right: 10px;
+  bottom: 12px;
+  left: auto;
+  top: auto;
+  transform: none;
+  width: calc(3 * 40px + 2 * 4px + 2 * 8px);
+  max-width: none;
+  z-index: 12;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.immersive.immersive--chrome-adapted.immersive--move-pad .move-stack .eye-height {
+  order: 2;
+}
+
+.immersive.immersive--chrome-adapted.immersive--move-pad .move-stack .move-pad {
+  order: 1;
+}
+
+.immersive.immersive--chrome-adapted .immersive__top-bar .immersive__move-toggle {
+  flex: 0 0 auto;
+  width: var(--vf-chrome-control-h);
+  min-width: var(--vf-chrome-control-h);
+  height: var(--vf-chrome-control-h);
+  padding: 0;
+  justify-content: center;
+  background: var(--vf-chrome-bg);
+  border: 1px solid var(--ov-stroke);
+  box-shadow: var(--vf-chrome-inset);
+  color: #e8f5ee;
+}
+
+.immersive.immersive--chrome-adapted .immersive__top-bar .immersive__move-toggle.is-active {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: var(--vf-chrome-bg-hover);
+  color: var(--ui-accent);
 }
 
 /* Above the map, under the immersive chrome (same z as the docked map, later
@@ -565,13 +1535,22 @@ html.is-rail-resizing .map-dock-separator::before {
   pointer-events: none;
 }
 
-/* Top of the map area the immersive chrome leaves visible. */
-.map-dock-status--large,
+/*
+ * Large dock: pin to the map panel via --map-dock-left / chrome top — never
+ * --map-dock-free-* (those settle after occlusion measure and used to jump
+ * the hint + shrink/close down then up on load).
+ */
+.map-dock-status--large {
+  top: calc(var(--vf-chrome-top, 12px) + 4px);
+  left: 8px;
+  width: calc(var(--map-dock-left, 40vw) - 16px - 3 * var(--vf-chrome-control-h) - 26px);
+}
+
 .map-dock-status--half {
-  top: calc(var(--map-dock-free-top, 60px) + 8px);
+  top: calc(var(--map-dock-free-top, 0px) + 8px);
   left: calc(var(--map-dock-free-left, 0px) + 8px);
   width: calc(
-    var(--map-dock-free-right, var(--map-dock-left)) - var(--map-dock-free-left, 0px) - 16px
+    var(--map-dock-free-right, 100vw) - var(--map-dock-free-left, 0px) - 16px
   );
 }
 
@@ -587,6 +1566,63 @@ html.is-rail-resizing .map-dock-separator::before {
   text-align: center;
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+}
+
+.map-dock-toolbar {
+  position: fixed;
+  /* Above immersive chrome (z 5) so shrink/close stay clickable on the map. */
+  z-index: 8;
+  top: var(--vf-chrome-top, 12px);
+  left: calc(var(--map-dock-left, 40vw) - 8px);
+  transform: translateX(-100%);
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.map-dock-toolbar--half {
+  top: max(10px, env(safe-area-inset-top, 0px));
+  left: auto;
+  right: calc(var(--map-rail-width, 0px) + 10px);
+  transform: none;
+}
+
+/* Same glass chrome as immersive top-bar toggles (search / exit / …). */
+.map-dock-toolbar__btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--vf-chrome-control-h);
+  min-width: var(--vf-chrome-control-h);
+  height: var(--vf-chrome-control-h);
+  min-height: var(--vf-chrome-control-h);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ov-stroke);
+  border-radius: 12px;
+  background: var(--vf-chrome-bg);
+  color: #e8f5ee;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: var(--vf-chrome-inset);
+  backdrop-filter: var(--vf-chrome-blur);
+  -webkit-backdrop-filter: var(--vf-chrome-blur);
+}
+
+.map-dock-toolbar__btn svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.map-dock-toolbar__btn:hover {
+  background: var(--vf-chrome-bg-hover);
+}
+
+.map-dock-toolbar__btn:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: var(--ui-focus-ring-offset);
 }
 
 .map-dock-status__pill--busy {
@@ -7833,6 +8869,9 @@ html[data-qa-hide-chrome='1'] .render-diag {
   color: var(--ui-text-muted);
   pointer-events: none;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  transition:
+    opacity 180ms ease,
+    visibility 180ms ease;
 }
 
 .immersive__hint > .immersive__refining {

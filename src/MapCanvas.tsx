@@ -444,8 +444,9 @@ export function MapCanvas({
   const dockedRef = useRef(docked)
   const dockHandleRef = useRef<ImmersiveMapDockHandle | null>(null)
   const dockCallbacksRef = useRef({ onDockExpandRequest, onDockPlaceRequest })
+  // Keep docked flag sync during render so camera helpers see it before effects.
+  dockedRef.current = docked
   useLayoutEffect(() => {
-    dockedRef.current = docked
     dockCallbacksRef.current = { onDockExpandRequest, onDockPlaceRequest }
   })
   modeRef.current = mode
@@ -793,6 +794,13 @@ export function MapCanvas({
 
     const setThreeDimensional = (next: boolean) => {
       threeDimensionalRef.current = next
+      // Immersive dock is flat mercator only — never tilt into globe/3D there.
+      if (dockedRef.current) {
+        map.stop()
+        map.setMaxPitch(0)
+        if (map.getPitch() !== 0) map.setPitch(0)
+        return
+      }
       if (modeRef.current === 'ground') {
         map.easeTo({
           pitch: next ? 78 : FLAT_PITCH,
@@ -1035,10 +1043,19 @@ export function MapCanvas({
       // and detailed light maps when the camera looks towards the horizon.
       map.setSourceTileLodParams(1, 3, PL_MAP_OVERLAY_SOURCE_ID)
       // Satellite imagery needs distance-based detail as the horizon comes into view.
-      map.setTerrain({
-        source: 'terrain',
-        exaggeration: TERRAIN_EXAGGERATION,
-      })
+      // Docked immersive maps stay flat mercator — never arm 3D terrain there.
+      if (!dockedRef.current) {
+        map.setTerrain({
+          source: 'terrain',
+          exaggeration: TERRAIN_EXAGGERATION,
+        })
+      } else {
+        try {
+          map.setTerrain(null)
+        } catch {
+          /* style mid-reload */
+        }
+      }
       ensureGlobeMilkyWayLayer(map)
       // Playhead UTC — never Date.now(), or first shade tiles disagree with the dock.
       ensureNightShadeLayer(map, skyUtcMsRef.current)

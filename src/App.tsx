@@ -119,6 +119,7 @@ import type { MapDockLayout } from './immersiveMapDock'
 import {
   largeDockLeftCss,
   nextDesktopMapMode,
+  withDesktopMapMode,
   type ImmersiveMapSettings,
 } from './immersiveMapSettings'
 import { ImmersiveMapDockChrome } from './ImmersiveMapDockChrome'
@@ -1231,27 +1232,23 @@ export default function App() {
   const [mapDock, setMapDock] = useState<ImmersiveMapSettings>(() => {
     const saved = loadAppSettings().immersiveMap
     if (!shareLink?.map) return saved
-    return {
-      ...saved,
-      desktopMode: shareLink.map,
-      phoneOpen: shareLink.map !== 'hidden',
-    }
+    return withDesktopMapMode(saved, shareLink.map)
   })
   useEffect(() => {
     patchAppSettings({ immersiveMap: mapDock })
   }, [mapDock])
   const mapDockDesktopFits = useMatchMedia(MAP_DOCK_DESKTOP_MQ)
-  /** Phone, and tablets too narrow for a side dock: top-half map only. */
+  /** Phone, and tablets too narrow for a side dock: large → top half. */
   const mapDockPhoneBand = isPhone || !mapDockDesktopFits
   const dockLayout: MapDockLayout | null = !immersive
     ? null
-    : mapDockPhoneBand
-      ? mapDock.phoneOpen
-        ? 'half'
-        : null
-      : mapDock.desktopMode === 'hidden'
-        ? null
-        : mapDock.desktopMode
+    : mapDock.desktopMode === 'hidden'
+      ? null
+      : mapDock.desktopMode === 'mini'
+        ? 'mini'
+        : mapDockPhoneBand
+          ? 'half'
+          : 'large'
   const mapShareMode: ShareMapMode =
     dockLayout === 'half' ? 'large' : (dockLayout ?? 'hidden')
   const dockSky = useDockSkyOverlay(
@@ -1259,22 +1256,19 @@ export default function App() {
     playheadUtcMs,
   )
   const cycleMapDock = useCallback(() => {
-    const next = mapDockPhoneBand
-      ? { ...mapDock, phoneOpen: !mapDock.phoneOpen }
-      : { ...mapDock, desktopMode: nextDesktopMapMode(mapDock.desktopMode) }
+    const next = withDesktopMapMode(mapDock, nextDesktopMapMode(mapDock.desktopMode))
     setMapDock(next)
     track('map_dock_change', {
-      state: mapDockPhoneBand ? (next.phoneOpen ? 'half' : 'hidden') : next.desktopMode,
+      state: mapDockPhoneBand && next.desktopMode === 'large' ? 'half' : next.desktopMode,
     })
   }, [mapDockPhoneBand, mapDock])
-  const mapDockButtonLabel = mapDockPhoneBand
-    ? mapDock.phoneOpen
-      ? t('immersive.mapDock.toHidden')
-      : t('immersive.mapDock.toHalf')
-    : mapDock.desktopMode === 'hidden'
+  const mapDockButtonLabel =
+    mapDock.desktopMode === 'hidden'
       ? t('immersive.mapDock.toMini')
       : mapDock.desktopMode === 'mini'
-        ? t('immersive.mapDock.toLarge')
+        ? mapDockPhoneBand
+          ? t('immersive.mapDock.toHalf')
+          : t('immersive.mapDock.toLarge')
         : t('immersive.mapDock.toHidden')
   const [teleportConfirm, setTeleportConfirm] = useState<{
     lat: number
@@ -1293,29 +1287,48 @@ export default function App() {
     [],
   )
   const onDockExpandRequest = useCallback(() => {
-    setMapDock((prev) => ({ ...prev, desktopMode: 'large' }))
+    setMapDock((prev) => withDesktopMapMode(prev, 'large'))
   }, [])
+  const onDockShrinkRequest = useCallback(() => {
+    setMapDock((prev) => withDesktopMapMode(prev, 'mini'))
+  }, [])
+  const onDockCloseRequest = useCallback(() => {
+    setMapDock((prev) => withDesktopMapMode(prev, 'hidden'))
+  }, [])
+  useEffect(() => {
+    if (!immersive || !dockLayout) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (event.target instanceof HTMLElement) {
+        const tag = event.target.tagName
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target.isContentEditable) return
+      }
+      if (dockLayout === 'large' || dockLayout === 'half') onDockShrinkRequest()
+      else onDockCloseRequest()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [immersive, dockLayout, onDockShrinkRequest, onDockCloseRequest])
   // Layout effect: the map dock measures its container in MapCanvas effects.
   useLayoutEffect(() => {
     const root = document.documentElement
     const large = dockLayout === 'large'
     const half = dockLayout === 'half'
+    const mini = dockLayout === 'mini'
     root.style.setProperty(
       '--map-dock-left',
       large ? largeDockLeftCss(mapDock.largeWidthFrac) : '0px',
     )
     root.style.setProperty('--map-dock-top', half ? '50%' : '0px')
+    root.classList.toggle('map-dock-mini', mini)
     root.classList.toggle('map-dock-large', large)
     root.classList.toggle('map-dock-half', half)
     return () => {
       root.style.setProperty('--map-dock-left', '0px')
       root.style.setProperty('--map-dock-top', '0px')
-      root.classList.remove('map-dock-large', 'map-dock-half')
+      root.classList.remove('map-dock-mini', 'map-dock-large', 'map-dock-half')
     }
   }, [dockLayout, mapDock.largeWidthFrac])
-  useEffect(() => {
-    document.documentElement.style.setProperty('--map-mini-w', `${mapDock.miniWidthPx}px`)
-  }, [mapDock.miniWidthPx])
   useShareLinkUrlSync({
     enabled: immersive,
     utcMs: playheadUtcMs,
@@ -1392,15 +1405,31 @@ export default function App() {
         className={
           !immersive
             ? 'map-host'
-            : dockLayout === 'mini'
-              ? `map-host is-docked is-docked--mini is-corner-${mapDock.miniCorner}`
-              : dockLayout
-                ? `map-host is-docked is-docked--${dockLayout}`
-                : 'map-host is-covered'
+            : dockLayout
+              ? `map-host is-docked is-docked--${dockLayout}`
+              : 'map-host is-covered'
         }
         aria-hidden={immersive && !dockLayout}
-        role={dockLayout ? 'region' : undefined}
-        aria-label={dockLayout ? t('immersive.mapDock.regionAria') : undefined}
+        role={dockLayout === 'mini' ? 'button' : dockLayout ? 'region' : undefined}
+        tabIndex={dockLayout === 'mini' ? 0 : undefined}
+        title={dockLayout === 'mini' ? t('immersive.mapDock.expand') : undefined}
+        aria-label={
+          dockLayout === 'mini'
+            ? t('immersive.mapDock.expand')
+            : dockLayout
+              ? t('immersive.mapDock.regionAria')
+              : undefined
+        }
+        onClick={dockLayout === 'mini' ? () => onDockExpandRequest() : undefined}
+        onKeyDown={
+          dockLayout === 'mini'
+            ? (event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return
+                event.preventDefault()
+                onDockExpandRequest()
+              }
+            : undefined
+        }
       >
         <MapCanvas
           mode={mode}
@@ -1526,11 +1555,9 @@ export default function App() {
           onLargeWidthCommit={(frac) =>
             setMapDock((prev) => ({ ...prev, largeWidthFrac: frac }))
           }
-          miniCorner={mapDock.miniCorner}
-          miniWidthPx={mapDock.miniWidthPx}
-          onMiniChange={(patch) => setMapDock((prev) => ({ ...prev, ...patch }))}
-          onExpand={onDockExpandRequest}
-          touch={isPhone}
+          onShrink={onDockShrinkRequest}
+          onClose={onDockCloseRequest}
+          sky={dockSky}
         />
       ) : null}
       {mountImmersive && spot != null ? (
@@ -1921,7 +1948,7 @@ export default function App() {
           clockIsUtc={clockIsUtc}
           coveredByLegend={plHeatmapEnabled && plLegendOpen}
           selectedCelestial={selectedCelestial}
-          forceCompact={dockLayout === 'half'}
+          forceCompact={dockLayout === 'half' || (dockLayout === 'mini' && mapDockPhoneBand)}
           onScrubbingChange={setScrubbingMapTime}
           onDateChange={onDateChange}
           onPlayheadChange={onPlayheadChange}

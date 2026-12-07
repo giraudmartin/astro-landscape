@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { horizontalFovDeg } from '../immersiveViewBridge'
+import { groundViewSpanDeg, horizontalFovDeg } from '../immersiveViewBridge'
 import {
   bearingDeg,
+  coneAnnulusPolygon,
   conePolygon,
+  coneSoftGradientCollection,
+  coneSoftOpacityAt,
   distanceM,
   occlusionPadding,
   placeLabels,
@@ -42,6 +45,23 @@ describe('horizontalFovDeg', () => {
   })
 })
 
+describe('groundViewSpanDeg', () => {
+  it('keeps screen HFOV near the horizon', () => {
+    expect(groundViewSpanDeg(90, 72, -2)).toBeCloseTo(90, 5)
+    expect(groundViewSpanDeg(120, 60, 5)).toBeCloseTo(120, 5)
+  })
+
+  it('opens toward a full circle when looking at the feet (sphere)', () => {
+    const span = groundViewSpanDeg(100, 200, -80)
+    expect(span).toBeGreaterThan(200)
+    expect(groundViewSpanDeg(90, 220, -85)).toBe(360)
+  })
+
+  it('also wraps when zenith sits deep in the frame', () => {
+    expect(groundViewSpanDeg(90, 200, 80)).toBeGreaterThan(200)
+  })
+})
+
 describe('dock geometry', () => {
   it('bearing and offset round-trip', () => {
     const [lon, lat] = offsetLngLat(45.83, 6.86, 120, 2500)
@@ -56,6 +76,34 @@ describe('dock geometry', () => {
     const disc = conePolygon(45, 6, 90, 360, 1000).coordinates[0]!
     expect(disc[0]).not.toEqual([6, 45])
     expect(disc[disc.length - 1]).toEqual(disc[0])
+  })
+
+  it('soft FOV opacity matches prototype 02 stops', () => {
+    expect(coneSoftOpacityAt(0)).toBeCloseTo(0.5, 5)
+    expect(coneSoftOpacityAt(0.5)).toBeCloseTo(0.22, 5)
+    expect(coneSoftOpacityAt(1)).toBeCloseTo(0, 5)
+    expect(coneSoftOpacityAt(0.25)).toBeCloseTo(0.36, 3)
+  })
+
+  it('soft FOV gradient is nested solid sectors, outside then inside', () => {
+    const fc = coneSoftGradientCollection(45, 6, 90, 60, 1000, 8)
+    expect(fc.features.length).toBeGreaterThan(3)
+    const opacities = fc.features.map((f) => f.properties?.opacity as number)
+    // First feature is the outermost (fainter); last is innermost (stronger).
+    expect(opacities[0]!).toBeLessThan(opacities[opacities.length - 1]!)
+    const outer = fc.features[0]!.geometry as {
+      type: string
+      coordinates: Array<Array<[number, number]>>
+    }
+    const inner = fc.features[fc.features.length - 1]!.geometry as {
+      type: string
+      coordinates: Array<Array<[number, number]>>
+    }
+    expect(outer.type).toBe('Polygon')
+    expect(inner.coordinates[0]!.length).toBeLessThanOrEqual(outer.coordinates[0]!.length + 2)
+    const annulus = coneAnnulusPolygon(45, 6, 90, 60, 400, 1000).coordinates[0]!
+    expect(annulus[0]).toEqual(annulus[annulus.length - 1])
+    expect(annulus[0]).not.toEqual([6, 45])
   })
 })
 
@@ -138,13 +186,21 @@ describe('occlusionPadding', () => {
 })
 
 describe('immersive map settings', () => {
-  it('normalizes junk to defaults and clamps sizes', () => {
+  it('normalizes junk to defaults and locks the square mini', () => {
     const s = normalizeImmersiveMap({ desktopMode: 'x', largeWidthFrac: 9, miniWidthPx: 10 })
     expect(s.desktopMode).toBe('hidden')
     expect(s.largeWidthFrac).toBe(clampLargeWidthFrac(9))
-    expect(s.miniWidthPx).toBe(clampMiniWidthPx(10))
+    expect(s.miniWidthPx).toBe(210)
+    expect(s.miniCorner).toBe('bl')
+    expect(s.phoneOpen).toBe(false)
     expect(clampMiniWidthPx(10)).toBe(200)
     expect(clampMiniWidthPx(999)).toBe(400)
+  })
+
+  it('restores a legacy phoneOpen flag as large', () => {
+    const s = normalizeImmersiveMap({ phoneOpen: true })
+    expect(s.desktopMode).toBe('large')
+    expect(s.phoneOpen).toBe(true)
   })
 
   it('cycles hidden, mini, large', () => {

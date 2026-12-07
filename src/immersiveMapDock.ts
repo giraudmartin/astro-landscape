@@ -5,23 +5,26 @@
  * immersive bridge; never touches the Three.js render loop.
  */
 
-import { Marker } from 'maplibre-gl'
-import type {
-  GeoJSONSource,
-  LayerSpecification,
-  LngLat,
-  LngLatLike,
-  Map,
-  MapMouseEvent,
-  MapTouchEvent,
+import {
+  Marker,
+  type GeoJSONSource,
+  type LayerSpecification,
+  type LngLat,
+  type LngLatLike,
+  type Map,
+  type MapMouseEvent,
+  type MapTouchEvent,
 } from 'maplibre-gl'
 import type { Feature, FeatureCollection, GeoJSON, LineString, Polygon } from 'geojson'
+import { t } from './i18n'
 import {
   getImmersiveCommands,
   getImmersiveView,
+  groundViewSpanDeg,
   subscribeImmersiveView,
   type ImmersiveViewSnapshot,
 } from './immersiveViewBridge'
+import { TERRAIN_EXAGGERATION } from './globeConstants'
 import { GLOBE_MILKY_WAY_LAYER_ID } from './globeMilkyWay'
 import { NIGHT_SHADE_LAYER_ID } from './nightShadeProtocol'
 import { LIGHT_POLLUTION_LAYER_ID } from './lightPollution/tiles'
@@ -37,6 +40,8 @@ export type DockRaySpec = {
   color: string
   dashed?: boolean
   faded?: boolean
+  /** Signed altitude for live (`-now`) rays; drives the legend degree chip. */
+  altitudeDeg?: number
   label: readonly string[]
 }
 
@@ -56,7 +61,15 @@ export type ImmersiveMapDockHandle = {
   setLayout: (layout: MapDockLayout) => void
   /** Rise / set and live body directions (large / half only). */
   setSkyOverlay: (overlay: DockSkyOverlay | null) => void
+  /** Jump the docked map back onto the tripod. */
+  recenterOnTripod: () => void
   destroy: () => void
+}
+
+/** Chrome button ? active dock (MapCanvas owns the handle). */
+let dockRecenterHandler: (() => void) | null = null
+export function requestMapDockRecenter(): void {
+  dockRecenterHandler?.()
 }
 
 const SRC_TERRAIN = 'astro-dock-terrain-limit'
@@ -66,6 +79,7 @@ const SRC_RAYS = 'astro-dock-rays'
 const LYR_TERRAIN_CASING = 'astro-dock-terrain-limit-casing'
 const LYR_TERRAIN = 'astro-dock-terrain-limit'
 const LYR_CONE_FILL = 'astro-dock-cone-fill'
+/** Legacy outline layers ? removed on attach (02 · Dégradé doux has no stroke). */
 const LYR_CONE_CASING = 'astro-dock-cone-casing'
 const LYR_CONE_LINE = 'astro-dock-cone-line'
 const LYR_RAYS_CASING = 'astro-dock-rays-casing'
@@ -77,8 +91,6 @@ const DOCK_LAYERS = [
   LYR_TERRAIN_CASING,
   LYR_TERRAIN,
   LYR_CONE_FILL,
-  LYR_CONE_CASING,
-  LYR_CONE_LINE,
   LYR_RAYS_CASING,
   LYR_RAYS,
   LYR_RAYS_DASHED,
@@ -86,12 +98,24 @@ const DOCK_LAYERS = [
   LYR_TRIPOD,
 ]
 const DOCK_SOURCES = [SRC_TERRAIN, SRC_CONE, SRC_TRIPOD, SRC_RAYS]
+/** Soft radial FOV: nested solid sectors (outside -> in), not annuli. */
+const CONE_GRADIENT_RINGS = 28
+/** Prototype 02 stops (observer -> outer edge). */
+const CONE_SOFT_STOPS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0.5],
+  [0.5, 0.22],
+  [1, 0],
+]
+/** Theme accent (`--ui-accent`); fallback matches App.css mint. */
+const CONE_ACCENT_FALLBACK = '#7ddea8'
 
 /** Ray length as a multiple of the cone radius. */
 const RAY_REACH = { event: 1.55, live: 1.2 } as const
 
 const ZOOM_LARGE = 14.5
 const ZOOM_MINI = 13.6
+const ZOOM_MINI_MIN = 11.5
+const ZOOM_MINI_MAX = 16.5
 /** Tripod outside this inner box (fraction of each side) ? gentle recenter. */
 const FOLLOW_MARGIN = 0.22
 /** Chrome may claim at most this share of each map axis as camera padding. */
@@ -277,6 +301,47 @@ export function distanceM(
   return Math.hypot(dx, dy)
 }
 
+/** Piecewise opacity for prototype 02 · Dégradé doux (`t` in 0..1 along radius). */
+export function coneSoftOpacityAt(t: number): number {
+  const x = Math.min(1, Math.max(0, t))
+  for (let i = 1; i < CONE_SOFT_STOPS.length; i += 1) {
+    const [t0, a0] = CONE_SOFT_STOPS[i - 1]!
+    const [t1, a1] = CONE_SOFT_STOPS[i]!
+    if (x <= t1) {
+      const u = t1 === t0 ? 0 : (x - t0) / (t1 - t0)
+      return a0 + (a1 - a0) * u
+    }
+  }
+  return 0
+}
+
+function resolveConeAccent(): string {
+  if (typeof document === 'undefined') return CONE_ACCENT_FALLBACK
+  const raw = getComputedStyle(document.documentElement)
+    .getPropertyValue('--ui-accent')
+    .trim()
+  return raw || CONE_ACCENT_FALLBACK
+}
+
+/** Arc samples for a sector (or full circle) at a fixed radius. */
+function sectorArcPoints(
+  lat: number,
+  lon: number,
+  yawDeg: number,
+  hfovDeg: number,
+  radiusM: number,
+): Array<[number, number]> {
+  const full = hfovDeg >= 359.5
+  const span = full ? 360 : Math.max(1, hfovDeg)
+  const steps = Math.max(8, Math.ceil(span / 4))
+  const start = yawDeg - span / 2
+  const pts: Array<[number, number]> = []
+  for (let i = 0; i <= steps; i += 1) {
+    pts.push(offsetLngLat(lat, lon, start + (span * i) / steps, radiusM))
+  }
+  return pts
+}
+
 /** View sector polygon; a full disc once the field reaches 360°. */
 export function conePolygon(
   lat: number,
@@ -286,17 +351,64 @@ export function conePolygon(
   radiusM: number,
 ): Polygon {
   const full = hfovDeg >= 359.5
-  const span = full ? 360 : Math.max(1, hfovDeg)
-  const steps = Math.max(8, Math.ceil(span / 4))
-  const start = yawDeg - span / 2
+  const outer = sectorArcPoints(lat, lon, yawDeg, hfovDeg, radiusM)
   const ring: Array<[number, number]> = []
   if (!full) ring.push([lon, lat])
-  for (let i = 0; i <= steps; i += 1) {
-    ring.push(offsetLngLat(lat, lon, start + (span * i) / steps, radiusM))
-  }
+  ring.push(...outer)
   ring.push(ring[0]!)
   return { type: 'Polygon', coordinates: [ring] }
 }
+
+/**
+ * Annular sector (or disc ring). Inner radius 0 collapses to `conePolygon`.
+ * Angular edges stay crisp; only radius is stepped for the soft fade.
+ */
+export function coneAnnulusPolygon(
+  lat: number,
+  lon: number,
+  yawDeg: number,
+  hfovDeg: number,
+  innerRadiusM: number,
+  outerRadiusM: number,
+): Polygon {
+  if (innerRadiusM <= 1e-3) {
+    return conePolygon(lat, lon, yawDeg, hfovDeg, outerRadiusM)
+  }
+  const outer = sectorArcPoints(lat, lon, yawDeg, hfovDeg, outerRadiusM)
+  const inner = sectorArcPoints(lat, lon, yawDeg, hfovDeg, innerRadiusM)
+  const ring: Array<[number, number]> = [...outer, ...inner.reverse()]
+  ring.push(ring[0]!)
+  return { type: 'Polygon', coordinates: [ring] }
+}
+
+/**
+ * Soft radial FOV fill (02): nested solid sectors, outside -> in.
+ * Each disc uses absolute opacity for its radius so the topmost cover wins
+ * (no annular holes -> no concentric gap circles).
+ */
+export function coneSoftGradientCollection(
+  lat: number,
+  lon: number,
+  yawDeg: number,
+  hfovDeg: number,
+  radiusM: number,
+  rings = CONE_GRADIENT_RINGS,
+): FeatureCollection {
+  const n = Math.max(4, Math.floor(rings))
+  const features: Feature[] = []
+  for (let i = n; i >= 1; i -= 1) {
+    const tMid = (i - 0.5) / n
+    const opacity = coneSoftOpacityAt(tMid)
+    if (opacity < 0.008) continue
+    features.push({
+      type: 'Feature',
+      properties: { opacity },
+      geometry: conePolygon(lat, lon, yawDeg, hfovDeg, (radiusM * i) / n),
+    })
+  }
+  return { type: 'FeatureCollection', features }
+}
+
 
 function circlePolygon(lat: number, lon: number, radiusM: number): Polygon {
   const ring: Array<[number, number]> = []
@@ -306,19 +418,22 @@ function circlePolygon(lat: number, lon: number, radiusM: number): Polygon {
 
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
 
-type LabelItem = {
-  id: string
-  lngLat: [number, number]
-  /** Ray direction; null centers the label above its point. */
-  azimuthDeg: number | null
-  lines: readonly string[]
-  color: string
-  faded: boolean
+const LEGEND_BODY_ORDER = ['sun', 'moon', 'gc'] as const
+
+export type LegendEventRow = {
+  kind: 'rise' | 'set'
+  flatLine: string
+  reliefLine: string | null
 }
 
-type LabelEntry = { marker: Marker; item: LabelItem; text: string; w: number; h: number }
-
-const TERRAIN_LABEL_ID = 'terrain-limit'
+export type LegendBodyGroup = {
+  body: (typeof LEGEND_BODY_ORDER)[number]
+  color: string
+  name: string
+  live: string | null
+  liveFaded: boolean
+  events: LegendEventRow[]
+}
 
 export type LabelBox = {
   /** Anchor point in container pixels (ray tip). */
@@ -332,12 +447,29 @@ export type LabelBox = {
 const LABEL_GAP_PX = 6
 const LABEL_STACK_PX = 3
 const LABEL_STACK_TRIES = 12
+type TerrainLabelEntry = {
+  marker: Marker
+  text: string
+  w: number
+  h: number
+}
+
+function terrainLabelElement(text: string): HTMLElement {
+  const el = document.createElement('div')
+  el.className = 'map-dock-marker map-dock-terrain-label'
+  el.setAttribute('aria-hidden', 'true')
+  el.textContent = text
+  return el
+}
 
 /**
  * Top-left corner of each label: past its ray tip (north-up map, so away from
  * the tripod), kept inside `bounds`, off the `obstacles` (chrome) and off
  * earlier labels: at each vertical stacking step, the far side of the tip
  * first, then the near side.
+ *
+ * Live dock rays use a fixed bottom legend; this helper stays for tests + the
+ * detailed-terrain circle caption.
  */
 export function placeLabels(
   boxes: readonly LabelBox[],
@@ -382,24 +514,68 @@ export function placeLabels(
   })
 }
 
-function fillLabel(el: HTMLElement, item: LabelItem): void {
-  el.replaceChildren()
-  el.style.setProperty('--ray-color', item.color)
-  el.classList.toggle('is-faded', item.faded)
-  item.lines.forEach((line, i) => {
-    const span = document.createElement('span')
-    span.className = i === 0 ? 'map-dock-ray-label__title' : 'map-dock-ray-label__line'
-    span.textContent = line
-    el.appendChild(span)
-  })
+function clockFromLine(line: string | null | undefined): string | null {
+  if (!line) return null
+  const m = line.match(/\b(\d{2}:\d{2})\b/)
+  return m?.[1] ?? null
 }
 
-function labelElement(item: LabelItem): HTMLElement {
-  const el = document.createElement('div')
-  el.className = 'map-dock-marker map-dock-ray-label'
-  el.setAttribute('aria-hidden', 'true')
-  fillLabel(el, item)
-  return el
+/** Live legend chip: signed degrees only (e.g. `13°`, `-4°`). */
+function liveAltitudeLabel(ray: {
+  altitudeDeg?: number
+  label: readonly string[]
+}): string | null {
+  if (typeof ray.altitudeDeg === 'number' && Number.isFinite(ray.altitudeDeg)) {
+    return `${Math.round(ray.altitudeDeg)}\u00B0`
+  }
+  const blob = ray.label[0] ?? ''
+  const alt = blob.match(/(-?\d+)\s*°/)
+  return alt ? `${alt[1]}\u00B0` : null
+}
+
+export function groupSkyLegend(sky: DockSkyOverlay): {
+  groups: LegendBodyGroup[]
+  reliefPending: boolean
+  hasReliefClock: boolean
+} {
+  const byBody = new Map<string, LegendBodyGroup>()
+  let reliefPending = false
+  let hasReliefClock = false
+  for (const ray of sky.rays) {
+    const parsed = /^(sun|moon|gc)-(rise|set|now)$/.exec(ray.id)
+    if (!parsed) continue
+    const body = parsed[1] as LegendBodyGroup['body']
+    const kind = parsed[2] as 'rise' | 'set' | 'now'
+    let group = byBody.get(body)
+    if (!group) {
+      group = {
+        body,
+        color: ray.color,
+        name: t(`immersive.mapDock.body.${body}`),
+        live: null,
+        liveFaded: false,
+        events: [],
+      }
+      byBody.set(body, group)
+    }
+    if (kind === 'now') {
+      group.live = liveAltitudeLabel(ray)
+      group.liveFaded =
+        ray.faded === true ||
+        (typeof ray.altitudeDeg === 'number' && ray.altitudeDeg < 0)
+      continue
+    }
+    const flatLine = ray.label[1] ?? ''
+    const reliefLine = ray.label[2] ?? null
+    const reliefClock = clockFromLine(reliefLine)
+    if (reliefClock) hasReliefClock = true
+    else if (reliefLine === t('immersive.mapDock.reliefPending')) reliefPending = true
+    group.events.push({ kind, flatLine, reliefLine })
+  }
+  const groups = LEGEND_BODY_ORDER.map((id) => byBody.get(id)).filter(
+    (g): g is LegendBodyGroup => g != null,
+  )
+  return { groups, reliefPending, hasReliefClock }
 }
 
 function whenStyleReady(map: Map, fn: () => void): () => void {
@@ -408,17 +584,28 @@ function whenStyleReady(map: Map, fn: () => void): () => void {
     return () => {}
   }
   let done = false
+  let timer = 0
   const run = () => {
     if (done || !map.isStyleLoaded()) return
     done = true
+    if (timer) window.clearTimeout(timer)
     map.off('idle', run)
     map.off('styledata', run)
     fn()
   }
   map.on('idle', run)
   map.on('styledata', run)
+  // Style can stall; never leave the dock cover up forever.
+  timer = window.setTimeout(() => {
+    if (done) return
+    done = true
+    map.off('idle', run)
+    map.off('styledata', run)
+    fn()
+  }, 1200)
   return () => {
     done = true
+    if (timer) window.clearTimeout(timer)
     map.off('idle', run)
     map.off('styledata', run)
   }
@@ -435,7 +622,6 @@ export function attachImmersiveMapDock(
   let destroyed = false
   let lastView: ImmersiveViewSnapshot | null = null
   let sky: DockSkyOverlay | null = null
-  const labels = new globalThis.Map<string, LabelEntry>()
   let coneDrag: { pointerId: number | 'mouse' | 'touch' } | null = null
   let suppressClickUntil = 0
   let yawRaf = 0
@@ -444,8 +630,91 @@ export function attachImmersiveMapDock(
   let lastTripodKey = ''
   let lastTerrainKey = ''
   let padding: DockPadding = { ...ZERO_PADDING }
-  /** Chrome rects over the map, in map-container pixels. */
-  let obstacles: RectLike[] = []
+  let revealTimer = 0
+  let waitingIdle = false
+  let cancelReveal: (() => void) | null = null
+  let terrainLabel: TerrainLabelEntry | null = null
+  let terrainObstacles: RectLike[] = []
+
+  const dockHost = () => map.getContainer().closest('.map-host')
+
+  /**
+   * Cover the canvas: never flash the globe / starfield in the dock.
+   * CSS hides any `.is-docked:not(.is-dock-ready)` host from the first paint;
+   * we only add `is-dock-ready` once mercator framing is idle.
+   */
+  const setDockLoading = (on: boolean) => {
+    const host = dockHost()
+    if (!host) return
+    host.classList.toggle('is-dock-loading', on)
+    host.classList.toggle('is-dock-ready', !on)
+    if (on) {
+      host.setAttribute('aria-busy', 'true')
+      host.setAttribute('data-dock-loading-label', t('immersive.mapDock.loading'))
+    } else {
+      host.removeAttribute('aria-busy')
+      host.removeAttribute('data-dock-loading-label')
+    }
+  }
+
+  /** Flat 2D only while docked: mercator, no terrain, no pitch. */
+  const forceFlatMap = () => {
+    map.stop()
+    try {
+      map.setTerrain(null)
+    } catch {
+      /* style mid-reload */
+    }
+    try {
+      if (map.getProjection()?.type !== 'mercator') map.setProjection({ type: 'mercator' })
+    } catch {
+      /* older style spec */
+    }
+    map.setMaxPitch(0)
+    if (map.getPitch() !== 0) map.setPitch(0)
+  }
+
+  // Cover immediately so the still-3D globe never flashes in the dock panel.
+  // Do NOT flatten yet: enter() must snapshot projection/terrain first, or
+  // leave() would restore mercator+no-terrain onto the orbit globe forever.
+  setDockLoading(true)
+
+  /**
+   * Uncover once framing has painted. Do not wait for full tile `idle`:
+   * satellite imagery often never goes idle before the old 2.8s cap, so the
+   * spinner felt stuck. A short settle is enough to avoid the globe flash
+   * (mercator + terrain already forced off under the cover).
+   */
+  const revealWhenIdle = (maxWaitMs = 700) => {
+    if (destroyed || !active) return
+    cancelReveal?.()
+    waitingIdle = true
+    let frames = 0
+    const finish = () => {
+      if (destroyed || !active || !waitingIdle) return
+      waitingIdle = false
+      cancelReveal?.()
+      cancelReveal = null
+      setDockLoading(false)
+    }
+    const onRender = () => {
+      frames += 1
+      // After jumpTo, let a couple of frames land under the cover then reveal.
+      if (frames >= 2) finish()
+    }
+    map.on('idle', finish)
+    map.on('render', onRender)
+    if (revealTimer) window.clearTimeout(revealTimer)
+    revealTimer = window.setTimeout(finish, maxWaitMs)
+    cancelReveal = () => {
+      if (revealTimer) {
+        window.clearTimeout(revealTimer)
+        revealTimer = 0
+      }
+      map.off('idle', finish)
+      map.off('render', onRender)
+    }
+  }
 
   const takeSnapshot = (): MapStateSnapshot => {
     const handlers: Record<string, boolean> = {}
@@ -512,13 +781,19 @@ export function attachImmersiveMapDock(
       map.touchZoomRotate.disableRotation()
       map.keyboard.disableRotation()
     }
-    map.getCanvas().style.cursor = interactive ? 'crosshair' : 'pointer'
+    // Interactive dock: default/grab for pan ? not crosshair (place is right-click).
+    map.getCanvas().style.cursor = interactive ? '' : 'pointer'
   }
 
   const ensureOverlayLayers = () => {
     for (const id of DOCK_SOURCES) {
       if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: EMPTY })
     }
+    // Drop pre-02 outline layers if a hot reload left them behind.
+    for (const id of [LYR_CONE_CASING, LYR_CONE_LINE]) {
+      if (map.getLayer(id)) map.removeLayer(id)
+    }
+    const accent = resolveConeAccent()
     const add = (layer: LayerSpecification) => {
       if (!map.getLayer(layer.id)) map.addLayer(layer)
     }
@@ -543,24 +818,27 @@ export function attachImmersiveMapDock(
       id: LYR_CONE_FILL,
       type: 'fill',
       source: SRC_CONE,
-      paint: { 'fill-color': '#7ddea8', 'fill-opacity': 0.28 },
+      paint: {
+        'fill-color': accent,
+        'fill-opacity': ['get', 'opacity'],
+        // Antialias on translucent fills draws a light fringe that reads as a stroke.
+        'fill-antialias': false,
+      },
     })
-    add({
-      id: LYR_CONE_CASING,
-      type: 'line',
-      source: SRC_CONE,
-      paint: { 'line-color': '#0b0d12', 'line-width': 4, 'line-opacity': 0.6 },
-    })
-    add({
-      id: LYR_CONE_LINE,
-      type: 'line',
-      source: SRC_CONE,
-      paint: { 'line-color': '#b8f1cf', 'line-width': 1.6, 'line-opacity': 0.95 },
-    })
+    // Refresh paint if the fill layer already existed from an older style.
+    try {
+      map.setPaintProperty(LYR_CONE_FILL, 'fill-color', accent)
+      map.setPaintProperty(LYR_CONE_FILL, 'fill-opacity', ['get', 'opacity'])
+      map.setPaintProperty(LYR_CONE_FILL, 'fill-antialias', false)
+    } catch {
+      /* style mid-reload */
+    }
     add({
       id: LYR_RAYS_CASING,
       type: 'line',
       source: SRC_RAYS,
+      // Solid rays only: a casing under dashes reads as black gaps, not transparent.
+      filter: ['!', ['get', 'dashed']],
       layout: { 'line-cap': 'round' },
       paint: {
         'line-color': '#0b0d12',
@@ -585,6 +863,7 @@ export function attachImmersiveMapDock(
       type: 'line',
       source: SRC_RAYS,
       filter: ['get', 'dashed'],
+      layout: { 'line-cap': 'butt' },
       paint: {
         'line-color': ['get', 'color'],
         'line-width': 2.2,
@@ -592,6 +871,12 @@ export function attachImmersiveMapDock(
         'line-dasharray': [2, 1.6],
       },
     })
+    // Hot reload: older sessions had casing on every ray (black dash gaps).
+    try {
+      map.setFilter(LYR_RAYS_CASING, ['!', ['get', 'dashed']])
+    } catch {
+      /* style mid-reload */
+    }
     add({
       id: LYR_TRIPOD_HALO,
       type: 'circle',
@@ -608,7 +893,7 @@ export function attachImmersiveMapDock(
       source: SRC_TRIPOD,
       paint: {
         'circle-radius': 5.5,
-        'circle-color': '#7ddea8',
+        'circle-color': accent,
         'circle-stroke-color': '#ffffff',
         'circle-stroke-width': 2,
       },
@@ -616,7 +901,7 @@ export function attachImmersiveMapDock(
   }
 
   const removeOverlayLayers = () => {
-    for (const id of DOCK_LAYERS) {
+    for (const id of [...DOCK_LAYERS, LYR_CONE_CASING, LYR_CONE_LINE]) {
       if (map.getLayer(id)) map.removeLayer(id)
     }
     for (const id of DOCK_SOURCES) {
@@ -646,9 +931,37 @@ export function attachImmersiveMapDock(
     style.setProperty(FREE_ZONE_VARS[1], `${Math.round(rect.right - padding.right)}px`)
     style.setProperty(FREE_ZONE_VARS[2], `${Math.round(rect.bottom - padding.bottom)}px`)
     style.setProperty(FREE_ZONE_VARS[3], `${Math.round(rect.left + padding.left)}px`)
+    // Host-relative insets for absolute children (legend, etc.).
+    const host = dockHost()
+    if (host instanceof HTMLElement) {
+      host.style.setProperty('--map-dock-pad-top', `${Math.round(padding.top)}px`)
+      host.style.setProperty('--map-dock-pad-right', `${Math.round(padding.right)}px`)
+      host.style.setProperty('--map-dock-pad-bottom', `${Math.round(padding.bottom)}px`)
+      host.style.setProperty('--map-dock-pad-left', `${Math.round(padding.left)}px`)
+    }
   }
   const clearFreeZone = () => {
     for (const name of FREE_ZONE_VARS) document.documentElement.style.removeProperty(name)
+    const host = dockHost()
+    if (host instanceof HTMLElement) {
+      host.style.removeProperty('--map-dock-pad-top')
+      host.style.removeProperty('--map-dock-pad-right')
+      host.style.removeProperty('--map-dock-pad-bottom')
+      host.style.removeProperty('--map-dock-pad-left')
+    }
+  }
+
+  // Seed free-zone from the docked host (0 chrome pad) so half-dock chrome
+  // is not stuck on stale vars / 60px fallbacks from a previous session.
+  {
+    const host = dockHost()
+    if (host instanceof HTMLElement) {
+      const rect = host.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) {
+        padding = { ...ZERO_PADDING }
+        publishFreeZone()
+      }
+    }
   }
 
   const rayRadiusPx = () => {
@@ -665,20 +978,33 @@ export function attachImmersiveMapDock(
     const view = lastView
     if (!active || !view) return
     const radius = coneRadiusM(view.lat)
+    const spanDeg = groundViewSpanDeg(
+      view.hfovDeg,
+      view.stageVfovDeg,
+      view.pitchDeg,
+    )
     const coneKey = [
       view.lat.toFixed(6),
       view.lon.toFixed(6),
       view.yawDeg.toFixed(1),
       view.hfovDeg.toFixed(1),
+      view.stageVfovDeg.toFixed(1),
+      view.pitchDeg.toFixed(1),
+      spanDeg.toFixed(1),
       radius.toFixed(0),
     ].join('|')
     if (force || coneKey !== lastConeKey) {
       lastConeKey = coneKey
-      setSourceData(SRC_CONE, {
-        type: 'Feature',
-        properties: {},
-        geometry: conePolygon(view.lat, view.lon, view.yawDeg, view.hfovDeg, radius),
-      })
+      setSourceData(
+        SRC_CONE,
+        coneSoftGradientCollection(
+          view.lat,
+          view.lon,
+          view.yawDeg,
+          spanDeg,
+          radius,
+        ),
+      )
     }
     const tripodKey = `${view.lat.toFixed(6)}|${view.lon.toFixed(6)}`
     if (force || tripodKey !== lastTripodKey) {
@@ -701,7 +1027,6 @@ export function attachImmersiveMapDock(
     drawRays(force)
   }
 
-  /** Map-container rect the chrome leaves visible, inset for labels. */
   const labelZone = (): RectLike => {
     const c = map.getContainer()
     const inset = 4
@@ -713,19 +1038,20 @@ export function attachImmersiveMapDock(
     }
   }
 
-  /** Point of the detailed-terrain circle nearest the visible area, if visible. */
+  /** Point on the detailed-terrain circle nearest the visible map area. */
   const terrainLabelPoint = (view: ImmersiveViewSnapshot, zone: RectLike) => {
     const mid = map.unproject([(zone.left + zone.right) / 2, (zone.top + zone.bottom) / 2])
     const toward = bearingDeg(view.regionLat, view.regionLon, mid.lat, mid.lng)
     const at = offsetLngLat(view.regionLat, view.regionLon, toward, view.nearRadiusM)
     const p = map.project(at)
-    const inside = p.x >= zone.left && p.x <= zone.right && p.y >= zone.top && p.y <= zone.bottom
+    const inside =
+      p.x >= zone.left && p.x <= zone.right && p.y >= zone.top && p.y <= zone.bottom
     return inside ? at : null
   }
 
-  const measureObstacles = () => {
+  const measureTerrainObstacles = () => {
     const mapRect = map.getContainer().getBoundingClientRect()
-    obstacles = chromeRects()
+    terrainObstacles = chromeRects()
       .filter(
         (r) =>
           r.right > mapRect.left &&
@@ -742,71 +1068,88 @@ export function attachImmersiveMapDock(
       }))
   }
 
-  const layoutLabels = () => {
+  const clearTerrainLabel = () => {
+    if (!terrainLabel) return
+    terrainLabel.marker.remove()
+    terrainLabel = null
+  }
+
+  const layoutTerrainLabel = () => {
     const view = lastView
-    if (!active || !view || labels.size === 0) return
+    if (!active || !view || !terrainLabel || layout === 'mini') return
     const zone = labelZone()
-    const entries = [...labels.values()]
-    const boxes: LabelBox[] = []
-    const shown: LabelEntry[] = []
-    for (const entry of entries) {
-      if (entry.item.id === TERRAIN_LABEL_ID) {
-        const at = terrainLabelPoint(view, zone)
-        entry.marker.getElement().style.visibility = at ? '' : 'hidden'
-        if (!at) continue
-        entry.item = { ...entry.item, lngLat: at }
-        entry.marker.setLngLat(at)
-      }
-      const p = map.project(entry.item.lngLat)
-      boxes.push({ x: p.x, y: p.y, w: entry.w, h: entry.h, azimuthDeg: entry.item.azimuthDeg })
-      shown.push(entry)
-    }
+    const at = terrainLabelPoint(view, zone)
+    const el = terrainLabel.marker.getElement()
+    el.style.visibility = at ? '' : 'hidden'
+    if (!at) return
+    terrainLabel.marker.setLngLat(at)
+    const p = map.project(at)
     const c = map.getContainer()
-    const bounds = { left: 4, top: 4, right: c.clientWidth - 4, bottom: c.clientHeight - 4 }
-    const spots = placeLabels(boxes, bounds, obstacles)
-    shown.forEach((entry, i) => {
-      const b = boxes[i]!
-      const s = spots[i]!
-      entry.marker.setOffset([Math.round(s.x - b.x), Math.round(s.y - b.y)])
-    })
+    const bounds = {
+      left: 4,
+      top: 4,
+      right: c.clientWidth - 4,
+      bottom: c.clientHeight - 4,
+    }
+    // Outward from the circle centre so the pill clears the dashed ring.
+    const outward = bearingDeg(view.regionLat, view.regionLon, at[1], at[0])
+    const [spot] = placeLabels(
+      [
+        {
+          x: p.x,
+          y: p.y,
+          w: terrainLabel.w,
+          h: terrainLabel.h,
+          azimuthDeg: outward,
+        },
+      ],
+      bounds,
+      terrainObstacles,
+    )
+    if (!spot) return
+    // Extra air past placeLabels' 6px gap ? was glued to the ring.
+    const gapBoost = 8
+    const rad = (outward * Math.PI) / 180
+    terrainLabel.marker.setOffset([
+      Math.round(spot.x - p.x + Math.sin(rad) * gapBoost),
+      Math.round(spot.y - p.y - Math.cos(rad) * gapBoost),
+    ])
   }
 
-  const measure = (entry: LabelEntry) => {
-    const el = entry.marker.getElement()
-    entry.w = el.offsetWidth
-    entry.h = el.offsetHeight
-  }
-
-  const syncLabels = (items: readonly LabelItem[]) => {
-    const keep = new Set<string>()
-    for (const item of items) {
-      keep.add(item.id)
-      const text = item.lines.join('\n')
-      const entry = labels.get(item.id)
-      if (!entry) {
-        const marker = new Marker({ element: labelElement(item), anchor: 'top-left' })
-          .setLngLat(item.lngLat)
-          .addTo(map)
-        const created: LabelEntry = { marker, item, text, w: 0, h: 0 }
-        measure(created)
-        labels.set(item.id, created)
-        continue
-      }
-      const restyle = entry.text !== text || entry.item.faded !== item.faded
-      entry.item = item
-      entry.marker.setLngLat(item.lngLat)
-      if (restyle) {
-        fillLabel(entry.marker.getElement(), item)
-        entry.text = text
-        measure(entry)
-      }
+  const syncTerrainLabel = (text: string) => {
+    if (!active || layout === 'mini' || !text) {
+      clearTerrainLabel()
+      return
     }
-    for (const [id, entry] of labels) {
-      if (keep.has(id)) continue
-      entry.marker.remove()
-      labels.delete(id)
+    const view = lastView
+    if (!view) {
+      clearTerrainLabel()
+      return
     }
-    layoutLabels()
+    measureTerrainObstacles()
+    const lngLat = offsetLngLat(view.regionLat, view.regionLon, 0, view.nearRadiusM)
+    if (!terrainLabel) {
+      const marker = new Marker({
+        element: terrainLabelElement(text),
+        anchor: 'top-left',
+      })
+        .setLngLat(lngLat)
+        .addTo(map)
+      const el = marker.getElement()
+      terrainLabel = {
+        marker,
+        text,
+        w: el.offsetWidth,
+        h: el.offsetHeight,
+      }
+    } else if (terrainLabel.text !== text) {
+      const el = terrainLabel.marker.getElement()
+      el.textContent = text
+      terrainLabel.text = text
+      terrainLabel.w = el.offsetWidth
+      terrainLabel.h = el.offsetHeight
+    }
+    layoutTerrainLabel()
   }
 
   let lastRaysKey = ''
@@ -816,7 +1159,7 @@ export function attachImmersiveMapDock(
     if (!view || !sky || layout === 'mini') {
       if (lastRaysKey !== '') setSourceData(SRC_RAYS, EMPTY)
       lastRaysKey = ''
-      syncLabels([])
+      clearTerrainLabel()
       return
     }
     const radius = coneRadiusM(view.lat)
@@ -827,12 +1170,15 @@ export function attachImmersiveMapDock(
       view.regionLat,
       view.regionLon,
       view.nearRadiusM,
+      sky.rays.map((r) => r.id).join(','),
+      sky.terrainLabel,
     ].join('|')
-    if (!force && key === lastRaysKey) return
+    if (!force && key === lastRaysKey) {
+      layoutTerrainLabel()
+      return
+    }
     lastRaysKey = key
-    measureObstacles()
     const features: Feature<LineString>[] = []
-    const items: LabelItem[] = []
     for (const ray of sky.rays) {
       const tip = offsetLngLat(view.lat, view.lon, ray.azimuthDeg, radius * RAY_REACH[ray.reach])
       features.push({
@@ -844,25 +1190,9 @@ export function attachImmersiveMapDock(
         },
         geometry: { type: 'LineString', coordinates: [[view.lon, view.lat], tip] },
       })
-      items.push({
-        id: ray.id,
-        lngLat: tip,
-        azimuthDeg: ray.azimuthDeg,
-        lines: ray.label,
-        color: ray.color,
-        faded: ray.faded === true,
-      })
     }
-    items.push({
-      id: TERRAIN_LABEL_ID,
-      lngLat: offsetLngLat(view.regionLat, view.regionLon, 0, view.nearRadiusM),
-      azimuthDeg: null,
-      lines: [sky.terrainLabel],
-      color: '#ffffff',
-      faded: false,
-    })
     setSourceData(SRC_RAYS, { type: 'FeatureCollection', features })
-    syncLabels(items)
+    syncTerrainLabel(sky.terrainLabel)
   }
 
   /**
@@ -906,33 +1236,38 @@ export function attachImmersiveMapDock(
     if (active) follow(view, moved)
   }
 
-  const centerOnTripod = (zoom: number) => {
+  const centerOnTripod = (zoom: number, animate = false) => {
     const view = lastView
     if (!view) return
-    map.jumpTo({
-      center: [view.lon, view.lat],
+    const camera = {
+      center: [view.lon, view.lat] as [number, number],
       zoom,
       pitch: 0,
       bearing: 0,
       padding: measurePadding(),
-    })
+    }
+    if (animate) map.easeTo({ ...camera, duration: 450, essential: true })
+    else map.jumpTo(camera)
+  }
+
+  const recenterOnTripod = () => {
+    if (!active || destroyed) return
+    centerOnTripod(layout === 'mini' ? ZOOM_MINI : ZOOM_LARGE, true)
   }
 
   const enter = () => {
     if (active || destroyed) return
+    setDockLoading(true)
+    // Snapshot while still in orbit-globe state (3D terrain / globe projection).
     snapshot = takeSnapshot()
     active = true
     map.stop()
     // MapLibre drops its first ResizeObserver callback: a container docked
     // right after the map was created keeps the full-screen transform.
     map.resize()
-    map.setTerrain(null)
-    try {
-      map.setProjection({ type: 'mercator' })
-    } catch {
-      // older style spec: keep projection
-    }
-    const view = lastView
+    forceFlatMap()
+    const view = lastView ?? getImmersiveView()
+    if (view) lastView = view
     const center: LngLatLike = view ? [view.lon, view.lat] : map.getCenter()
     map.jumpTo({
       center,
@@ -941,7 +1276,6 @@ export function attachImmersiveMapDock(
       bearing: 0,
       padding: measurePadding(),
     })
-    map.setMaxPitch(0)
     applyInteractivity()
     // Readable relief from above: neutral day hillshade, no night dim veil.
     setVisibility('hillshade', 'visible')
@@ -960,42 +1294,85 @@ export function attachImmersiveMapDock(
     setVisibility(LIGHT_POLLUTION_LAYER_ID, 'none')
     ensureOverlayLayers()
     drawOverlays(true)
+    revealWhenIdle()
   }
 
   const leave = () => {
-    if (!active) return
+    const host = dockHost()
+    if (!active && !host?.classList.contains('is-dock-loading') && !host?.classList.contains('is-dock-ready')) {
+      return
+    }
     active = false
-    syncLabels([])
+    waitingIdle = false
+    cancelReveal?.()
+    cancelReveal = null
+    // Stay covered while restoring globe (host may still be `.is-docked`).
+    setDockLoading(true)
+    clearTerrainLabel()
     lastRaysKey = ''
     removeOverlayLayers()
     clearFreeZone()
     const snap = snapshot
     snapshot = null
-    if (!snap) return
-    map.resize()
-    for (const [layer, prop, value] of snap.paint) setPaint(layer, prop, value)
-    for (const [layer, value] of snap.visibility) setVisibility(layer, value)
-    map.setMaxPitch(snap.maxPitch)
-    try {
-      map.setProjection(snap.projection ?? { type: 'globe' })
-    } catch {
-      // keep current projection
+    if (snap) {
+      map.resize()
+      for (const [layer, prop, value] of snap.paint) setPaint(layer, prop, value)
+      for (const [layer, value] of snap.visibility) setVisibility(layer, value)
+      // Old builds snapshotted AFTER forceFlatMap (mercator + no terrain +
+      // maxPitch 0). Treat that as "restore orbit globe", not as user intent.
+      const snapWasDockFlat =
+        snap.maxPitch === 0 &&
+        snap.terrain == null &&
+        (snap.projection == null || snap.projection.type === 'mercator')
+      const maxPitch = snapWasDockFlat ? 85 : snap.maxPitch
+      const projection =
+        snapWasDockFlat || snap.projection == null
+          ? { type: 'globe' as const }
+          : snap.projection
+      const terrain = snapWasDockFlat
+        ? { source: 'terrain', exaggeration: TERRAIN_EXAGGERATION }
+        : snap.terrain
+      map.setMaxPitch(maxPitch)
+      try {
+        map.setProjection(projection)
+      } catch {
+        // keep current projection
+      }
+      try {
+        map.setTerrain(terrain)
+      } catch {
+        map.setTerrain(null)
+      }
+      map.jumpTo({
+        center: snap.center,
+        zoom: snap.zoom,
+        pitch: snapWasDockFlat ? 0 : snap.pitch,
+        bearing: snap.bearing,
+        padding: snap.padding,
+      })
+      for (const name of HANDLERS) {
+        if (snap.handlers[name]) map[name].enable()
+        else map[name].disable()
+      }
+      if (snap.rotation.touch) map.touchZoomRotate.enableRotation()
+      if (snap.rotation.keyboard) map.keyboard.enableRotation()
     }
-    map.setTerrain(snap.terrain ?? null)
-    map.jumpTo({
-      center: snap.center,
-      zoom: snap.zoom,
-      pitch: snap.pitch,
-      bearing: snap.bearing,
-      padding: snap.padding,
-    })
-    for (const name of HANDLERS) {
-      if (snap.handlers[name]) map[name].enable()
-      else map[name].disable()
-    }
-    if (snap.rotation.touch) map.touchZoomRotate.enableRotation()
-    if (snap.rotation.keyboard) map.keyboard.enableRotation()
     map.getCanvas().style.cursor = ''
+    // Drop cover flags: undocked host ignores them; next dock starts covered.
+    if (host) {
+      host.classList.remove('is-dock-loading', 'is-dock-ready')
+      host.removeAttribute('aria-busy')
+      host.removeAttribute('data-dock-loading-label')
+    }
+  }
+
+  /** Style reloads must not bring the globe / 3D terrain back while docked. */
+  const onStyleData = () => {
+    if (destroyed || !active) return
+    forceFlatMap()
+    applyInteractivity()
+    setVisibility(NIGHT_SHADE_LAYER_ID, 'none')
+    setVisibility(GLOBE_MILKY_WAY_LAYER_ID, 'none')
   }
 
   // -- Cone drag (large / half) ---------------------------------------------
@@ -1042,9 +1419,19 @@ export function attachImmersiveMapDock(
     window.removeEventListener('pointermove', onWindowPointerMove)
     window.removeEventListener('pointerup', endConeDrag)
     window.removeEventListener('pointercancel', endConeDrag)
-    map.getCanvas().style.cursor = layout === 'mini' ? 'pointer' : 'crosshair'
+    map.getCanvas().style.cursor = layout === 'mini' ? 'pointer' : ''
+  }
+  let longPressTimer = 0
+  let longPressStart: { x: number; y: number } | null = null
+  const clearLongPress = () => {
+    if (longPressTimer) {
+      window.clearTimeout(longPressTimer)
+      longPressTimer = 0
+    }
+    longPressStart = null
   }
   const beginConeDrag = (kind: 'mouse' | 'touch', point: { x: number; y: number }) => {
+    clearLongPress()
     coneDrag = { pointerId: kind }
     map.getCanvas().style.cursor = 'grabbing'
     window.addEventListener('pointermove', onWindowPointerMove)
@@ -1069,15 +1456,20 @@ export function attachImmersiveMapDock(
   }
   const onMouseMove = (event: MapMouseEvent) => {
     if (!active || layout === 'mini' || coneDrag) return
-    map.getCanvas().style.cursor = hitsCone(event.point) ? 'grab' : 'crosshair'
+    map.getCanvas().style.cursor = hitsCone(event.point) ? 'grab' : ''
   }
 
-  const onClick = (event: MapMouseEvent) => {
+  const onClick = () => {
     if (!active) return
+    if (performance.now() < suppressClickUntil) return
+    // Mini: left-click expands. Place is always right-click / long-press.
     if (layout === 'mini') {
       opts.onExpandRequest()
-      return
     }
+  }
+
+  const placeAtEvent = (event: MapMouseEvent) => {
+    if (!active) return
     if (performance.now() < suppressClickUntil) return
     const view = lastView
     if (!view) return
@@ -1087,38 +1479,144 @@ export function attachImmersiveMapDock(
     opts.onPlaceRequest(lat, lng, distanceM(view.regionLat, view.regionLon, lat, lng))
   }
 
+  const onContextMenu = (event: MapMouseEvent) => {
+    event.preventDefault()
+    placeAtEvent(event)
+  }
+
+  // Touch has no right-click: long-press (mini + large/half) to place.
+  const LONG_PRESS_MS = 480
+  const LONG_PRESS_MOVE_PX = 10
+  const onCanvasPointerDown = (event: PointerEvent) => {
+    if (!active) return
+    if (event.pointerType === 'mouse') return
+    if (event.isPrimary === false) return
+    const point = containerPoint(event.clientX, event.clientY)
+    if (layout !== 'mini' && hitsCone(point)) return
+    clearLongPress()
+    longPressStart = { x: event.clientX, y: event.clientY }
+    const start = longPressStart
+    longPressTimer = window.setTimeout(() => {
+      longPressTimer = 0
+      if (!longPressStart || longPressStart !== start) return
+      const point = containerPoint(start.x, start.y)
+      const ll = map.unproject([point.x, point.y])
+      const view = lastView
+      if (!view) return
+      const tripod = map.project([view.lon, view.lat])
+      if (Math.hypot(point.x - tripod.x, point.y - tripod.y) < 10) return
+      suppressClickUntil = performance.now() + 900
+      opts.onPlaceRequest(
+        ll.lat,
+        ll.lng,
+        distanceM(view.regionLat, view.regionLon, ll.lat, ll.lng),
+      )
+      longPressStart = null
+    }, LONG_PRESS_MS)
+  }
+  const onCanvasPointerMove = (event: PointerEvent) => {
+    if (!longPressStart) return
+    if (
+      Math.hypot(event.clientX - longPressStart.x, event.clientY - longPressStart.y) >
+      LONG_PRESS_MOVE_PX
+    ) {
+      clearLongPress()
+    }
+  }
+  const onCanvasPointerUp = () => clearLongPress()
+
   const onZoomEnd = () => drawOverlays()
   const onResize = () => {
     if (active && lastView) follow(lastView, true)
     drawOverlays()
-    if (labels.size > 0) measureObstacles()
-    layoutLabels()
+    if (terrainLabel) {
+      measureTerrainObstacles()
+      layoutTerrainLabel()
+    }
   }
-  const onMove = () => layoutLabels()
+  const onMove = () => layoutTerrainLabel()
 
+  /**
+   * Mini sits over the 3D: capture wheel on the host so it cannot reach the
+   * immersive FOV zoom. Zoom the docked map instead (scrollZoom stays off in
+   * mini so MapLibre does not fight this handler).
+   */
+  const onWheel = (event: WheelEvent) => {
+    if (destroyed || !active || layout !== 'mini') return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    const line =
+      event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * 800 : event.deltaY
+    const next = Math.min(
+      ZOOM_MINI_MAX,
+      Math.max(ZOOM_MINI_MIN, map.getZoom() - line * 0.01),
+    )
+    if (Math.abs(next - map.getZoom()) < 1e-4) return
+    map.jumpTo({ zoom: next })
+  }
+
+  const wheelHost = dockHost()
+  const wheelOpts: AddEventListenerOptions = { passive: false, capture: true }
+
+  const canvas = map.getCanvas()
   map.on('mousedown', onMouseDown)
   map.on('touchstart', onTouchStart)
   map.on('mousemove', onMouseMove)
   map.on('click', onClick)
+  map.on('contextmenu', onContextMenu)
   map.on('zoomend', onZoomEnd)
   map.on('resize', onResize)
   map.on('move', onMove)
+  map.on('styledata', onStyleData)
+  canvas.addEventListener('pointerdown', onCanvasPointerDown)
+  canvas.addEventListener('pointermove', onCanvasPointerMove)
+  canvas.addEventListener('pointerup', onCanvasPointerUp)
+  canvas.addEventListener('pointercancel', onCanvasPointerUp)
+  canvas.addEventListener('pointerleave', onCanvasPointerUp)
+  wheelHost?.addEventListener('wheel', onWheel, wheelOpts)
 
   lastView = getImmersiveView()
   const unsubscribe = subscribeImmersiveView(onView)
   const cancelReady = whenStyleReady(map, enter)
+  dockRecenterHandler = recenterOnTripod
 
   return {
+    recenterOnTripod,
     setLayout: (next) => {
       if (next === layout) return
       const from = layout
       layout = next
       if (!active) return
+      setDockLoading(true)
+      forceFlatMap()
       map.resize()
       applyInteractivity()
       if (next === 'mini') centerOnTripod(ZOOM_MINI)
       else if (from === 'mini') centerOnTripod(ZOOM_LARGE)
       drawOverlays(true)
+      // Layout morph: map already docked; uncover faster than first enter.
+      revealWhenIdle(450)
+      // Keep MapLibre's transform in sync while the host box morphs.
+      const host = map.getContainer().parentElement
+      const reduced =
+        typeof matchMedia === 'function' &&
+        matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (!reduced && (from === 'mini' || next === 'mini')) {
+        const started = performance.now()
+        const tick = () => {
+          if (destroyed || !active) return
+          map.resize()
+          if (performance.now() - started < 360) requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+        host?.addEventListener(
+          'transitionend',
+          () => {
+            if (!destroyed && active) map.resize()
+          },
+          { once: true },
+        )
+      }
     },
     setSkyOverlay: (next) => {
       sky = next
@@ -1126,17 +1624,31 @@ export function attachImmersiveMapDock(
     },
     destroy: () => {
       destroyed = true
+      if (dockRecenterHandler === recenterOnTripod) dockRecenterHandler = null
+      waitingIdle = false
+      cancelReveal?.()
+      cancelReveal = null
       cancelReady()
       unsubscribe()
       endConeDrag()
       if (yawRaf) window.cancelAnimationFrame(yawRaf)
+      clearLongPress()
       map.off('mousedown', onMouseDown)
       map.off('touchstart', onTouchStart)
       map.off('mousemove', onMouseMove)
       map.off('click', onClick)
+      map.off('contextmenu', onContextMenu)
       map.off('zoomend', onZoomEnd)
       map.off('resize', onResize)
       map.off('move', onMove)
+      map.off('styledata', onStyleData)
+      clearTerrainLabel()
+      canvas.removeEventListener('pointerdown', onCanvasPointerDown)
+      canvas.removeEventListener('pointermove', onCanvasPointerMove)
+      canvas.removeEventListener('pointerup', onCanvasPointerUp)
+      canvas.removeEventListener('pointercancel', onCanvasPointerUp)
+      canvas.removeEventListener('pointerleave', onCanvasPointerUp)
+      wheelHost?.removeEventListener('wheel', onWheel, wheelOpts)
       leave()
     },
   }

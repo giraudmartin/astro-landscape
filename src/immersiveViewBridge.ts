@@ -41,6 +41,12 @@ export type ImmersiveViewCommands = {
    * DEM height field only, in idle slices. Null until terrain is ready.
    */
   horizonProfile: () => Promise<Float32Array | null>
+  /**
+   * Multiply the stage vertical FOV (same factors as the canvas wheel). Used
+   * when the floating mini-map sits over the 3D and would otherwise swallow
+   * the wheel.
+   */
+  zoomStageByFactor: (factor: number) => void
 }
 
 type Listener = (snap: ImmersiveViewSnapshot | null) => void
@@ -94,4 +100,41 @@ export function horizontalFovDeg(
     h = 4 * Math.atan(rh / 2)
   }
   return Math.min(360, (h * 180) / Math.PI)
+}
+
+/**
+ * Azimuth span of the ground footprint for the dock FOV cone.
+ * Screen HFOV alone misses pitch: looking toward nadir (little-planet /
+ * sphere) or zenith wraps the surround into a full circle.
+ *
+ * Pitch: 0 = horizon, −90 = nadir, +90 = zenith (clamped in the view to ±85).
+ */
+export function groundViewSpanDeg(
+  hfovDeg: number,
+  vfovDeg: number,
+  pitchDeg: number,
+): number {
+  const hfov = Math.min(360, Math.max(1, Number.isFinite(hfovDeg) ? hfovDeg : 60))
+  if (hfov >= 359.5) return 360
+  const halfV = Math.max(0.5, (Number.isFinite(vfovDeg) ? vfovDeg : 60) / 2)
+  const pitch = Number.isFinite(pitchDeg) ? pitchDeg : 0
+
+  const wrapTowardPole = (angleFromPoleDeg: number): number | null => {
+    if (angleFromPoleDeg >= halfV) return null
+    // 0 at the FOV edge, 1 when the pole is centered in the view.
+    const depth = Math.min(1, Math.max(0, 1 - angleFromPoleDeg / halfV))
+    // How much vertical FOV continues past the pole (fills azimuth).
+    const past = halfV - angleFromPoleDeg
+    const wrap = Math.min(1, past / Math.max(12, halfV * 0.35))
+    const t = Math.min(1, depth * 0.65 + wrap * 0.55)
+    return Math.min(360, hfov + t * (360 - hfov))
+  }
+
+  // Nadir (−90°) in frame: sphere / little-planet looking at the feet.
+  const fromNadir = wrapTowardPole(90 + pitch)
+  if (fromNadir != null) return fromNadir
+  // Zenith (+90°) in frame: overhead sphere wrap.
+  const fromZenith = wrapTowardPole(90 - pitch)
+  if (fromZenith != null) return fromZenith
+  return hfov
 }

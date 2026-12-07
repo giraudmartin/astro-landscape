@@ -1,0 +1,242 @@
+/**
+ * Offscreen rectilinear slices, resampled into the strip master.
+ *
+ * Each slice is a full scene render (terrain and sky together). Splitting
+ * those two painted holes on the ridgeline in the cubemap pass, so a time
+ * change repaints the whole strip progressively and keeps the previous
+ * picture up until the new slices land.
+ *
+ * The live camera and the stage projection are restored before return.
+ * Rectilinear is the existing perspective pass-through (uStelMode 2).
+ * This file does not change that shader.
+ */
+import * as THREE from 'three'
+import {
+  sliceSampleUv,
+  type PanoStripJob,
+  type PanoStripSlice,
+} from './panoStrip'
+import {
+  getStageProjection,
+  setStageProjection,
+  type StageProjection,
+} from './stelProjector'
+
+const D2R = Math.PI / 180
+
+export function withRectilinearProjection<T>(fn: () => T): T {
+  const prev: StageProjection = getStageProjection()
+  setStageProjection('rectilinear')
+  try {
+    return fn()
+  } finally {
+    setStageProjection(prev)
+  }
+}
+
+export function aimSliceCamera(
+  camera: THREE.PerspectiveCamera,
+  eye: THREE.Vector3,
+  slice: Pick<PanoStripSlice, 'azimuthDeg' | 'elevDeg' | 'halfHDeg' | 'halfVDeg'>,
+): void {
+  const yaw = slice.azimuthDeg * D2R
+  const pitch = slice.elevDeg * D2R
+  const cp = Math.cos(pitch)
+  const lookX = Math.sin(yaw) * cp
+  const lookY = Math.sin(pitch)
+  const lookZ = -Math.cos(yaw) * cp
+  camera.up.set(0, 1, 0)
+  camera.position.copy(eye)
+  camera.lookAt(eye.x + lookX, eye.y + lookY, eye.z + lookZ)
+  camera.fov = slice.halfVDeg * 2
+  const tanH = Math.tan(slice.halfHDeg * D2R)
+  const tanV = Math.tan(slice.halfVDeg * D2R)
+  camera.aspect = tanH / Math.max(tanV, 1e-4)
+  camera.updateProjectionMatrix()
+  camera.updateMatrixWorld()
+}
+
+/** Slice target size. Caps the long side so a phone does not allocate a screen-sized target. */
+export function sliceTargetSize(
+  slice: Pick<PanoStripSlice, 'halfHDeg' | 'halfVDeg'>,
+  ppd: number,
+  maxSide: number,
+): { width: number; height: number } {
+  const k = Math.max(1, ppd) * (180 / Math.PI)
+  const width = Math.ceil(2 * Math.tan(slice.halfHDeg * D2R) * k)
+  const height = Math.ceil(2 * Math.tan(slice.halfVDeg * D2R) * k)
+  const cap = Math.max(32, maxSide)
+  const scale = Math.min(1, cap / Math.max(width, height, 1))
+  return {
+    width: Math.max(16, Math.round(width * scale)),
+    height: Math.max(16, Math.round(height * scale)),
+  }
+}
+
+const COMPOSITE_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`
+
+const COMPOSITE_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D uSlice;
+uniform vec3 uForward;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform float uTanHalfH;
+uniform float uTanHalfV;
+uniform float uLo;
+uniform float uHi;
+varying vec2 vUv;
+
+void main() {
+  float az = vUv.x * 6.28318530718;
+  float altDeg = 90.0 - vUv.y * 130.0;
+  if (altDeg < uLo || altDeg > uHi) discard;
+  float alt = altDeg * 0.01745329252;
+  float cp = cos(alt);
+  vec3 dir = vec3(sin(az) * cp, sin(alt), -cos(az) * cp);
+  float x = dot(dir, uRight);
+  float y = dot(dir, uUp);
+  float z = dot(dir, uForward);
+  if (z <= 0.02) discard;
+  float u = 0.5 + (x / z) / (2.0 * uTanHalfH);
+  float v = 0.5 - (y / z) / (2.0 * uTanHalfV);
+  if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) discard;
+  gl_FragColor = texture2D(uSlice, vec2(u, v));
+}
+`
+
+export type PanoStripPass = {
+  target: THREE.WebGLRenderTarget
+  /** Longest side of a slice target. */
+  maxSliceSide: number
+  clear: () => void
+  renderSlice: (scene: THREE.Scene, eye: THREE.Vector3, slice: PanoStripSlice) => void
+  dispose: () => void
+}
+
+export function createPanoStripPass(
+  renderer: THREE.WebGLRenderer,
+  job: PanoStripJob,
+  maxSliceSide: number,
+): PanoStripPass {
+  const strip = new THREE.WebGLRenderTarget(job.width, job.height, {
+    depthBuffer: false,
+    stencilBuffer: false,
+    generateMipmaps: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  })
+  strip.texture.colorSpace = renderer.outputColorSpace
+  strip.texture.wrapS = THREE.ClampToEdgeWrapping
+  strip.texture.wrapT = THREE.ClampToEdgeWrapping
+
+  const sliceTarget = new THREE.WebGLRenderTarget(32, 32, {
+    depthBuffer: true,
+    stencilBuffer: false,
+    generateMipmaps: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  })
+  sliceTarget.texture.colorSpace = renderer.outputColorSpace
+
+  const sliceCam = new THREE.PerspectiveCamera(40, 1, 0.5, 450_000)
+  const uniforms = {
+    uSlice: { value: sliceTarget.texture },
+    uForward: { value: new THREE.Vector3() },
+    uRight: { value: new THREE.Vector3() },
+    uUp: { value: new THREE.Vector3() },
+    uTanHalfH: { value: 1 },
+    uTanHalfV: { value: 1 },
+    uLo: { value: -40 },
+    uHi: { value: 90 },
+  }
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: COMPOSITE_VERT,
+    fragmentShader: COMPOSITE_FRAG,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  })
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material)
+  const uv = quad.geometry.getAttribute('uv') as THREE.BufferAttribute
+  // PlaneGeometry uv.y 0 is the bottom. Master row 0 is +90°, the top.
+  for (let i = 0; i < uv.count; i += 1) uv.setY(i, 1 - uv.getY(i))
+  uv.needsUpdate = true
+  const quadScene = new THREE.Scene()
+  quadScene.add(quad)
+  const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  const clear = new THREE.Color()
+
+  const renderSlice = (scene: THREE.Scene, eye: THREE.Vector3, slice: PanoStripSlice) => {
+    const prevTarget = renderer.getRenderTarget()
+    const prevAuto = renderer.autoClear
+    renderer.getClearColor(clear)
+    const prevAlpha = renderer.getClearAlpha()
+    try {
+      withRectilinearProjection(() => {
+        aimSliceCamera(sliceCam, eye, slice)
+        const size = sliceTargetSize(slice, job.ppd, maxSliceSide)
+        if (sliceTarget.width !== size.width || sliceTarget.height !== size.height) {
+          sliceTarget.setSize(size.width, size.height)
+        }
+        renderer.autoClear = true
+        renderer.setRenderTarget(sliceTarget)
+        renderer.setClearColor(0x000000, 1)
+        renderer.clear(true, true, false)
+        renderer.render(scene, sliceCam)
+
+        const basis = sliceCam.matrixWorld
+        uniforms.uForward.value.setFromMatrixColumn(basis, 2).multiplyScalar(-1)
+        uniforms.uRight.value.setFromMatrixColumn(basis, 0)
+        uniforms.uUp.value.setFromMatrixColumn(basis, 1)
+        uniforms.uTanHalfH.value = Math.tan(slice.halfHDeg * D2R)
+        uniforms.uTanHalfV.value = Math.tan(slice.halfVDeg * D2R)
+        uniforms.uLo.value = slice.loDeg
+        uniforms.uHi.value = slice.hiDeg
+
+        renderer.autoClear = false
+        renderer.setRenderTarget(strip)
+        renderer.render(quadScene, quadCam)
+      })
+    } finally {
+      renderer.autoClear = prevAuto
+      renderer.setClearColor(clear, prevAlpha)
+      renderer.setRenderTarget(prevTarget)
+    }
+  }
+
+  return {
+    target: strip,
+    maxSliceSide,
+    clear: () => {
+      const prev = renderer.getRenderTarget()
+      renderer.setRenderTarget(strip)
+      renderer.setClearColor(0x000000, 1)
+      renderer.clear(true, false, false)
+      renderer.setRenderTarget(prev)
+    },
+    renderSlice,
+    dispose: () => {
+      strip.dispose()
+      sliceTarget.dispose()
+      material.dispose()
+      quad.geometry.dispose()
+    },
+  }
+}
+
+/** CPU twin of the composite shader, for tests. */
+export function sliceCoversMasterPixel(
+  slice: PanoStripSlice,
+  azimuthDeg: number,
+  altitudeDeg: number,
+): boolean {
+  return sliceSampleUv(azimuthDeg, altitudeDeg, slice) != null
+}

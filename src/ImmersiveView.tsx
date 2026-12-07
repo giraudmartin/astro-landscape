@@ -3991,6 +3991,8 @@ export function ImmersiveView({
   setStageProjection(projection)
 
   const previewRotQuarter = ((previewRenderRollDeg / 90) % 4 + 4) % 4
+  const refiningVisible =
+    terrainUnlocked && !terrainReady && !loaderVisible && !sceneFailure
 
   return (
     <div
@@ -4952,26 +4954,31 @@ export function ImmersiveView({
       </div>
 
       <div className="immersive__hint">
-        <span>
-          {t(isPhone ? 'immersive.hint.zoomTouch' : 'immersive.hint.zoom')}
-        </span>
-        <span>
-          {t(isPhone ? 'immersive.hint.lookTouch' : 'immersive.hint.look')}
-        </span>
-        <span>
-          {t(isPhone ? 'immersive.hint.arrowsTouch' : 'immersive.hint.arrows')}
-        </span>
-        <span>{t('immersive.hint.focal')}</span>
-        {terrainLabel ? (
-          <span>{t(terrainLabel.key, terrainLabel.params)}</span>
-        ) : null}
-        {terrainUnlocked && !terrainReady && !loaderVisible && !sceneFailure ? (
+        {refiningVisible ? (
           <span className="immersive__refining" role="status">
             {t('immersive.terrain.refining', {
               pct: String(Math.round(terrainProgress * 100)),
             })}
           </span>
-        ) : null}
+        ) : (
+          <>
+            <span>
+              {t(isPhone ? 'immersive.hint.zoomTouch' : 'immersive.hint.zoom')}
+            </span>
+            <span>
+              {t(isPhone ? 'immersive.hint.lookTouch' : 'immersive.hint.look')}
+            </span>
+            <span>
+              {t(
+                isPhone ? 'immersive.hint.arrowsTouch' : 'immersive.hint.arrows',
+              )}
+            </span>
+            <span>{t('immersive.hint.focal')}</span>
+            {terrainLabel ? (
+              <span>{t(terrainLabel.key, terrainLabel.params)}</span>
+            ) : null}
+          </>
+        )}
       </div>
     </div>
   )

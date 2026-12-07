@@ -8899,7 +8899,8 @@ html[data-qa-hide-chrome='1'] .render-diag {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--ui-accent);
+  box-shadow: 0 0 6px var(--ui-accent-glow);
   animation: immersive-refining-pulse 1.4s ease-in-out infinite;
 }
 

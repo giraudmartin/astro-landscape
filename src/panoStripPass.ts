@@ -96,7 +96,7 @@ varying vec2 vUv;
 
 void main() {
   float az = vUv.x * 6.28318530718;
-  float altDeg = 90.0 - vUv.y * 130.0;
+  float altDeg = -40.0 + vUv.y * 130.0;
   if (altDeg < uLo || altDeg > uHi) discard;
   float alt = altDeg * 0.01745329252;
   float cp = cos(alt);
@@ -106,7 +106,7 @@ void main() {
   float z = dot(dir, uForward);
   if (z <= 0.02) discard;
   float u = 0.5 + (x / z) / (2.0 * uTanHalfH);
-  float v = 0.5 - (y / z) / (2.0 * uTanHalfV);
+  float v = 0.5 + (y / z) / (2.0 * uTanHalfV);
   if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) discard;
   gl_FragColor = texture2D(uSlice, vec2(u, v));
 }
@@ -153,6 +153,7 @@ export function createPanoStripPass(
   renderer: THREE.WebGLRenderer,
   job: PanoStripJob,
   maxSliceSide: number,
+  renderOverlay: (camera: THREE.PerspectiveCamera) => void,
 ): PanoStripPass {
   const strip = new THREE.WebGLRenderTarget(job.width, job.height, {
     depthBuffer: false,
@@ -161,22 +162,20 @@ export function createPanoStripPass(
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
   })
-  strip.texture.colorSpace = renderer.outputColorSpace
+  // Store display RGB bytes, already shaded exactly as on the live canvas.
   strip.texture.wrapS = THREE.ClampToEdgeWrapping
   strip.texture.wrapT = THREE.ClampToEdgeWrapping
 
-  const sliceTarget = new THREE.WebGLRenderTarget(32, 32, {
-    depthBuffer: true,
-    stencilBuffer: false,
-    generateMipmaps: false,
-    minFilter: THREE.LinearFilter,
-    magFilter: THREE.LinearFilter,
-  })
-  sliceTarget.texture.colorSpace = renderer.outputColorSpace
+  // The scene mixes display-referred sky shaders and Three.js materials
+  // with an output transform. Capture their normal canvas output together.
+  const sliceTexture = new THREE.FramebufferTexture(1, 1)
+  sliceTexture.minFilter = sliceTexture.magFilter = THREE.LinearFilter
+  const bufferSize = new THREE.Vector2()
+  const viewport = new THREE.Vector4()
 
   const sliceCam = new THREE.PerspectiveCamera(40, 1, 0.5, 450_000)
   const uniforms = {
-    uSlice: { value: sliceTarget.texture },
+    uSlice: { value: sliceTexture },
     uForward: { value: new THREE.Vector3() },
     uRight: { value: new THREE.Vector3() },
     uUp: { value: new THREE.Vector3() },
@@ -194,10 +193,6 @@ export function createPanoStripPass(
     toneMapped: false,
   })
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material)
-  const uv = quad.geometry.getAttribute('uv') as THREE.BufferAttribute
-  // PlaneGeometry uv.y 0 is the bottom. Master row 0 is +90°, the top.
-  for (let i = 0; i < uv.count; i += 1) uv.setY(i, 1 - uv.getY(i))
-  uv.needsUpdate = true
   const quadScene = new THREE.Scene()
   quadScene.add(quad)
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -232,18 +227,29 @@ export function createPanoStripPass(
     const prevAuto = renderer.autoClear
     renderer.getClearColor(clear)
     const prevAlpha = renderer.getClearAlpha()
+    renderer.getViewport(viewport)
+    const scissorTest = renderer.getScissorTest()
     try {
       withRectilinearProjection(() => {
         aimSliceCamera(sliceCam, eye, slice)
         const size = sliceTargetSize(slice, ppd ?? job.ppd, maxSliceSide)
-        if (sliceTarget.width !== size.width || sliceTarget.height !== size.height) {
-          sliceTarget.setSize(size.width, size.height)
+        renderer.getDrawingBufferSize(bufferSize)
+        const scale = Math.min(1, bufferSize.x / size.width, bufferSize.y / size.height)
+        const width = Math.max(1, Math.floor(size.width * scale))
+        const height = Math.max(1, Math.floor(size.height * scale))
+        if (sliceTexture.image.width !== width || sliceTexture.image.height !== height) {
+          sliceTexture.dispose()
+          sliceTexture.image = { width, height }
+          sliceTexture.needsUpdate = true
         }
         renderer.autoClear = true
-        renderer.setRenderTarget(sliceTarget)
-        renderer.setClearColor(0x000000, 1)
-        renderer.clear(true, true, false)
+        renderer.setRenderTarget(null)
+        const ratio = renderer.getPixelRatio()
+        renderer.setViewport(0, 0, width / ratio, height / ratio)
+        renderer.setScissorTest(false)
         renderer.render(scene, sliceCam)
+        renderOverlay(sliceCam)
+        renderer.copyFramebufferToTexture(sliceTexture)
 
         const basis = sliceCam.matrixWorld
         uniforms.uForward.value.setFromMatrixColumn(basis, 2).multiplyScalar(-1)
@@ -255,11 +261,17 @@ export function createPanoStripPass(
         uniforms.uHi.value = slice.hiDeg
 
         renderer.autoClear = false
+        const columnScale = job.ppd / (ppd ?? job.ppd)
+        strip.scissor.set(Math.round(slice.x0 * columnScale), 0,
+          Math.round((slice.x1 - slice.x0) * columnScale), job.height)
+        strip.scissorTest = true
         renderer.setRenderTarget(strip)
         renderer.render(quadScene, quadCam)
       })
     } finally {
       renderer.autoClear = prevAuto
+      renderer.setViewport(viewport)
+      renderer.setScissorTest(scissorTest)
       renderer.setClearColor(clear, prevAlpha)
       renderer.setRenderTarget(prevTarget)
     }
@@ -270,9 +282,13 @@ export function createPanoStripPass(
     maxSliceSide,
     clear: () => {
       const prev = renderer.getRenderTarget()
+      strip.scissorTest = false
+      renderer.getClearColor(clear)
+      const alpha = renderer.getClearAlpha()
       renderer.setRenderTarget(strip)
       renderer.setClearColor(0x000000, 1)
       renderer.clear(true, false, false)
+      renderer.setClearColor(clear, alpha)
       renderer.setRenderTarget(prev)
     },
     renderSlice,
@@ -299,7 +315,7 @@ export function createPanoStripPass(
     },
     dispose: () => {
       strip.dispose()
-      sliceTarget.dispose()
+      sliceTexture.dispose()
       material.dispose()
       quad.geometry.dispose()
       presentMat.dispose()

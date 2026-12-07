@@ -47,6 +47,7 @@ export type PanoStripSession = {
 
 export function createPanoStripSession(input: {
   renderer: THREE.WebGLRenderer
+  renderOverlay: (camera: THREE.PerspectiveCamera) => void
   quality: TerrainQuality
   phone: boolean
   startAzimuthDeg: number
@@ -61,6 +62,7 @@ export function createPanoStripSession(input: {
     input.renderer,
     build.sharp,
     input.phone ? 512 : 768,
+    input.renderOverlay,
   )
   pass.clear()
   const eye = input.eye.clone()

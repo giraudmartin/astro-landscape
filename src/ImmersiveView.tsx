@@ -3477,6 +3477,7 @@ export function ImmersiveView({
         if (!stripSessionRef.current) {
           stripSessionRef.current = createPanoStripSession({
             renderer,
+            renderOverlay: sliceCamera => renderImmersiveLightPollution(sky, renderer, sliceCamera),
             quality: terrainQuality,
             phone: stripPhoneRef.current,
             startAzimuthDeg: yaw,

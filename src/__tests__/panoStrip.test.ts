@@ -44,6 +44,30 @@ describe('pano strip master', () => {
     expect(masterPixel(0, -40, width, height).y).toBe(height - 1)
   })
 
+  it('maps every row centre back to its row, including both end caps', () => {
+    for (const ppd of [2, 3, 5]) {
+      const { width, height } = panoStripMasterSize(ppd)
+      for (let row = 0; row < height; row++) {
+        const { altitudeDeg } = equirectViewSample(0, row + 0.5, width, height, 0)
+        expect(masterPixel(0, altitudeDeg, width, height).y).toBe(row)
+      }
+    }
+  })
+
+  it.each(['draft', 'sharp'] as const)('covers every degree within its assigned %s slice', pass => {
+    const job = buildPanoStripJob({ quality: 'high', phone: true, pass, startAzimuthDeg: 0 })
+    const step = pass === 'draft' ? 60 : 30
+    for (let az = 0; az < 360; az++) {
+      const center = step * (Math.floor(az / step) + 0.5)
+      const candidates = job.slices.filter(slice => slice.azimuthDeg === center)
+      for (let alt = -40; alt <= 90; alt++) {
+        if (!candidates.some(slice => sliceSampleUv(az, alt, slice))) {
+          throw new Error(`Uncovered direction (${az}, ${alt})`)
+        }
+      }
+    }
+  })
+
   it('keeps a phone strip lighter than a desktop strip', () => {
     const phone = panoStripPixelsPerDegree({
       quality: 'high',
@@ -55,6 +79,7 @@ describe('pano strip master', () => {
       phone: false,
       pass: 'sharp',
     })
+    expect(phone).toBe(3)
     expect(phone).toBeLessThan(desktop)
     const size = panoStripMasterSize(phone)
     expect(size.width * size.height * 4).toBeLessThanOrEqual(6 * 1024 * 1024)

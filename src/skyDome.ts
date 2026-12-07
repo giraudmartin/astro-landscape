@@ -798,7 +798,7 @@ function sampleAz01(azimuth01: ArrayLike<number>, az01: number): number {
 export const LP_IMMERSIVE_DOME_SIGMA_DEG = 16
 
 const _lpInvMv = new THREE.Matrix3()
-const _lpDrawSize = new THREE.Vector2()
+const _lpViewport = new THREE.Vector4()
 
 /** Sync screen-ray + far-depth uniforms — call immediately before overlay draw. */
 export function syncImmersiveLpScreenUniforms(
@@ -807,8 +807,8 @@ export function syncImmersiveLpScreenUniforms(
   camera: THREE.Camera,
 ): void {
   const u = sky.lightPollutionMaterial.uniforms
-  renderer.getDrawingBufferSize(_lpDrawSize)
-  ;(u.uLpResolution.value as THREE.Vector2).copy(_lpDrawSize)
+  renderer.getCurrentViewport(_lpViewport)
+  ;(u.uLpResolution.value as THREE.Vector2).set(_lpViewport.z, _lpViewport.w)
   camera.updateMatrixWorld(true)
   _lpInvMv.setFromMatrix4(camera.matrixWorld)
   ;(u.uLpInvMv.value as THREE.Matrix3).copy(_lpInvMv)

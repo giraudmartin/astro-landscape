@@ -182,21 +182,32 @@ export function buildPanoStripJob(input: {
   const sliceDeg =
     input.pass === 'draft' ? PANO_STRIP_DRAFT_SLICE_DEG : PANO_STRIP_SHARP_SLICE_DEG
   const count = Math.round(360 / sliceDeg)
-  const halfH = sliceDeg / 2 + PANO_STRIP_SLICE_MARGIN_DEG
+  const halfStep = sliceDeg / 2
   const slices: PanoStripSlice[] = []
   for (const tier of PANO_STRIP_TIERS) {
+    // A pitched rectilinear camera sees a curved altitude parallel. Fit the
+    // tier corners, including the draft's wider longitude interval.
+    const basis = stripCameraBasis(0, tier.elevDeg)
+    let halfH = halfStep
+    let halfV = tier.halfVDeg
+    for (const altitude of [tier.loDeg, tier.hiDeg]) {
+      const corner = directionFromAltAz(halfStep, altitude)
+      const depth = dot3(corner, basis.forward)
+      halfH = Math.max(halfH, Math.atan2(Math.abs(corner.x), depth) * R2D)
+      halfV = Math.max(halfV, Math.atan2(Math.abs(dot3(corner, basis.up)), depth) * R2D)
+    }
     const y0 = masterRow(tier.hiDeg, height)
     const y1 = Math.min(height, masterRow(tier.loDeg, height) + 1)
     for (const index of outwardOrder(count, input.startAzimuthDeg, sliceDeg)) {
       const azimuthDeg = index * sliceDeg + sliceDeg / 2
-      const xStart = masterColumn(azimuthDeg - sliceDeg / 2, width)
-      const xEnd = masterColumn(azimuthDeg + sliceDeg / 2, width)
+      const xStart = Math.round((index / count) * width)
+      const xEnd = Math.round(((index + 1) / count) * width)
       slices.push({
         tier: tier.id,
         azimuthDeg,
         elevDeg: tier.elevDeg,
-        halfHDeg: halfH,
-        halfVDeg: tier.halfVDeg,
+        halfHDeg: halfH + PANO_STRIP_SLICE_MARGIN_DEG,
+        halfVDeg: halfV + PANO_STRIP_SLICE_MARGIN_DEG,
         loDeg: tier.loDeg,
         hiDeg: tier.hiDeg,
         x0: xStart,
@@ -406,7 +417,7 @@ export function sliceSampleUv(
   const tanH = Math.tan(slice.halfHDeg * D2R)
   const tanV = Math.tan(slice.halfVDeg * D2R)
   const u = 0.5 + x / z / (2 * tanH)
-  const v = 0.5 - y / z / (2 * tanV)
+  const v = 0.5 + y / z / (2 * tanV)
   if (u < -0.001 || u > 1.001 || v < -0.001 || v > 1.001) return null
   return { u, v }
 }

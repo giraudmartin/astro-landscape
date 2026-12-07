@@ -4,6 +4,7 @@
  * detect ±180° seam wraps without treating dense edges as wraps.
  */
 import { describe, expect, it } from 'vitest'
+import { normalizePanoramaProjectionMode } from '../panorama'
 import {
   getStageProjection,
   setStageProjection,
@@ -200,6 +201,18 @@ describe('pano projection modes — near-clip / seam', () => {
       expect(pts.length).toBe(n)
       // A small ring near the clip floor should not shatter into wrap splits.
       expect(wrapSplits).toBe(0)
+    } finally {
+      setStageProjection(prev)
+    }
+  })
+
+  it('spherical assemblage is optical: it is not a stage projection', () => {
+    expect(normalizePanoramaProjectionMode('spherical')).toBe('optical')
+    expect(normalizePanoramaProjectionMode('opticalDense')).toBe('optical')
+    const prev = getStageProjection()
+    setStageProjection('rectilinear')
+    try {
+      expect(getStageProjection()).toBe('rectilinear')
     } finally {
       setStageProjection(prev)
     }

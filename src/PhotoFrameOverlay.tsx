@@ -18,7 +18,6 @@ import {
   panoramaTopRowPitch,
   panoramaRowStepDeg,
   type PanoramaPlan,
-  type PanoramaProjectionMode,
 } from './panorama'
 
 /** PS primary mint via CSS tokens — keep SVG strokes on the same green as UI chrome. */
@@ -245,7 +244,7 @@ function clipPolygonToRect(
 
 /**
  * Project a direction polygon with near-plane clip (used by the single locked
- * optical frame). Panorama cells use spherical meridians/parallels instead.
+ * optical frame).
  */
 function projectEyePolyToScreen(
   dirs: Vec3[],
@@ -434,9 +433,7 @@ function polygonSignedArea(poly: Pt2[]): number {
   return area * 0.5
 }
 
-/** Pitch clamp for panorama aim points (stay clear of gimbal poles). */
-const PANO_PITCH_MAX_DEG = 89
-/** Samples per edge — curved spherical / dense optical boundaries. */
+/** Samples per edge — dense optical boundaries. */
 const PANO_EDGE_SAMPLES = 32
 
 /** Tessellate optical frustum edges on the planar image rectangle (z=1). */
@@ -469,46 +466,6 @@ function opticalFrustumEdgeDirs(
         ),
       )
     }
-  }
-  return dirs
-}
-
-/**
- * Spherical rectangle: constant-yaw meridians × constant-pitch parallels.
- * Top/bottom edges curve on screen.
- */
-function sphericalRectDirs(
-  yaw0: number,
-  yaw1: number,
-  pitchBottom: number,
-  pitchTop: number,
-): Vec3[] {
-  const pb = Math.max(
-    -PANO_PITCH_MAX_DEG,
-    Math.min(PANO_PITCH_MAX_DEG, pitchBottom),
-  )
-  const pt = Math.max(
-    -PANO_PITCH_MAX_DEG,
-    Math.min(PANO_PITCH_MAX_DEG, pitchTop),
-  )
-  if (pt <= pb + 1e-4) return []
-  const dirs: Vec3[] = []
-  const n = PANO_EDGE_SAMPLES
-  for (let i = 0; i <= n; i += 1) {
-    const t = i / n
-    dirs.push(lookDirection(yaw0 + (yaw1 - yaw0) * t, pt))
-  }
-  for (let i = 1; i <= n; i += 1) {
-    const t = i / n
-    dirs.push(lookDirection(yaw1, pt + (pb - pt) * t))
-  }
-  for (let i = 1; i <= n; i += 1) {
-    const t = i / n
-    dirs.push(lookDirection(yaw1 + (yaw0 - yaw1) * t, pb))
-  }
-  for (let i = 1; i < n; i += 1) {
-    const t = i / n
-    dirs.push(lookDirection(yaw0, pb + (pt - pb) * t))
   }
   return dirs
 }
@@ -1269,7 +1226,7 @@ function projectBoundaryStrokesSplit(
 /**
  * Panorama grid from the tripod point of view.
  * Centres step by fov×(1−overlap) in yaw/pitch (ball-head motion).
- * Each cell is projected with the selected model — never FOV-culled.
+ * Every cell is the sensor frustum. Never FOV-culled.
  */
 function projectLockedPanorama(input: {
   stageW: number
@@ -1286,7 +1243,6 @@ function projectLockedPanorama(input: {
   overlapPercent: number
   showOverlap: boolean
   showFrames: boolean
-  projectionMode: PanoramaProjectionMode
   /** On-screen size of one photo. A cell much larger than this has wrapped. */
   frameW: number
   frameH: number
@@ -1302,14 +1258,12 @@ function projectLockedPanorama(input: {
   const stepPitch = panoramaRowStepDeg(input.opticalVfovDeg, input.overlapPercent, rows)
   const midC = (columns - 1) / 2
   const top = panoramaTopRowPitch(input.lockPitchDeg, rows, stepPitch)
-  const mode = input.projectionMode
   const projection = getStageProjection()
   const diagonal = Math.tan(perspectiveFovDeg(input.stageVfovDeg) * Math.PI / 360) *
     Math.hypot(1, input.stageW / input.stageH)
   const viewRadius = projection === 'rectilinear' ? Math.atan(diagonal)
     : projection === 'stereographic' ? 2 * Math.atan(diagonal / 2) : Math.PI
-  const tileRadius = mode === 'optical' ? Math.atan(Math.hypot(tanHalfH, tanHalfV))
-    : (halfHDeg + halfVDeg) * Math.PI / 180
+  const tileRadius = Math.atan(Math.hypot(tanHalfH, tanHalfV))
   const minDot = Math.cos(Math.min(Math.PI, viewRadius + tileRadius))
 
   const tiles: LockedPanoTile[] = []
@@ -1328,36 +1282,20 @@ function projectLockedPanorama(input: {
         input.stageVfovDeg,
       )
 
-      const yaw0 = cyaw - halfHDeg
-      const yaw1 = cyaw + halfHDeg
-      const pitch0 = cpitch - halfVDeg
-      const pitch1 = cpitch + halfVDeg
-
-      const cells = mode === 'spherical'
-          ? projectSphericalPatchMesh(
-              yaw0,
-              yaw1,
-              pitch0,
-              pitch1,
-              look,
-              input.stageW,
-              input.stageH,
-              input.stageVfovDeg,
-            )
-          : projectOpticalFrustumMesh(
-              cyaw,
-              cpitch,
-              tanHalfH,
-              tanHalfV,
-              look,
-              input.stageW,
-              input.stageH,
-              input.stageVfovDeg,
-            )
+      const cells = projectOpticalFrustumMesh(
+        cyaw,
+        cpitch,
+        tanHalfH,
+        tanHalfV,
+        look,
+        input.stageW,
+        input.stageH,
+        input.stageVfovDeg,
+      )
 
       const strokes = !input.showFrames
         ? []
-        : getStageProjection() === 'rectilinear' && mode === 'optical'
+        : getStageProjection() === 'rectilinear'
           ? projectRectilinearOpticalStrokes(
               cyaw,
               cpitch,
@@ -1370,15 +1308,13 @@ function projectLockedPanorama(input: {
               48,
             )
           : projectBoundaryStrokes(
-              mode === 'spherical'
-                ? sphericalRectDirs(yaw0, yaw1, pitch0, pitch1)
-                : opticalFrustumEdgeDirs(
-                    cyaw,
-                    cpitch,
-                    tanHalfH,
-                    tanHalfV,
-                    PANO_EDGE_SAMPLES,
-                  ),
+              opticalFrustumEdgeDirs(
+                cyaw,
+                cpitch,
+                tanHalfH,
+                tanHalfV,
+                PANO_EDGE_SAMPLES,
+              ),
               look,
               input.stageW,
               input.stageH,
@@ -1411,11 +1347,7 @@ function projectLockedPanorama(input: {
     }
   }
 
-  /**
-   * Overlap bands follow the assemblage mode:
-   * - spherical → az/alt FOV ∩ FOV
-   * - optical → sky inside BOTH sensor frustums (must match white optical frames)
-   */
+  /** Overlap is the sky inside both sensor frustums (matches the white frames). */
   const overlaps: LockedPanoOverlap[] = []
   if (!input.showOverlap) return { tiles, overlaps }
   const byKey = new Map(tiles.map((t) => [`${t.col},${t.row}`, t]))
@@ -1423,39 +1355,8 @@ function projectLockedPanorama(input: {
   const overlapMeshBetween = (
     a: LockedPanoTile,
     b: LockedPanoTile,
-    axis: 'h' | 'v',
-  ): Pt2[][] => {
-    if (mode === 'spherical') {
-      const div: SphericalMeshDiv =
-        axis === 'h'
-          ? {
-              divYaw: 3,
-              divPitch: Math.max(PANO_MESH_DIV, 14),
-              edgeSamples: PANO_MESH_EDGE_SAMPLES,
-            }
-          : {
-              divYaw: Math.max(PANO_MESH_DIV, 14),
-              divPitch: 3,
-              edgeSamples: PANO_MESH_EDGE_SAMPLES,
-            }
-      const yaw0 = Math.max(a.yaw - halfHDeg, b.yaw - halfHDeg)
-      const yaw1 = Math.min(a.yaw + halfHDeg, b.yaw + halfHDeg)
-      const pitch0 = Math.max(a.pitch - halfVDeg, b.pitch - halfVDeg)
-      const pitch1 = Math.min(a.pitch + halfVDeg, b.pitch + halfVDeg)
-      return projectSphericalPatchMesh(
-        yaw0,
-        yaw1,
-        pitch0,
-        pitch1,
-        look,
-        input.stageW,
-        input.stageH,
-        input.stageVfovDeg,
-        div,
-      )
-    }
-    // Optical: exact sensor-A ∩ frustum-B (no voxel stairs).
-    return projectOpticalOverlapMesh(
+  ): Pt2[][] =>
+    projectOpticalOverlapMesh(
       a.yaw,
       a.pitch,
       b.yaw,
@@ -1469,19 +1370,18 @@ function projectLockedPanorama(input: {
       input.stageH,
       input.stageVfovDeg,
     )
-  }
 
   for (const tile of tiles) {
     const right = byKey.get(`${tile.col + 1},${tile.row}`)
     if (right) {
-      const cells = overlapMeshBetween(tile, right, 'h')
+      const cells = overlapMeshBetween(tile, right)
       if (cells.length > 0) {
         overlaps.push({ key: `h-${tile.col}-${tile.row}`, cells })
       }
     }
     const below = byKey.get(`${tile.col},${tile.row + 1}`)
     if (below) {
-      const cells = overlapMeshBetween(tile, below, 'v')
+      const cells = overlapMeshBetween(tile, below)
       if (cells.length > 0) {
         overlaps.push({ key: `v-${tile.col}-${tile.row}`, cells })
       }
@@ -1685,7 +1585,6 @@ export function PhotoFrameOverlay({
           columns: panorama.columns,
           rows: panorama.rows,
           overlapPercent: panorama.overlapPercent,
-          projectionMode: panorama.projectionMode,
           showFrames: panorama.showFrames,
           showOverlap: panorama.showOverlap,
           frameW,

@@ -10,11 +10,8 @@ import {
   PANORAMA_COUNT_MIN,
   PANORAMA_OVERLAP_MAX,
   PANORAMA_OVERLAP_MIN,
-  panoramaProjectionLabel,
-  PANORAMA_PROJECTION_MODES,
   PANORAMA_VERTICAL_COVERAGE_MAX_DEG,
   type PanoramaPlan,
-  type PanoramaProjectionMode,
 } from './panorama'
 import {
   clampTimelapseIntervalS,
@@ -29,7 +26,6 @@ import type { ViewfinderOrientation } from './lensFov'
 import {
   CameraBodyIcon,
   ChevronDownIcon,
-  InfoIcon,
   PanoramaGridIcon,
 } from './psIcons'
 
@@ -85,7 +81,6 @@ export function ViewfinderPanoramaPanel({
 }: ViewfinderPanoramaPanelProps) {
   const t = useT()
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
-  const [assemblageInfoOpen, setAssemblageInfoOpen] = useState(false)
   const open = openProp ?? uncontrolledOpen
   const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
     const value = typeof next === 'function' ? next(open) : next
@@ -94,7 +89,6 @@ export function ViewfinderPanoramaPanel({
   }
   const rootRef = useRef<HTMLDivElement | null>(null)
   const panelId = useId()
-  const assemblageInfoId = `${panelId}-assemblage-info`
 
   const maxColumns = maxPanoramaCountForCoverage(
     opticalHFovDeg,
@@ -426,65 +420,6 @@ export function ViewfinderPanoramaPanel({
             })
           }
         />
-      </div>
-
-      <div className="vf-camera-pop__field">
-        <div className="vf-pano-pop__assemblage-head">
-          <label
-            className="vf-camera-pop__label"
-            htmlFor={`${panelId}-assemblage`}
-          >
-            {t('viewfinder.pano.assemblage')}
-          </label>
-          <button
-            type="button"
-            className={
-              assemblageInfoOpen
-                ? 'vf-pano-pop__info is-open'
-                : 'vf-pano-pop__info'
-            }
-            aria-expanded={assemblageInfoOpen}
-            aria-controls={assemblageInfoId}
-            title={t('viewfinder.pano.assemblageDiff')}
-            aria-label={t('viewfinder.pano.assemblageExplain')}
-            onClick={() => setAssemblageInfoOpen((value) => !value)}
-          >
-            <InfoIcon size={14} />
-          </button>
-        </div>
-        <select
-          id={`${panelId}-assemblage`}
-          className="vf-pano-select"
-          aria-label={t('viewfinder.pano.assemblageModeAria')}
-          value={plan.projectionMode}
-          onChange={(event) =>
-            patch({
-              projectionMode: event.target.value as PanoramaProjectionMode,
-              enabled: true,
-            })
-          }
-        >
-          {PANORAMA_PROJECTION_MODES.map((mode) => (
-            <option key={mode} value={mode}>
-              {panoramaProjectionLabel(mode)}
-            </option>
-          ))}
-        </select>
-        {assemblageInfoOpen ? (
-          <div id={assemblageInfoId} className="vf-pano-pop__assemblage-info">
-            <p>
-              <strong>{t('viewfinder.pano.infoOpticalLabel')}</strong>{' '}
-              {t('viewfinder.pano.infoOptical')}
-            </p>
-            <p>
-              <strong>{t('viewfinder.pano.infoSphericalLabel')}</strong>{' '}
-              {t('viewfinder.pano.infoSpherical')}
-            </p>
-            <p className="vf-pano-pop__assemblage-tip">
-              {t('viewfinder.pano.infoTip')}
-            </p>
-          </div>
-        ) : null}
       </div>
 
       <div className="vf-camera-pop__field">

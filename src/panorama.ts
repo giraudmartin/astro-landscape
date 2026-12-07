@@ -1,23 +1,10 @@
-import { t } from './i18n'
-
 /** Panorama planner — multi-shot grid with frame overlap (photographer style). */
 
 /**
- * How each shot is projected onto the landscape:
- * - optical: real tripod model — each shot = camera FOV frustum at that aim
- * - spherical: constant-yaw / constant-pitch patch on the sky sphere
+ * Tripod model: each shot is the camera FOV frustum at that aim.
+ * Legacy `spherical` (az/alt cells) and `opticalDense` both migrate here.
  */
-export type PanoramaProjectionMode = 'optical' | 'spherical'
-
-export const PANORAMA_PROJECTION_MODES: readonly PanoramaProjectionMode[] = [
-  'optical',
-  'spherical',
-] as const
-
-/** Localized projection-mode label (call at render time). */
-export function panoramaProjectionLabel(mode: PanoramaProjectionMode): string {
-  return t(`viewfinder.pano.proj.${mode}`)
-}
+export type PanoramaProjectionMode = 'optical'
 
 export type PanoramaPlan = {
   enabled: boolean
@@ -53,14 +40,15 @@ export const PANORAMA_COVERAGE_MAX_DEG = 360
 /** Max covered FOV vertically (horizon → zenith → opposite, ~hemisphere pair). */
 export const PANORAMA_VERTICAL_COVERAGE_MAX_DEG = 180
 
+/**
+ * Stored plans, settings, and thumbs may still say `spherical` or `opticalDense`.
+ * Both were the tripod frustum (dense was the same path after mesh densify).
+ * Every stored value is optical now.
+ */
 export function normalizePanoramaProjectionMode(
-  value: unknown,
+  _value: unknown,
 ): PanoramaProjectionMode {
-  // Legacy « optique dense » was the same frustum path after mesh densify.
-  if (value === 'opticalDense') return 'optical'
-  return PANORAMA_PROJECTION_MODES.includes(value as PanoramaProjectionMode)
-    ? (value as PanoramaProjectionMode)
-    : DEFAULT_PANORAMA_PLAN.projectionMode
+  return 'optical'
 }
 
 export function clampPanoramaOverlap(percent: number): number {

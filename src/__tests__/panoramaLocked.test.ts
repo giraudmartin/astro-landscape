@@ -31,4 +31,28 @@ describe('locked panorama', () => {
     expect(range.pitchEndDeg).toBeGreaterThanOrEqual(-89)
     expect(range.pitchStartDeg - range.pitchEndDeg).toBeCloseTo(6 * 11.2)
   })
+
+  it('draws a legacy spherical plan with the optical frustum', () => {
+    const previous = getStageProjection()
+    try {
+      setStageProjection('rectilinear')
+      const html = renderToStaticMarkup(PhotoFrameOverlay({
+        stageW: 1440, stageH: 900, stageVfovDeg: 110,
+        opticalHfovDeg: 84, opticalVfovDeg: 62,
+        orientation: 'landscape', frameMode: 'pano',
+        panorama: {
+          ...DEFAULT_PANORAMA_PLAN,
+          columns: 2,
+          rows: 1,
+          projectionMode: 'spherical' as unknown as 'optical',
+        },
+        worldLock: { locked: true, lockYawDeg: 0, lockPitchDeg: 0,
+          lookYawDeg: 0, lookPitchDeg: 0 },
+      }))
+      expect(html).toContain('<polyline')
+      expect(html).toContain('<polygon')
+    } finally {
+      setStageProjection(previous)
+    }
+  })
 })

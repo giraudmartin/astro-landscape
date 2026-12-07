@@ -882,22 +882,6 @@ export const en = {
       maxV: 'Vertical coverage limited to 180°',
       overlap: 'Overlap',
       overlapAria: 'Overlap between shots',
-      assemblage: 'Stitching',
-      assemblageExplain: 'Explain the stitching modes',
-      assemblageDiff: 'Difference between stitching modes',
-      assemblageModeAria: 'Panorama stitching mode',
-      proj: {
-        optical: 'Optical (tripod)',
-        spherical: 'Spherical (az/alt)',
-      },
-      infoOpticalLabel: 'Optical (tripod)',
-      infoOptical:
-        'Each frame = what the camera really sees (the sensor). Useful to check where a photo lands. In stereographic it warps at the edges: expected, not a bug.',
-      infoSphericalLabel: 'Spherical (az/alt)',
-      infoSpherical:
-        'Regular cells on the sky sphere. Easier to read when setting columns, rows and overlap.',
-      infoTip:
-        'Tip: plan in spherical mode, check an area in optical mode if needed.',
       display: 'Display',
       frames: 'Frames',
       framesTitle: 'Show or hide the tile frames',

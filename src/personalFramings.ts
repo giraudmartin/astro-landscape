@@ -16,6 +16,7 @@ import {
 } from './lensFov'
 import {
   DEFAULT_PANORAMA_PLAN,
+  normalizePanoramaProjectionMode,
   type PanoramaPlan,
 } from './panorama'
 import {
@@ -376,7 +377,12 @@ function normalizeViewSnapshot(value: unknown): FramingViewSnapshot {
       : base.sensorFormat
   let panorama: PanoramaPlan | null = null
   if (row.panorama && typeof row.panorama === 'object') {
-    panorama = { ...DEFAULT_PANORAMA_PLAN, ...(row.panorama as PanoramaPlan) }
+    const stored = row.panorama as PanoramaPlan
+    panorama = {
+      ...DEFAULT_PANORAMA_PLAN,
+      ...stored,
+      projectionMode: normalizePanoramaProjectionMode(stored.projectionMode),
+    }
   }
   let timelapse: TimelapsePlan | null = null
   if (row.timelapse && typeof row.timelapse === 'object') {

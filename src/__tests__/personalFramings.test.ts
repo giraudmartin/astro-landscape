@@ -88,6 +88,34 @@ describe('personalFramings naming', () => {
       framingTypeBadgeLabel({ ...view, frameMode: 'pano', panorama: null }),
     ).toBe('Pano')
   })
+
+  it('stores a legacy spherical panorama as optical', () => {
+    const saved = createPersonalFraming({
+      name: 'Mosaïque',
+      lat: 28.7,
+      lon: -17.8,
+      peakUtc: '2026-12-11T22:40:00.000Z',
+      peakLocal: '2026-12-11T22:40:00',
+      localDate: '2026-12-11',
+      spotId: 's1',
+      spotName: 'Andenes',
+      view: {
+        ...view,
+        frameMode: 'pano',
+        panorama: {
+          enabled: true,
+          columns: 4,
+          rows: 2,
+          overlapPercent: 30,
+          showOverlap: true,
+          showFrames: true,
+          projectionMode: 'spherical' as unknown as 'optical',
+        },
+      },
+    })
+    expect(saved.view.panorama?.projectionMode).toBe('optical')
+    expect(saved.view.panorama?.columns).toBe(4)
+  })
 })
 
 describe('personalFramings night grouping', () => {

@@ -891,22 +891,6 @@ export const fr = {
       maxV: 'Couverture verticale limitée à 180°',
       overlap: 'Recouvrement',
       overlapAria: 'Recouvrement entre vues',
-      assemblage: 'Assemblage',
-      assemblageExplain: 'Expliquer les modes d’assemblage',
-      assemblageDiff: 'Différence entre les modes d’assemblage',
-      assemblageModeAria: 'Mode d’assemblage panorama',
-      proj: {
-        optical: 'Optique (trépied)',
-        spherical: 'Sphérique (az/alt)',
-      },
-      infoOpticalLabel: 'Optique (trépied)',
-      infoOptical:
-        'Chaque cadre = ce que voit vraiment l’appareil (le capteur). Utile pour vérifier où tombe une photo. En stéréo, ça se tord sur les bords : normal, pas un bug.',
-      infoSphericalLabel: 'Sphérique (az/alt)',
-      infoSpherical:
-        'Cases régulières sur la boule ciel. Plus facile à lire pour régler colonnes, lignes et overlap.',
-      infoTip:
-        'Astuce : règle le plan en sphérique, vérifie une zone en optique si besoin.',
       display: 'Affichage',
       frames: 'Cadres',
       framesTitle: 'Afficher ou masquer les cadres des tuiles',

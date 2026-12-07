@@ -16,6 +16,7 @@ import {
   type PanoStripJob,
   type PanoStripSlice,
 } from './panoStrip'
+import type { PanoStripView } from './panoStripView'
 import {
   getStageProjection,
   setStageProjection,
@@ -111,12 +112,40 @@ void main() {
 }
 `
 
+/** Screen window. Master v = 0 is −40°, v = 1 is +90° (top of the target). */
+const PRESENT_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D uMaster;
+uniform float uCenterAz;
+uniform float uSpan;
+uniform float uTanTop;
+uniform float uTanBot;
+varying vec2 vUv;
+
+void main() {
+  float tanAlt = mix(uTanBot, uTanTop, vUv.y);
+  float altDeg = atan(tanAlt) * 57.295779513;
+  if (altDeg < -40.0 || altDeg > 78.0) discard;
+  float v = (altDeg + 40.0) / 130.0;
+  float az = uCenterAz + (vUv.x - 0.5) * uSpan;
+  float u = fract(az / 6.28318530718);
+  gl_FragColor = texture2D(uMaster, vec2(u, v));
+}
+`
+
 export type PanoStripPass = {
   target: THREE.WebGLRenderTarget
   /** Longest side of a slice target. */
   maxSliceSide: number
   clear: () => void
-  renderSlice: (scene: THREE.Scene, eye: THREE.Vector3, slice: PanoStripSlice) => void
+  renderSlice: (
+    scene: THREE.Scene,
+    eye: THREE.Vector3,
+    slice: PanoStripSlice,
+    ppd?: number,
+  ) => void
+  /** Blit the master into the screen. Does not render the scene. */
+  present: (view: PanoStripView, viewportW: number, viewportH: number) => void
   dispose: () => void
 }
 
@@ -174,7 +203,31 @@ export function createPanoStripPass(
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const clear = new THREE.Color()
 
-  const renderSlice = (scene: THREE.Scene, eye: THREE.Vector3, slice: PanoStripSlice) => {
+  const presentUniforms = {
+    uMaster: { value: strip.texture },
+    uCenterAz: { value: 0 },
+    uSpan: { value: Math.PI * 2 },
+    uTanTop: { value: 1 },
+    uTanBot: { value: -1 },
+  }
+  const presentMat = new THREE.ShaderMaterial({
+    uniforms: presentUniforms,
+    vertexShader: COMPOSITE_VERT,
+    fragmentShader: PRESENT_FRAG,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  })
+  const presentQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), presentMat)
+  const presentScene = new THREE.Scene()
+  presentScene.add(presentQuad)
+
+  const renderSlice = (
+    scene: THREE.Scene,
+    eye: THREE.Vector3,
+    slice: PanoStripSlice,
+    ppd?: number,
+  ) => {
     const prevTarget = renderer.getRenderTarget()
     const prevAuto = renderer.autoClear
     renderer.getClearColor(clear)
@@ -182,7 +235,7 @@ export function createPanoStripPass(
     try {
       withRectilinearProjection(() => {
         aimSliceCamera(sliceCam, eye, slice)
-        const size = sliceTargetSize(slice, job.ppd, maxSliceSide)
+        const size = sliceTargetSize(slice, ppd ?? job.ppd, maxSliceSide)
         if (sliceTarget.width !== size.width || sliceTarget.height !== size.height) {
           sliceTarget.setSize(size.width, size.height)
         }
@@ -223,11 +276,34 @@ export function createPanoStripPass(
       renderer.setRenderTarget(prev)
     },
     renderSlice,
+    present: (view, viewportW, viewportH) => {
+      if (viewportW < 2 || viewportH < 2) return
+      const pxPerTan = view.pxPerDeg / D2R
+      const halfTan = viewportH / 2 / pxPerTan
+      presentUniforms.uCenterAz.value = view.centerAzDeg * D2R
+      presentUniforms.uSpan.value = (viewportW / view.pxPerDeg) * D2R
+      presentUniforms.uTanTop.value = view.centerTan + halfTan
+      presentUniforms.uTanBot.value = view.centerTan - halfTan
+      const prevTarget = renderer.getRenderTarget()
+      const prevAuto = renderer.autoClear
+      renderer.getClearColor(clear)
+      const prevAlpha = renderer.getClearAlpha()
+      renderer.autoClear = true
+      renderer.setRenderTarget(null)
+      renderer.setClearColor(0x000000, 1)
+      renderer.clear(true, true, false)
+      renderer.render(presentScene, quadCam)
+      renderer.autoClear = prevAuto
+      renderer.setClearColor(clear, prevAlpha)
+      renderer.setRenderTarget(prevTarget)
+    },
     dispose: () => {
       strip.dispose()
       sliceTarget.dispose()
       material.dispose()
       quad.geometry.dispose()
+      presentMat.dispose()
+      presentQuad.geometry.dispose()
     },
   }
 }

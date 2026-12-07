@@ -9,9 +9,21 @@ import { j2000ToNasaMapDirection } from './celestialVectors'
 import { subscribeLocale } from './i18n'
 import { stelProjectEye } from './stelProjector'
 
+export type ConstellationAltAz = {
+  /** Figure name key. Display text comes from the constellation catalog. */
+  name: string
+  azimuthDeg: number
+  altitudeDeg: number
+}
+
 export type ConstellationHtmlLabelsHandle = {
   setVisible: (visible: boolean) => void
   setOpacity: (opacity: number) => void
+  /**
+   * Altitude and azimuth of each figure, from the same centroids as the HTML
+   * names. No mesh raycast and no screen projection.
+   */
+  readAltAz: (celestialRoot: THREE.Object3D) => ConstellationAltAz[]
   /**
    * Project sky centroids into the viewfinder with the same stel math as the
    * stick figures. Uses real HTML/CSS so typography matches Paysage / Ciel.
@@ -127,6 +139,27 @@ export function createConstellationHtmlLabels(
   applyOpacity()
 
   return {
+    readAltAz: (celestialRoot) => {
+      celestialRoot.updateWorldMatrix(true, false)
+      celestialRoot.getWorldPosition(_camPos)
+      const out: ConstellationAltAz[] = []
+      for (const a of anchors) {
+        _world.copy(a.local).applyMatrix4(celestialRoot.matrixWorld)
+        _dir.copy(_world).sub(_camPos)
+        const dist = _dir.length()
+        if (dist < 1e-3) continue
+        _dir.multiplyScalar(1 / dist)
+        if (_dir.y < 0.012) continue
+        const altitudeDeg = Math.asin(Math.min(1, Math.max(-1, _dir.y))) * (180 / Math.PI)
+        const azimuthDeg = Math.atan2(_dir.x, -_dir.z) * (180 / Math.PI)
+        out.push({
+          name: a.name,
+          altitudeDeg,
+          azimuthDeg: azimuthDeg < 0 ? azimuthDeg + 360 : azimuthDeg,
+        })
+      }
+      return out
+    },
     setVisible: (visible) => {
       visibleWanted = visible
       layer.style.visibility = visible ? 'visible' : 'hidden'

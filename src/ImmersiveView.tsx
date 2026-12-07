@@ -114,6 +114,13 @@ import {
 } from './milkyWayNebLook'
 import { createSkyBodies } from './skyBodies'
 import { PhotoFrameOverlay } from './PhotoFrameOverlay'
+import { PanoStripOverlay, type PanoStripOverlayHandle } from './PanoStripOverlay'
+import {
+  createPanoStripSession,
+  type PanoStripSession,
+} from './panoStripSession'
+import type { PanoStripView } from './panoStripView'
+import type { ConstellationAltAz } from './constellationHtmlLabels'
 import {
   compositionGuideLabel,
   nextCompositionGuideMode,
@@ -253,7 +260,7 @@ import {
   type QaPerfApi,
   type QaPerfSamples,
 } from './qaTestHooks'
-import { onRenderRequest } from './renderInvalidation'
+import { onRenderRequest, requestRender } from './renderInvalidation'
 import { holdTileStoreWrites } from './tileStore'
 
 type MoveDir = 'up' | 'down' | 'left' | 'right'
@@ -425,6 +432,13 @@ export function ImmersiveView({
 }: ImmersiveViewProps) {
   const { t, locale } = useLocale()
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
+  const stripPhoneRef = useRef(isPhone)
+  stripPhoneRef.current = isPhone
+  const stripWantedRef = useRef(false)
+  const stripSessionRef = useRef<PanoStripSession | null>(null)
+  const stripOverlayRef = useRef<PanoStripOverlayHandle>(null)
+  const stripMarksRef = useRef<ConstellationAltAz[]>([])
+  const [stripOpen, setStripOpen] = useState(false)
   const immersiveRootRef = useRef<HTMLDivElement>(null)
   /**
    * Desktop cramped Three pane (map dock): drop bearing under the top bar,
@@ -2783,12 +2797,15 @@ export function ImmersiveView({
       b: { x: number; y: number },
     ) => Math.hypot(a.x - b.x, a.y - b.y)
 
+    let pinchStripView: PanoStripView | null = null
+    let stripPresentOnly = false
     const beginPinchFromPoints = (
       a: { x: number; y: number },
       b: { x: number; y: number },
     ): void => {
       lookPointerId = null
       pinchStartDist = pointerDist(a, b)
+      pinchStripView = stripSessionRef.current ? { ...stripSessionRef.current.view } : null
       pinchStartFov = stageFov
     }
 
@@ -2799,6 +2816,21 @@ export function ImmersiveView({
       if (pinchStartDist <= 0) return
       const dist = pointerDist(a, b)
       if (dist <= 1) return
+      const strip = stripSessionRef.current
+      if (stripWantedRef.current && strip && pinchStripView) {
+        const rect = host.getBoundingClientRect()
+        strip.zoomFrom(
+          pinchStripView,
+          dist / pinchStartDist,
+          (a.x + b.x) / 2 - rect.left,
+          (a.y + b.y) / 2 - rect.top,
+          rect.width,
+          rect.height,
+        )
+        stripPresentOnly = !strip.building
+        invalidate()
+        return
+      }
       // Spread → zoom in (narrower FOV).
       const ratio = pinchStartDist / dist
       stageFov = applyStageProjection(camera, pinchStartFov * ratio)
@@ -2876,6 +2908,14 @@ export function ImmersiveView({
       const dy = event.clientY - lastY
       lastX = event.clientX
       lastY = event.clientY
+      const strip = stripSessionRef.current
+      if (stripWantedRef.current && strip && (dx !== 0 || dy !== 0)) {
+        const rect = host.getBoundingClientRect()
+        strip.pan(dx, dy, rect.width, rect.height)
+        stripPresentOnly = !strip.building
+        invalidate()
+        return
+      }
       // Grab-the-world: drag right → look left. Gain scales with stage FOV
       // so telephoto zoom does not fling the view across the frame.
       const lookGain = lookDegPerPixel(stageFov)
@@ -2917,6 +2957,21 @@ export function ImmersiveView({
 
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
+      const strip = stripSessionRef.current
+      if (stripWantedRef.current && strip) {
+        const rect = host.getBoundingClientRect()
+        const factor = event.deltaY > 0 ? 1 / 1.12 : 1.12
+        strip.zoomAt(
+          factor,
+          event.clientX - rect.left,
+          event.clientY - rect.top,
+          rect.width,
+          rect.height,
+        )
+        stripPresentOnly = !strip.building
+        invalidate()
+        return
+      }
       const factor = event.deltaY > 0 ? 1.12 : 0.9
       stageFov = applyStageProjection(camera, stageFov * factor)
       stageVfovLiveRef.current = stageFov
@@ -3248,6 +3303,23 @@ export function ImmersiveView({
         raf = 0
         return
       }
+      // Scroll and zoom only blit the strip. They must not re-render the scene.
+      const stripNow = stripSessionRef.current
+      if (
+        stripWantedRef.current &&
+        stripNow &&
+        !stripNow.building &&
+        stripPresentOnly
+      ) {
+        stripPresentOnly = false
+        const viewW = host.clientWidth
+        const viewH = host.clientHeight
+        stripNow.present(viewW, viewH)
+        stripOverlayRef.current?.sync(stripNow.view, viewW, viewH, stripMarksRef.current)
+        if (QA_HOOKS_ENABLED) qaRenders += 1
+        raf = 0
+        return
+      }
       // Leave room for CPU/GPU overlap, but don't queue several expensive
       // views of an orientation the user has already rotated away from.
       if (pendingVolumeFrames.length === 2) {
@@ -3324,7 +3396,10 @@ export function ImmersiveView({
       const skyPhaseSec = performance.now() * 0.001
       sky.material.uniforms.uAirglowTime.value = skyPhaseSec
       // A pan changes orientation only. Leave its frames to the renderer.
-      const adapt = QA_HOOKS_ENABLED && qaAdaptOff ? null : adaptTerrain
+      const adapt =
+        (QA_HOOKS_ENABLED && qaAdaptOff) || stripWantedRef.current
+          ? null
+          : adaptTerrain
       let adaptBusy = false
       if (adapt && (walking || (lookPointerId == null && walkTime - lastPanAt > 250))) {
         adaptBusy = adapt(camera.position.x, camera.position.y, camera.position.z)
@@ -3371,6 +3446,7 @@ export function ImmersiveView({
           width: host.clientWidth,
           height: host.clientHeight,
         },
+        projectLabels: !stripWantedRef.current,
         // Height-field samples only — Mesh raycasts on the DEM (d1699d4) made
         // night frames take tens of seconds with constellations on.
         terrainOccluded: (origin, dir, maxDist) => {
@@ -3396,6 +3472,46 @@ export function ImmersiveView({
         camera,
         showTrajectories: skyTogglesRef.current.showTrajectories,
       })
+
+      if (stripWantedRef.current) {
+        if (!stripSessionRef.current) {
+          stripSessionRef.current = createPanoStripSession({
+            renderer,
+            quality: terrainQuality,
+            phone: stripPhoneRef.current,
+            startAzimuthDeg: yaw,
+            eye: camera.position,
+          })
+        }
+        const session = stripSessionRef.current
+        stripMarksRef.current = skyToggles.showConstellations
+          ? nightSky.constellationAltAz()
+          : []
+        const viewW = host.clientWidth
+        const viewH = host.clientHeight
+        const more = session.frame(scene, viewW, viewH)
+        stripOverlayRef.current?.sync(
+          session.view,
+          viewW,
+          viewH,
+          stripMarksRef.current,
+        )
+        if (QA_HOOKS_ENABLED) {
+          qaRenders += 1
+          qaKeepAwake = more ? 'strip' : ''
+        }
+        if (more) {
+          raf = window.requestAnimationFrame(tick)
+          return
+        }
+        raf = 0
+        return
+      }
+      if (stripSessionRef.current) {
+        stripSessionRef.current.dispose()
+        stripSessionRef.current = null
+        stripMarksRef.current = []
+      }
 
       const urlAtlas =
         import.meta.env.DEV &&
@@ -3667,6 +3783,8 @@ export function ImmersiveView({
       sky.lightPollutionMaterial.dispose()
       sky.zodiacalMaterial.dispose()
       sky.lightPollutionProfile.dispose()
+      stripSessionRef.current?.dispose()
+      stripSessionRef.current = null
       nightSky.dispose()
       skyBodies.dispose()
       localHaloGen += 1
@@ -4004,6 +4122,7 @@ export function ImmersiveView({
         movePadShown ? 'immersive--move-pad' : '',
         chromeAdapted ? 'immersive--chrome-adapted' : '',
         timelapsePreviewActive ? 'immersive--tlapse-playing' : '',
+        stripOpen ? 'immersive--strip' : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -4016,6 +4135,16 @@ export function ImmersiveView({
         }
       >
         <div ref={hostRef} className="immersive__canvas" />
+        <PanoStripOverlay
+          ref={stripOverlayRef}
+          visible={stripOpen}
+          cardinals={{
+            n: t('immersive.panoStrip.cardinalN'),
+            e: t('immersive.panoStrip.cardinalE'),
+            s: t('immersive.panoStrip.cardinalS'),
+            w: t('immersive.panoStrip.cardinalW'),
+          }}
+        />
         <PhotoFrameOverlay
           stageW={size.w}
           stageH={size.h}
@@ -4350,6 +4479,37 @@ export function ImmersiveView({
             onClick={() => setShowAzimuthGrid((v) => !v)}
           >
             <AzimuthGridIcon />
+          </button>
+          <button
+            type="button"
+            className={
+              stripOpen
+                ? 'moon-preview-hud-tool is-active'
+                : 'moon-preview-hud-tool'
+            }
+            aria-pressed={stripOpen}
+            title={t(stripOpen ? 'immersive.panoStrip.back' : 'immersive.panoStrip.show')}
+            aria-label={t(stripOpen ? 'immersive.panoStrip.back' : 'immersive.panoStrip.show')}
+            onClick={() => {
+              const next = !stripWantedRef.current
+              stripWantedRef.current = next
+              setStripOpen(next)
+              requestRender()
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <rect
+                x="1.5"
+                y="4"
+                width="13"
+                height="8"
+                rx="1.2"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.2"
+              />
+              <path d="M2 8.2h12" stroke="currentColor" strokeWidth="1" />
+            </svg>
           </button>
         </div>
       </div>

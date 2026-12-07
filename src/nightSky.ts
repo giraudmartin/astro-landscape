@@ -2,7 +2,10 @@ import * as THREE from 'three'
 import { Observer, Rotation_EQJ_HOR } from 'astronomy-engine'
 import { CELESTIAL_SKY_DISTANCE_M } from './celestialRender'
 import { createCelestialVectorLayers } from './celestialVectors'
-import { createConstellationHtmlLabels } from './constellationHtmlLabels'
+import {
+  createConstellationHtmlLabels,
+  type ConstellationAltAz,
+} from './constellationHtmlLabels'
 import { createHorizonAzimuthGrid } from './horizonAzimuthGrid'
 import { requestRender } from './renderInvalidation'
 import {
@@ -152,7 +155,14 @@ export type NightSkyHandle = {
       dir: THREE.Vector3,
       maxDist: number,
     ) => boolean
+    /**
+     * HTML names follow the live camera. The panorama strip places them
+     * itself, from altitude and azimuth, so it turns this off.
+     */
+    projectLabels?: boolean
   }) => void
+  /** Figure centroids in local altitude / azimuth. Empty if labels were not mounted. */
+  constellationAltAz: () => ConstellationAltAz[]
   dispose: () => void
 }
 
@@ -338,6 +348,7 @@ export function createNightSky(opts?: {
 
   return {
     root,
+    constellationAltAz: () => htmlLabels?.readAltAz(celestialLayers) ?? [],
     update: ({
       utcMs,
       lat,
@@ -365,6 +376,7 @@ export function createNightSky(opts?: {
       lightPollutionMilkyWayMul = 1,
       viewSize,
       terrainOccluded,
+      projectLabels = true,
     }) => {
       if (disposed) return
       root.position.copy(camera.position)
@@ -428,9 +440,10 @@ export function createNightSky(opts?: {
       vectorLayers.setGridVisible(nightOn && showCelestialGrid)
 
       if (htmlLabels) {
-        htmlLabels.setVisible(constellationsOn)
+        const showLabels = projectLabels && constellationsOn
+        htmlLabels.setVisible(showLabels)
         htmlLabels.setOpacity(layerOpacity)
-        if (constellationsOn) {
+        if (showLabels) {
           const w = viewSize?.width ?? 0
           const h = viewSize?.height ?? 0
           htmlLabels.update({

@@ -1,0 +1,116 @@
+/**
+ * Builds the strip one or two slices at a time, then blits the same texture
+ * for scroll and zoom. The previous picture stays up: draft and sharp write
+ * the same master, and nothing here clears it once the first slice has landed.
+ */
+import * as THREE from 'three'
+import {
+  createPanoStripBuild,
+  panoStripSlicesPerFrame,
+  takePanoStripSlices,
+  type PanoStripBuild,
+} from './panoStrip'
+import { createPanoStripPass, type PanoStripPass } from './panoStripPass'
+import type { TerrainQuality } from './terrainQuality'
+import {
+  fitPanoStripView,
+  panPanoStripView,
+  zoomPanoStripView,
+  type PanoStripView,
+} from './panoStripView'
+
+export type PanoStripSession = {
+  readonly view: PanoStripView
+  readonly building: boolean
+  /** Take this frame's slices (if any) and blit. True while slices remain. */
+  frame: (scene: THREE.Scene, viewportW: number, viewportH: number) => boolean
+  present: (viewportW: number, viewportH: number) => void
+  pan: (dxPx: number, dyPx: number, viewportW: number, viewportH: number) => void
+  zoomAt: (
+    factor: number,
+    xPx: number,
+    yPx: number,
+    viewportW: number,
+    viewportH: number,
+  ) => void
+  /** Pinch: `factor` is applied to `start`, not to the live view. */
+  zoomFrom: (
+    start: PanoStripView,
+    factor: number,
+    xPx: number,
+    yPx: number,
+    viewportW: number,
+    viewportH: number,
+  ) => void
+  dispose: () => void
+}
+
+export function createPanoStripSession(input: {
+  renderer: THREE.WebGLRenderer
+  quality: TerrainQuality
+  phone: boolean
+  startAzimuthDeg: number
+  eye: THREE.Vector3
+}): PanoStripSession {
+  let build: PanoStripBuild = createPanoStripBuild({
+    quality: input.quality,
+    phone: input.phone,
+    startAzimuthDeg: input.startAzimuthDeg,
+  })
+  const pass: PanoStripPass = createPanoStripPass(
+    input.renderer,
+    build.sharp,
+    input.phone ? 512 : 768,
+  )
+  pass.clear()
+  const eye = input.eye.clone()
+  let view = fitPanoStripView(1, 1, input.startAzimuthDeg)
+  let fitted = false
+  const budget = panoStripSlicesPerFrame(input.phone)
+
+  const ensureFit = (viewportW: number, viewportH: number) => {
+    if (fitted || viewportW < 2 || viewportH < 2) return
+    view = fitPanoStripView(viewportW, viewportH, view.centerAzDeg)
+    fitted = true
+  }
+
+  const ppdFor = (slice: (typeof build.draft.slices)[number]): number =>
+    build.draft.slices.includes(slice) ? build.draft.ppd : build.sharp.ppd
+
+  return {
+    get view() {
+      return view
+    },
+    get building() {
+      return build.phase !== 'done'
+    },
+    frame: (scene, viewportW, viewportH) => {
+      ensureFit(viewportW, viewportH)
+      if (build.phase !== 'done') {
+        const taken = takePanoStripSlices(build, budget)
+        build = taken.build
+        for (const slice of taken.slices) {
+          pass.renderSlice(scene, eye, slice, ppdFor(slice))
+        }
+      }
+      pass.present(view, viewportW, viewportH)
+      return build.phase !== 'done'
+    },
+    present: (viewportW, viewportH) => {
+      ensureFit(viewportW, viewportH)
+      pass.present(view, viewportW, viewportH)
+    },
+    pan: (dxPx, dyPx, _viewportW, viewportH) => {
+      view = panPanoStripView(view, dxPx, dyPx, viewportH)
+    },
+    zoomAt: (factor, xPx, yPx, viewportW, viewportH) => {
+      view = zoomPanoStripView(view, factor, xPx, yPx, viewportW, viewportH)
+    },
+    zoomFrom: (start, factor, xPx, yPx, viewportW, viewportH) => {
+      view = zoomPanoStripView(start, factor, xPx, yPx, viewportW, viewportH)
+    },
+    dispose: () => {
+      pass.dispose()
+    },
+  }
+}

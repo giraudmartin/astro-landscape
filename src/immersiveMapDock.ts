@@ -11,7 +11,7 @@ import {
   type LayerSpecification,
   type LngLat,
   type LngLatLike,
-  type Map,
+  type Map as MapLibreMap,
   type MapMouseEvent,
   type MapTouchEvent,
 } from 'maplibre-gl'
@@ -135,8 +135,8 @@ const FREE_ZONE_VARS = [
 const EARTH_CIRCUMFERENCE_M = 40_075_016.686
 const M_PER_DEG_LAT = 111_320
 
-type PaintProp = Parameters<Map['setPaintProperty']>[1]
-type PaintValue = Parameters<Map['setPaintProperty']>[2]
+type PaintProp = Parameters<MapLibreMap['setPaintProperty']>[1]
+type PaintValue = Parameters<MapLibreMap['setPaintProperty']>[2]
 
 const SNAPSHOT_PAINT: Array<[layer: string, prop: PaintProp]> = [
   ['imagery', 'raster-brightness-min'],
@@ -165,8 +165,8 @@ type MapStateSnapshot = {
   bearing: number
   padding: DockPadding
   maxPitch: number
-  terrain: ReturnType<Map['getTerrain']>
-  projection: ReturnType<Map['getProjection']>
+  terrain: ReturnType<MapLibreMap['getTerrain']>
+  projection: ReturnType<MapLibreMap['getProjection']>
   handlers: Record<string, boolean>
   rotation: { touch: boolean; keyboard: boolean }
   paint: Array<[string, PaintProp, unknown]>
@@ -578,7 +578,7 @@ export function groupSkyLegend(sky: DockSkyOverlay): {
   return { groups, reliefPending, hasReliefClock }
 }
 
-function whenStyleReady(map: Map, fn: () => void): () => void {
+function whenStyleReady(map: MapLibreMap, fn: () => void): () => void {
   if (map.isStyleLoaded()) {
     fn()
     return () => {}
@@ -612,7 +612,7 @@ function whenStyleReady(map: Map, fn: () => void): () => void {
 }
 
 export function attachImmersiveMapDock(
-  map: Map,
+  map: MapLibreMap,
   initialLayout: MapDockLayout,
   opts: ImmersiveMapDockOptions,
 ): ImmersiveMapDockHandle {
@@ -636,7 +636,10 @@ export function attachImmersiveMapDock(
   let terrainLabel: TerrainLabelEntry | null = null
   let terrainObstacles: RectLike[] = []
 
-  const dockHost = () => map.getContainer().closest('.map-host')
+  const dockHost = (): HTMLElement | null => {
+    const host = map.getContainer().closest('.map-host')
+    return host instanceof HTMLElement ? host : null
+  }
 
   /**
    * Cover the canvas: never flash the globe / starfield in the dock.

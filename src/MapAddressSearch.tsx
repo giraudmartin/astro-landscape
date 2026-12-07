@@ -12,6 +12,10 @@ import {
 import { createPortal } from 'react-dom'
 import { searchAddresses, type AddressSearchResult } from './addressSearch'
 import { useLocale, useT } from './i18n'
+import {
+  readRecentAddressSearches,
+  rememberRecentAddressSearch,
+} from './mapAddressSearchRecent'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 import {
   phoneSheetPlacement,
@@ -44,6 +48,7 @@ export function MapAddressSearch({
 
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<AddressSearchResult[]>([])
+  const [recent, setRecent] = useState<AddressSearchResult[]>([])
   const [activeIndex, setActiveIndex] = useState(-1)
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>(
     'idle',
@@ -141,7 +146,9 @@ export function MapAddressSearch({
       setResults([])
       setActiveIndex(-1)
       setStatus('idle')
+      return
     }
+    setRecent(readRecentAddressSearches())
   }, [open])
 
   useEffect(() => {
@@ -187,24 +194,32 @@ export function MapAddressSearch({
     }
   }, [open, query, locale])
 
+  const trimmedQuery = query.trim()
+  const showRecent =
+    status === 'idle' &&
+    trimmedQuery.length < MIN_QUERY_LENGTH &&
+    recent.length > 0
+  const listItems = showRecent ? recent : results
+
   const choose = (result: AddressSearchResult) => {
+    setRecent(rememberRecentAddressSearch(result))
     onSelect(result)
     onOpenChange(false)
   }
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
-    if (activeIndex >= 0 && results[activeIndex]) {
-      choose(results[activeIndex])
+    if (activeIndex >= 0 && listItems[activeIndex]) {
+      choose(listItems[activeIndex])
       return
     }
-    if (results[0]) choose(results[0])
+    if (listItems[0]) choose(listItems[0])
   }
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      setActiveIndex((i) => Math.min(i + 1, results.length - 1))
+      setActiveIndex((i) => Math.min(i + 1, listItems.length - 1))
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
       setActiveIndex((i) => Math.max(i - 1, -1))
@@ -311,11 +326,21 @@ export function MapAddressSearch({
           {t('common.searchNoResults')}
         </p>
       ) : null}
-      {results.length > 0 ? (
+      {listItems.length > 0 ? (
         <div className="map-address-search__results">
-          <ul id={listId} className="map-address-search__list" role="listbox">
-            {results.map((result, index) => (
-              <li key={`${result.lat}-${result.lon}-${index}`}>
+          {showRecent ? (
+            <p className="map-address-search__section-label" id={`${listId}-recent`}>
+              {t('map.searchRecent')}
+            </p>
+          ) : null}
+          <ul
+            id={listId}
+            className="map-address-search__list"
+            role="listbox"
+            aria-labelledby={showRecent ? `${listId}-recent` : undefined}
+          >
+            {listItems.map((result, index) => (
+              <li key={`${result.lat}-${result.lon}-${result.label}-${index}`}>
                 <button
                   type="button"
                   id={`${listId}-${index}`}

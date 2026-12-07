@@ -273,6 +273,7 @@ export const fr = {
     searchPlaceholder: 'Rechercher un lieu…',
     searchLoading: 'Recherche…',
     searchError: 'Erreur de recherche',
+    searchRecent: 'Récents',
     searchDismissHandle: 'Glisser vers le bas pour fermer la recherche',
     zoomAria: 'Zoom carte',
     zoomIn: 'Zoomer la carte',

@@ -271,6 +271,7 @@ export const en = {
     searchPlaceholder: 'Search for a place…',
     searchLoading: 'Searching…',
     searchError: 'Search error',
+    searchRecent: 'Recent',
     searchDismissHandle: 'Swipe down to close search',
     zoomAria: 'Map zoom',
     zoomIn: 'Zoom in',

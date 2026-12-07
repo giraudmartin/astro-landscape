@@ -1520,6 +1520,17 @@ html.is-rail-resizing .my-events-rail {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
+.map-address-search__section-label {
+  margin: 0;
+  padding: 10px 12px 2px;
+  color: rgba(255, 255, 255, 0.52);
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
 .map-address-search__list {
   list-style: none;
   margin: 0;
@@ -11636,7 +11647,8 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   }
 
   .map-address-search--sheet .map-address-search__form,
-  .map-address-search--sheet .map-address-search__hint {
+  .map-address-search--sheet .map-address-search__hint,
+  .map-address-search--sheet .map-address-search__section-label {
     flex: 0 0 auto;
   }
 

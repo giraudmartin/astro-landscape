@@ -11,6 +11,7 @@ import {
   type PanoStripBuild,
 } from './panoStrip'
 import { createPanoStripPass, type PanoStripPass } from './panoStripPass'
+import type { NightSkyHandle } from './nightSky'
 import type { TerrainQuality } from './terrainQuality'
 import {
   fitPanoStripView,
@@ -22,6 +23,7 @@ import {
 export type PanoStripSession = {
   readonly view: PanoStripView
   readonly building: boolean
+  refreshTerrain: (eye: THREE.Vector3) => void
   /** Take this frame's slices (if any) and blit. True while slices remain. */
   frame: (scene: THREE.Scene, viewportW: number, viewportH: number) => boolean
   present: (viewportW: number, viewportH: number) => void
@@ -48,6 +50,7 @@ export type PanoStripSession = {
 export function createPanoStripSession(input: {
   renderer: THREE.WebGLRenderer
   renderOverlay: (camera: THREE.PerspectiveCamera) => void
+  nightSky: NightSkyHandle
   quality: TerrainQuality
   phone: boolean
   startAzimuthDeg: number
@@ -61,8 +64,9 @@ export function createPanoStripSession(input: {
   const pass: PanoStripPass = createPanoStripPass(
     input.renderer,
     build.sharp,
-    input.phone ? 512 : 768,
+    input.phone ? 512 : 1280,
     input.renderOverlay,
+    input.nightSky,
   )
   pass.clear()
   const eye = input.eye.clone()
@@ -85,6 +89,10 @@ export function createPanoStripSession(input: {
     },
     get building() {
       return build.phase !== 'done'
+    },
+    refreshTerrain: nextEye => {
+      eye.copy(nextEye)
+      build = { ...build, phase: 'sharp', cursor: 0 }
     },
     frame: (scene, viewportW, viewportH) => {
       ensureFit(viewportW, viewportH)

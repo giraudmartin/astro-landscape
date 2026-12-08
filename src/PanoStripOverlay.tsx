@@ -52,6 +52,7 @@ export const PanoStripOverlay = forwardRef<
   const azPool = useRef<Tick[]>([])
   const altPool = useRef<HTMLSpanElement[]>([])
   const labelPool = useRef<HTMLSpanElement[]>([])
+  const labelWidths = useRef(new Map<string, number>())
 
   useImperativeHandle(ref, () => ({
     sync: (view, viewportW, viewportH, marks) => {
@@ -122,11 +123,14 @@ export const PanoStripOverlay = forwardRef<
       }
 
       let labelCount = 0
+      const placed: { x: number; y: number; halfWidth: number }[] = []
       for (const mark of marks) {
         if (mark.altitudeDeg < 0.7 || mark.altitudeDeg > 78) continue
         const x = stripXForAzimuth(view, viewportW, mark.azimuthDeg)
         const y = stripYForAltitude(view, viewportH, mark.altitudeDeg)
         if (x < -80 || x > viewportW + 80 || y < -20 || y > viewportH + 20) continue
+        const name = constellationLabel(mark.name) ?? mark.name
+        let halfWidth = labelWidths.current.get(name)
         let el = labelPool.current[labelCount]
         if (!el) {
           el = document.createElement('span')
@@ -136,7 +140,16 @@ export const PanoStripOverlay = forwardRef<
         }
         el.style.display = 'block'
         el.dataset.code = mark.name
-        el.textContent = constellationLabel(mark.name) ?? mark.name
+        if (el.textContent !== name) el.textContent = name
+        if (halfWidth == null) {
+          halfWidth = el.offsetWidth / 2 + 5
+          labelWidths.current.set(name, halfWidth)
+        }
+        if (placed.some(p => Math.abs(p.y - y) < 17 && Math.abs(p.x - x) < p.halfWidth + halfWidth)) {
+          el.style.display = 'none'
+          continue
+        }
+        placed.push({ x, y, halfWidth })
         el.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`
         labelCount += 1
       }

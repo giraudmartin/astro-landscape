@@ -40,6 +40,12 @@ try {
   ]) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1,
       locale: 'en', isMobile: name === 'phone', hasTouch: name === 'phone' })
+    const shaderErrors = []
+    page.on('console', message => {
+      if (/Shader Error|VALIDATE_STATUS|GL_INVALID_OPERATION/.test(message.text())) {
+        shaderErrors.push(message.text())
+      }
+    })
     await page.addInitScript(() => {
       for (const key of ['onboarding-intro-seen-v1', 'onboarding-tour-seen-v1',
         'onboarding-immersive-tour-seen-v2', 'onboarding-seeded-v1', 'phone-terrain-low-v1']) {
@@ -61,18 +67,8 @@ try {
     await settle(page)
     const canvas = page.locator('.immersive__canvas canvas').first()
     const clean = { style: '* { visibility:hidden !important } .immersive__canvas canvas { visibility:visible !important }' }
-    // At low quality the sharp slice has 3 samples/degree. Render the
-    // reference with the same central angular pixel size so screen-space
-    // star sprites subtend the same angle in both cameras.
+    // Both cameras now draw the catalogue at display resolution.
     const referenceFov = 80
-    const boxHeight = (await canvas.boundingBox()).height
-    const referenceRatio = 2 * Math.tan(referenceFov * rad / 2) * (3 / rad) / boxHeight
-    const nativeRatio = await page.evaluate(ratio => {
-      const perf = window.__astroQaImmersive.getPerf()
-      const original = perf.snapshot().pixelRatio
-      perf.setPixelRatio(ratio)
-      return original
-    }, referenceRatio)
     const refs = new Map()
     for (const az of azimuths) {
       for (const alt of altitudes) {
@@ -97,10 +93,7 @@ try {
         }))
       }
     }
-    await page.evaluate(ratio => {
-      window.__astroQaImmersive.getPerf().setPixelRatio(ratio)
-      window.__astroQaImmersive.setLook(150, 2)
-    }, nativeRatio)
+    await page.evaluate(() => window.__astroQaImmersive.setLook(150, 2))
     await settle(page)
     await page.getByRole('button', { name: 'Show the panorama strip' }).evaluate(el => el.click())
     await page.waitForFunction(() => document.querySelector('.pano-strip-alt') &&
@@ -153,6 +146,7 @@ try {
         }
       }
     }
+    assert.deepEqual(shaderErrors, [], 'WebGL shader errors')
     await page.close()
   }
 } finally {

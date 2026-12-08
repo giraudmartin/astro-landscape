@@ -1,4 +1,4 @@
-﻿/* Design tokens shared with Photo Sightline */
+/* Design tokens shared with Photo Sightline */
 :root {
   --ui-bg: #07080c;
   --ui-text: #f4f6fb;
@@ -7551,6 +7551,10 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   user-select: none;
   text-shadow: none;
   will-change: transform;
+}
+
+.pano-strip-labels .constellation-label {
+  text-shadow: 0 1px 3px #101822;
 }
 
 .vf-proj-control__trigger.is-active .vf-proj-control__muted {

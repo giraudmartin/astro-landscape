@@ -16,6 +16,8 @@ import {
   type PanoStripJob,
   type PanoStripSlice,
 } from './panoStrip'
+import { createPanoStripStars } from './panoStripStars'
+import type { NightSkyHandle } from './nightSky'
 import type { PanoStripView } from './panoStripView'
 import {
   getStageProjection,
@@ -85,6 +87,7 @@ void main() {
 const COMPOSITE_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D uSlice;
+uniform sampler2D uSkyCoverage;
 uniform vec3 uForward;
 uniform vec3 uRight;
 uniform vec3 uUp;
@@ -108,7 +111,8 @@ void main() {
   float u = 0.5 + (x / z) / (2.0 * uTanHalfH);
   float v = 0.5 + (y / z) / (2.0 * uTanHalfV);
   if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) discard;
-  gl_FragColor = texture2D(uSlice, vec2(u, v));
+  vec2 uv = vec2(u, v);
+  gl_FragColor = vec4(texture2D(uSlice, uv).rgb, texture2D(uSkyCoverage, uv).r);
 }
 `
 
@@ -125,11 +129,17 @@ varying vec2 vUv;
 void main() {
   float tanAlt = mix(uTanBot, uTanTop, vUv.y);
   float altDeg = atan(tanAlt) * 57.295779513;
-  if (altDeg < -40.0 || altDeg > 78.0) discard;
+  if (altDeg < -40.0 || altDeg > 78.0) {
+    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    gl_FragDepth = 0.0;
+    return;
+  }
   float v = (altDeg + 40.0) / 130.0;
   float az = uCenterAz + (vUv.x - 0.5) * uSpan;
   float u = fract(az / 6.28318530718);
-  gl_FragColor = texture2D(uMaster, vec2(u, v));
+  vec4 sampleColor = texture2D(uMaster, vec2(u, v));
+  gl_FragColor = vec4(sampleColor.rgb, 1.0);
+  gl_FragDepth = step(0.5, sampleColor.a);
 }
 `
 
@@ -154,6 +164,7 @@ export function createPanoStripPass(
   job: PanoStripJob,
   maxSliceSide: number,
   renderOverlay: (camera: THREE.PerspectiveCamera) => void,
+  nightSky: NightSkyHandle,
 ): PanoStripPass {
   const strip = new THREE.WebGLRenderTarget(job.width, job.height, {
     depthBuffer: false,
@@ -170,12 +181,16 @@ export function createPanoStripPass(
   // with an output transform. Capture their normal canvas output together.
   const sliceTexture = new THREE.FramebufferTexture(1, 1)
   sliceTexture.minFilter = sliceTexture.magFilter = THREE.LinearFilter
+  const coverageTexture = new THREE.FramebufferTexture(1, 1)
+  coverageTexture.minFilter = coverageTexture.magFilter = THREE.LinearFilter
+  const stars = createPanoStripStars(nightSky)
   const bufferSize = new THREE.Vector2()
   const viewport = new THREE.Vector4()
 
   const sliceCam = new THREE.PerspectiveCamera(40, 1, 0.5, 450_000)
   const uniforms = {
     uSlice: { value: sliceTexture },
+    uSkyCoverage: { value: coverageTexture },
     uForward: { value: new THREE.Vector3() },
     uRight: { value: new THREE.Vector3() },
     uUp: { value: new THREE.Vector3() },
@@ -196,6 +211,15 @@ export function createPanoStripPass(
   const quadScene = new THREE.Scene()
   quadScene.add(quad)
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  // Only fragments at clear depth pass. This records the actual terrain
+  // silhouette, including nearby rocks, without another scene render.
+  const coverageScene = new THREE.Scene()
+  const coverageMaterial = new THREE.ShaderMaterial({
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 1.0, 1.0); }',
+    fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }',
+    depthWrite: false,
+  })
+  coverageScene.add(new THREE.Mesh(quad.geometry, coverageMaterial))
   const clear = new THREE.Color()
 
   const presentUniforms = {
@@ -209,8 +233,9 @@ export function createPanoStripPass(
     uniforms: presentUniforms,
     vertexShader: COMPOSITE_VERT,
     fragmentShader: PRESENT_FRAG,
-    depthTest: false,
-    depthWrite: false,
+    depthTest: true,
+    depthWrite: true,
+    depthFunc: THREE.AlwaysDepth,
     toneMapped: false,
   })
   const presentQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), presentMat)
@@ -232,24 +257,41 @@ export function createPanoStripPass(
     try {
       withRectilinearProjection(() => {
         aimSliceCamera(sliceCam, eye, slice)
-        const size = sliceTargetSize(slice, ppd ?? job.ppd, maxSliceSide)
+        const density = ppd ?? job.ppd
+        // Sample the finished terrain at a finer source mip before reprojection.
+        const size = sliceTargetSize(slice, density === job.ppd ? density * 1.5 : density, maxSliceSide)
         renderer.getDrawingBufferSize(bufferSize)
         const scale = Math.min(1, bufferSize.x / size.width, bufferSize.y / size.height)
         const width = Math.max(1, Math.floor(size.width * scale))
         const height = Math.max(1, Math.floor(size.height * scale))
         if (sliceTexture.image.width !== width || sliceTexture.image.height !== height) {
-          sliceTexture.dispose()
-          sliceTexture.image = { width, height }
-          sliceTexture.needsUpdate = true
+          for (const texture of [sliceTexture, coverageTexture]) {
+            texture.dispose()
+            texture.image = { width, height }
+            texture.needsUpdate = true
+          }
         }
         renderer.autoClear = true
         renderer.setRenderTarget(null)
         const ratio = renderer.getPixelRatio()
         renderer.setViewport(0, 0, width / ratio, height / ratio)
         renderer.setScissorTest(false)
-        renderer.render(scene, sliceCam)
+        const catalog = nightSky.vectors
+        const layers = [catalog.points, catalog.figures, catalog.trails]
+        const visibility = layers.map(layer => layer.visible)
+        try {
+          for (const layer of layers) layer.visible = false
+          renderer.render(scene, sliceCam)
+        } finally {
+          layers.forEach((layer, i) => { layer.visible = visibility[i]! })
+        }
         renderOverlay(sliceCam)
         renderer.copyFramebufferToTexture(sliceTexture)
+        renderer.autoClear = false
+        renderer.setClearColor(0, 0)
+        renderer.clear(true, false, false)
+        renderer.render(coverageScene, quadCam)
+        renderer.copyFramebufferToTexture(coverageTexture)
 
         const basis = sliceCam.matrixWorld
         uniforms.uForward.value.setFromMatrixColumn(basis, 2).multiplyScalar(-1)
@@ -286,7 +328,7 @@ export function createPanoStripPass(
       renderer.getClearColor(clear)
       const alpha = renderer.getClearAlpha()
       renderer.setRenderTarget(strip)
-      renderer.setClearColor(0x000000, 1)
+      renderer.setClearColor(0x000000, 0)
       renderer.clear(true, false, false)
       renderer.setClearColor(clear, alpha)
       renderer.setRenderTarget(prev)
@@ -309,6 +351,8 @@ export function createPanoStripPass(
       renderer.setClearColor(0x000000, 1)
       renderer.clear(true, true, false)
       renderer.render(presentScene, quadCam)
+      renderer.autoClear = false
+      stars.render(renderer, view, viewportW, viewportH)
       renderer.autoClear = prevAuto
       renderer.setClearColor(clear, prevAlpha)
       renderer.setRenderTarget(prevTarget)
@@ -316,6 +360,9 @@ export function createPanoStripPass(
     dispose: () => {
       strip.dispose()
       sliceTexture.dispose()
+      coverageTexture.dispose()
+      coverageMaterial.dispose()
+      stars.dispose()
       material.dispose()
       quad.geometry.dispose()
       presentMat.dispose()

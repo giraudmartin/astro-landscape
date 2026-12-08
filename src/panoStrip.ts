@@ -82,13 +82,13 @@ function preferredSharpPpd(quality: TerrainQuality, phone: boolean): number {
   if (phone) return 3
   switch (quality) {
     case 'low':
-      return 3
-    case 'medium':
-      return 4
-    case 'standard':
-      return 5
-    default:
       return 6
+    case 'medium':
+      return 8
+    case 'standard':
+      return 9
+    default:
+      return 11
   }
 }
 

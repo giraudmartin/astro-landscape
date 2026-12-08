@@ -86,7 +86,7 @@ import {
   type ImmersiveViewSnapshot,
   type TeleportOutcome,
 } from './immersiveViewBridge'
-import { computeHorizonProfile } from './terrainHorizonProfile'
+import { computeHorizonProfile, horizonAltitudeAt } from './terrainHorizonProfile'
 import {
   formatMegabytes,
   getNetworkBytesTotal,
@@ -2111,6 +2111,7 @@ export function ImmersiveView({
       setTerrainPhase(terrain.stats.phase)
       setTerrainProgress(terrain.stats.progress)
       if (terrain.ready) {
+        stripSessionRef.current?.refreshTerrain(camera.position)
         setTerrainReady(true)
         onTerrainReadyChangeRef.current?.(true)
         startLocalHaloOnce()
@@ -2610,6 +2611,8 @@ export function ImmersiveView({
       return profile
     }
 
+    let stripHorizon: Float32Array | null = null
+    let stripHorizonRequest: Promise<Float32Array | null> | null = null
     let publishTimer = 0
     let lastPublishAt = 0
     let lastPublishKey = ''
@@ -3477,6 +3480,7 @@ export function ImmersiveView({
         if (!stripSessionRef.current) {
           stripSessionRef.current = createPanoStripSession({
             renderer,
+            nightSky,
             renderOverlay: sliceCamera => renderImmersiveLightPollution(sky, renderer, sliceCamera),
             quality: terrainQuality,
             phone: stripPhoneRef.current,
@@ -3485,8 +3489,21 @@ export function ImmersiveView({
           })
         }
         const session = stripSessionRef.current
-        stripMarksRef.current = skyToggles.showConstellations
-          ? nightSky.constellationAltAz()
+        if (skyToggles.showConstellations && activeTerrain?.ready && !flatTerrain) {
+          const request = horizonProfile()
+          if (request !== stripHorizonRequest) {
+            stripHorizon = null
+            stripHorizonRequest = request
+            void request.then(profile => {
+              if (disposed || request !== stripHorizonRequest) return
+              stripHorizon = profile
+              invalidate()
+            })
+          }
+        }
+        stripMarksRef.current = skyToggles.showConstellations && nightSky.vectors.figures.visible
+          ? nightSky.constellationAltAz().filter(mark => !stripHorizon ||
+              mark.altitudeDeg > horizonAltitudeAt(stripHorizon, mark.azimuthDeg))
           : []
         const viewW = host.clientWidth
         const viewH = host.clientHeight

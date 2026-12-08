@@ -82,6 +82,9 @@ export function starZoomBoostForFov(fovYDeg: number): number {
 
 export type CelestialVectorLayerHandle = {
   root: THREE.Group
+  points: THREE.Points
+  figures: THREE.LineSegments
+  trails: THREE.LineSegments
   setStarsVisible: (visible: boolean) => void
   setConstellationsVisible: (visible: boolean) => void
   setGridVisible: (visible: boolean) => void
@@ -638,6 +641,9 @@ export function createCelestialVectorLayers(
 
   return {
     root,
+    points: stars.points,
+    figures: figures.lines,
+    trails: trails.lines,
     setStarsVisible: (visible) => {
       starsWanted = visible
       stars.points.visible = visible

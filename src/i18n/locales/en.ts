@@ -711,6 +711,9 @@ export const en = {
       az: 'Azimuth grid',
     },
     panoStrip: {
+      view: 'Panorama view',
+      threeD: '3D',
+      strip: 'Strip',
       show: 'Show the panorama strip',
       back: 'Back to the 3D view',
       cardinalN: 'N',

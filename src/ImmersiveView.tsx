@@ -355,6 +355,8 @@ type ImmersiveViewProps = {
 }
 
 export type ImmersiveInitialView = {
+  panoMode?: boolean
+  strip?: boolean
   stageVfovDeg?: number
   projection?: StageProjection
   focalMm?: number
@@ -441,7 +443,7 @@ export function ImmersiveView({
   const stripOverlayRef = useRef<PanoStripOverlayHandle>(null)
   const stripMarksRef = useRef<ConstellationAltAz[]>([])
   const [stripFrameView, setStripFrameView] = useState<PanoStripView | null>(null)
-  const [stripOpen, setStripOpen] = useState(false)
+  const [preferStrip, setPreferStrip] = useState(initialView?.panoMode === true && initialView.strip === true)
   const immersiveRootRef = useRef<HTMLDivElement>(null)
   /**
    * Desktop cramped Three pane (map dock): drop bearing under the top bar,
@@ -598,10 +600,19 @@ export function ImmersiveView({
     savedImmersive.sensorFormat,
   )
   const [frameMode, setFrameMode] = useState<ViewfinderFrameMode>(
-    savedImmersive.frameMode,
+    initialView?.panoMode ? 'pano' : savedImmersive.frameMode,
   )
+  const panoMode = frameMode === 'pano'
+  const panoModeRef = useRef(panoMode)
+  const stripOpen = active && panoMode && preferStrip
+  useLayoutEffect(() => {
+    panoModeRef.current = panoMode
+    stripWantedRef.current = stripOpen
+    publishViewRef.current()
+    requestRender()
+  }, [panoMode, stripOpen])
   const [panorama, setPanorama] = useState<PanoramaPlan>(
-    savedImmersive.panorama,
+    initialView?.panoMode ? { ...savedImmersive.panorama, enabled: true } : savedImmersive.panorama,
   )
   const [timelapse, setTimelapse] = useState<TimelapsePlan>(
     savedImmersive.timelapse,
@@ -613,7 +624,7 @@ export function ImmersiveView({
    */
   const [cadrageSaveMode, setCadrageSaveMode] =
     useState<FramingCaptureMode | null>(() =>
-      savedImmersive.frameMode === 'pano'
+      frameMode === 'pano'
         ? 'pano'
         : savedImmersive.frameMode === 'dslr'
           ? 'dslr'
@@ -2648,6 +2659,7 @@ export function ImmersiveView({
         lon: site.lon,
         groundElevM: eyeGroundElevMsl,
         eyeHeightM: eyeHeightRef.current,
+        panoMode: panoModeRef.current,
         cylindrical: Boolean(strip),
         yawDeg: yaw,
         pitchDeg: pitch,
@@ -2670,6 +2682,7 @@ export function ImmersiveView({
         snap.pitchDeg.toFixed(1),
         snap.stageVfovDeg.toFixed(1),
         snap.hfovDeg.toFixed(1),
+        snap.panoMode,
         snap.cylindrical,
         snap.projection,
         snap.focalMm,
@@ -4563,42 +4576,14 @@ export function ImmersiveView({
           >
             <AzimuthGridIcon />
           </button>
-          <button
-            type="button"
-            className={
-              stripOpen
-                ? 'moon-preview-hud-tool is-active'
-                : 'moon-preview-hud-tool'
-            }
-            aria-pressed={stripOpen}
-            title={t(stripOpen ? 'immersive.panoStrip.back' : 'immersive.panoStrip.show')}
-            aria-label={t(stripOpen ? 'immersive.panoStrip.back' : 'immersive.panoStrip.show')}
-            onClick={() => {
-              const next = !stripWantedRef.current
-              stripWantedRef.current = next
-              setStripOpen(next)
-              requestRender()
-            }}
-          >
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-              <rect
-                x="1.5"
-                y="4"
-                width="13"
-                height="8"
-                rx="1.2"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.2"
-              />
-              <path d="M2 8.2h12" stroke="currentColor" strokeWidth="1" />
-            </svg>
-          </button>
+
         </div>
       </div>
 
       <div className="immersive__top-bar">
         <ViewfinderCaptureCapsule
+          stripOpen={stripOpen}
+          onStripChange={setPreferStrip}
           compact={chromeCompact}
           focalMm={focalMm}
           orientation={orientation}

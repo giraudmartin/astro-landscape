@@ -60,6 +60,8 @@ type ViewfinderCaptureCapsuleProps = {
   onFrameRollChange: (deg: number) => void
   onSensorFormatChange: (format: SensorFormat) => void
   onFrameModeChange: (mode: ViewfinderFrameMode) => void
+  stripOpen: boolean
+  onStripChange: (open: boolean) => void
   onPanoramaChange: (next: PanoramaPlan) => void
   onTimelapseChange: (next: TimelapsePlan) => void
   onStartTimelapsePreview: () => void
@@ -76,6 +78,8 @@ type ViewfinderCaptureCapsuleProps = {
  * LED · camera summary · Libre/Photo/Pano · Timelapse.
  */
 export function ViewfinderCaptureCapsule({
+  stripOpen,
+  onStripChange,
   focalMm,
   orientation,
   frameRollDeg,
@@ -381,7 +385,9 @@ export function ViewfinderCaptureCapsule({
 
       <ViewfinderPanoramaPanel
         hideToggle
-        open={settingsPanel === 'pano'}
+        stripOpen={stripOpen}
+        onStripChange={onStripChange}
+        open={frameMode === 'pano' && settingsPanel === 'pano'}
         onOpenChange={onPanelOpenChange('pano')}
         plan={panorama}
         opticalHFovDeg={opticalHFovDeg}

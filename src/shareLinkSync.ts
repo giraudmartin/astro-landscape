@@ -44,6 +44,8 @@ export function shareStateFromView(
     azimuthDeg: view.yawDeg,
     pitchDeg: view.pitchDeg,
     stageVfovDeg: view.stageVfovDeg,
+    panoMode: view.panoMode,
+    strip: view.panoMode && view.cylindrical,
     projection: shareProjection(view.projection),
     utcMs,
     focalMm: view.focalMm,

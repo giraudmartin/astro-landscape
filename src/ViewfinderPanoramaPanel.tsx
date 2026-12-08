@@ -30,6 +30,8 @@ import {
 } from './psIcons'
 
 type ViewfinderPanoramaPanelProps = {
+  stripOpen: boolean
+  onStripChange: (open: boolean) => void
   plan: PanoramaPlan
   opticalHFovDeg: number
   opticalVFovDeg: number
@@ -63,6 +65,8 @@ type ViewfinderPanoramaPanelProps = {
  * (« Panorama »), dock toggle kept for non-capsule hosts.
  */
 export function ViewfinderPanoramaPanel({
+  stripOpen,
+  onStripChange,
   plan,
   opticalHFovDeg,
   opticalVFovDeg,
@@ -257,6 +261,14 @@ export function ViewfinderPanoramaPanel({
         </button>
       </header>
 
+      <div className="vf-pano-view" role="group" aria-label={t('immersive.panoStrip.view')}>
+        {[false, true].map(strip => (
+          <button key={String(strip)} type="button" aria-pressed={stripOpen === strip}
+            onClick={() => onStripChange(strip)}>
+            {t(strip ? 'immersive.panoStrip.strip' : 'immersive.panoStrip.threeD')}
+          </button>
+        ))}
+      </div>
       <div className="vf-pano-pop__summary">
         <div className="vf-pano-pop__summary-main">
           <span className="vf-camera-pop__big">

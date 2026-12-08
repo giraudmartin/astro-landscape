@@ -23,6 +23,8 @@ export type ShareLinkState = {
   azimuthDeg?: number
   pitchDeg?: number
   stageVfovDeg?: number
+  panoMode?: boolean
+  strip?: boolean
   projection?: ShareProjection
   utcMs?: number
   focalMm?: number
@@ -36,6 +38,8 @@ export const SHARE_LINK_PARAMS = [
   'pitch',
   'fov',
   'proj',
+  'mode',
+  'strip',
   't',
   'lens',
   'map',
@@ -102,6 +106,10 @@ export function parseShareLink(search: string): ShareLinkState | null {
   const fov = inRange(finiteNumber(params.get('fov')), STAGE_VFOV_MIN_DEG, STAGE_VFOV_MAX_DEG)
   if (fov != null) state.stageVfovDeg = fov
 
+  if (params.get('mode') === 'pano') {
+    state.panoMode = true
+    if (params.get('strip') === '1') state.strip = true
+  }
   const proj = params.get('proj')
   if (proj === 'rect' || proj === 'stereo') state.projection = proj
 
@@ -143,6 +151,10 @@ export function buildShareSearch(
   }
   if (state.pitchDeg != null) params.set('pitch', trimNumber(state.pitchDeg, 1))
   if (state.stageVfovDeg != null) params.set('fov', trimNumber(state.stageVfovDeg, 1))
+  if (state.panoMode) {
+    params.set('mode', 'pano')
+    if (state.strip) params.set('strip', '1')
+  }
   if (state.projection) params.set('proj', state.projection)
   if (state.utcMs != null) params.set('t', formatShareUtc(state.utcMs))
   if (state.focalMm != null) params.set('lens', trimNumber(state.focalMm, 0))

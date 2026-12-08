@@ -719,6 +719,9 @@ export const fr = {
       az: 'Grille azimutale',
     },
     panoStrip: {
+      view: 'Vue du panorama',
+      threeD: '3D',
+      strip: 'Bande',
       show: 'Afficher la bande panoramique',
       back: 'Revenir à la vue 3D',
       cardinalN: 'N',

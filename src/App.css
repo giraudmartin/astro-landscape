@@ -7441,6 +7441,13 @@ html[data-qa-hide-chrome='1'] .photo-frame {
 }
 
 /* Panorama strip graduations. The 3D photo frame stays mounted but hidden. */
+.vf-pano-view { display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: rgba(0,0,0,.24); }
+.vf-pano-view button { flex: 1; min-height: 32px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.vf-pano-view button[aria-pressed="true"] { background: var(--ui-accent-active-fill); color: var(--ui-accent); }
+@media (max-width: 720px) {
+  .vf-pano-view button { min-height: 44px; }
+}
+
 .immersive--strip .photo-frame {
   z-index: 4;
 }

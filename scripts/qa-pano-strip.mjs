@@ -95,18 +95,32 @@ try {
     }
     await page.evaluate(() => window.__astroQaImmersive.setLook(150, 2))
     await settle(page)
-    await page.getByRole('button', { name: 'Show the panorama strip' }).evaluate(el => el.click())
+    const modes = page.locator('.vf-capture-capsule__mode')
+    const openPano = async () => {
+      if (!(await modes.last().isVisible())) await page.locator('.vf-capture-capsule__gear').click()
+      await modes.filter({ hasText: 'Pano' }).click()
+    }
+    await openPano()
+    const panel = page.locator('.vf-pano-pop:visible')
+    assert.equal(await panel.getByRole('button', { name: '3D', exact: true }).getAttribute('aria-pressed'), 'true')
+    const stripChoice = panel.getByRole('button', { name: 'Strip', exact: true })
+    await stripChoice.click()
+    assert.equal(await stripChoice.getAttribute('aria-pressed'), 'true')
+    if (name === 'phone') assert((await stripChoice.boundingBox()).height >= 44)
+
     await page.waitForFunction(() => window.__astroQaImmersive.getStripView() &&
       window.__astroQaImmersive.getPerf().snapshot().keepAwake === '', null, { timeout: 120000 })
     assert.equal(await page.evaluate(() => window.__astroQaImmersive.getStripView().centerTan), 0)
     if (out) await page.screenshot({ path: path.join(out, name + '-opening.png') })
+    await panel.locator('.vf-camera-pop__close').click()
     const readMap = () => page.evaluate(async () =>
       window.__astroQaImmersive.getMapView())
     const aimMap = az => page.evaluate(async yaw =>
       window.__astroQaImmersive.setMapYaw(yaw), az)
     await aimMap(210)
     await page.waitForFunction(() => window.__astroQaImmersive.getStripView().centerAzDeg === 210)
-    assert.match(await page.locator('.moon-preview-bearing-tape__readout').innerText(), /210°/)
+    await page.locator('.moon-preview-bearing-tape__readout').filter({ hasText: /210°/ }).waitFor({ state: 'attached' })
+
     await page.mouse.move(width / 2, height / 2)
     await page.mouse.down()
     await page.mouse.move(width / 2 + 60, height / 2)
@@ -182,6 +196,19 @@ try {
     }
     assert(brighter > image.width * image.height / 1000, 'Timeline did not relight the open strip')
     assert.deepEqual(shaderErrors, [], 'WebGL shader errors')
+    for (const mode of ['off', 'dslr', 'timelapse']) {
+      if (!(await modes.last().isVisible())) await page.locator('.vf-capture-capsule__gear').click()
+      if (mode === 'timelapse') await page.locator('.vf-capture-capsule__timelapse').click()
+      else await modes.nth(mode === 'off' ? 0 : 1).click()
+      await page.waitForFunction(() => !window.__astroQaImmersive.getStripView() &&
+        !new URLSearchParams(location.search).has('strip'))
+      assert.equal(await stripChoice.count(), 0)
+      await openPano()
+      assert.equal(await stripChoice.getAttribute('aria-pressed'), 'true')
+      await page.waitForFunction(() => new URLSearchParams(location.search).get('mode') === 'pano' &&
+        new URLSearchParams(location.search).get('strip') === '1')
+      await panel.locator('.vf-camera-pop__close').click()
+    }
     await page.close()
   }
 } finally {

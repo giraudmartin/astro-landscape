@@ -19,6 +19,16 @@ describe('parseShareLink', () => {
     expect(parseShareLink('?at=1e3,2')).toBeNull()
   })
 
+  it('requires explicit panorama mode to share the strip', () => {
+    const site = { lat: 45, lon: 6 }
+    expect(parseShareLink('?at=45,6&strip=1')).toEqual(site)
+    expect(parseShareLink(buildShareSearch({ ...site, strip: true }))).toEqual(site)
+    for (const strip of [true, undefined]) {
+      const view = { ...site, panoMode: true, strip }
+      expect(parseShareLink(buildShareSearch(view))).toEqual(view)
+    }
+  })
+
   it('parses a full link', () => {
     const s = parseShareLink(
       '?at=28.7542,-17.8845&h=2.5&az=270&pitch=-8&fov=120&proj=stereo&t=2026-06-15T21:30Z&lens=20&map=large',

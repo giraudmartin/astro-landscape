@@ -125,11 +125,12 @@ uniform sampler2D uMaster, detailMap;
 uniform vec4 detailRegion;
 uniform float uCenterAz;
 uniform float uSpan;
-uniform float mode, center, aspect, topAlt;
+uniform float mode, center, aspect, topAlt, originShift;
 varying vec2 vUv;
 ${projectionGLSL}
 void main() {
   vec2 plane = (vUv - 0.5) * vec2(uSpan, uSpan / aspect);
+  plane.y += originShift * uSpan / aspect;
   float az = stripInverse(mode, plane.x, plane.y, center, true);
   float altDeg = stripInverse(mode, plane.x, plane.y, center, false) * 57.295779513;
   if ((mode < 3.0 && abs(plane.x) > 3.141592654) || altDeg < -40.0 || altDeg > topAlt) {
@@ -245,7 +246,7 @@ export function createPanoStripPass(
     uMaster: { value: strip.texture },
     uCenterAz: { value: 0 },
     uSpan: { value: Math.PI * 2 },
-    mode: { value: 0 }, center: { value: 0 }, aspect: { value: 1 }, topAlt: { value: 80 },
+    mode: { value: 0 }, center: { value: 0 }, aspect: { value: 1 }, topAlt: { value: 80 }, originShift: { value: 0 },
   }
   const presentMat = new THREE.ShaderMaterial({
     uniforms: presentUniforms,
@@ -388,6 +389,7 @@ export function createPanoStripPass(
       if (viewportW < 2 || viewportH < 2) return
       presentUniforms.uCenterAz.value = view.centerAzDeg * D2R
       presentUniforms.uSpan.value = viewportW / view.pxPerDeg * D2R
+      presentUniforms.originShift.value = view.originShift
       presentUniforms.mode.value = projections.indexOf(view.projection)
       presentUniforms.center.value = view.centerTan
       presentUniforms.aspect.value = viewportW / viewportH

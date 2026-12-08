@@ -10,7 +10,7 @@ const projection = /* glsl */ `
   uniform mat3 rotation;
   uniform vec2 viewport;
   ${projectionGLSL}
-  uniform float mode;
+  uniform float mode, originShift;
   uniform float pxPerRad, centerAz, centerTan, turn;
   const float TAU = 6.28318530718;
   float wrapped(float a) { return mod(a + TAU * 0.5, TAU) - TAU * 0.5; }
@@ -22,7 +22,7 @@ const projection = /* glsl */ `
     return mode == 3.0 && cos(a.y)*cos(a.x)*cos(centerTan) + sin(a.y)*sin(centerTan) <= 0.000001;
   }
   vec2 screen(vec2 a) {
-    return pxPerRad * vec2(forward(mode,a.x,a.y,centerTan,true) + turn * TAU, forward(mode,a.x,a.y,centerTan,false));
+    return pxPerRad * vec2(forward(mode,a.x,a.y,centerTan,true) + turn * TAU, forward(mode,a.x,a.y,centerTan,false)) - vec2(0.0, originShift * viewport.y);
   }
 `
 
@@ -31,7 +31,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
   const uniforms = {
     rotation: { value: new THREE.Matrix3() }, viewport: { value: new THREE.Vector2() },
     pxPerRad: { value: 1 }, centerAz: { value: 0 }, centerTan: { value: 0 },
-    mode: { value: 0 }, turn: { value: 0 }, dpr: { value: 1 },
+    mode: { value: 0 }, originShift: { value: 0 }, turn: { value: 0 }, dpr: { value: 1 },
   }
   const rotation = new THREE.Matrix4()
   const scene = new THREE.Scene()
@@ -165,6 +165,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
       uniforms.centerAz.value = view.centerAzDeg * Math.PI / 180
       uniforms.centerTan.value = view.centerTan
       uniforms.dpr.value = renderer.getPixelRatio()
+      uniforms.originShift.value = view.originShift
       uniforms.mode.value = projections.indexOf(view.projection)
       for (const turn of uniforms.mode.value < 3 ? [-1, 0, 1] : [0]) {
         uniforms.turn.value = turn

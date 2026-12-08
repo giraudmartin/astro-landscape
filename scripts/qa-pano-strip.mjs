@@ -121,7 +121,8 @@ try {
     for (const p of ['Mercator', 'Equirectangular', 'Rectilinear', 'Panini', 'Stereographic']) {
       if (p !== 'Mercator') await selectProjection(p)
       await panel.locator('.vf-camera-pop__close').click()
-      if (out) await page.screenshot({path: path.join(out, name + '-' + p.toLowerCase() + '.png')})
+      // Compare at the opening scale: at phone overview scale 25 angular
+      // samples can land on one screen-space star sprite.
       const projected = await page.evaluate(async ({ azimuths, altitudes, width, height }) => {
         const { projectSky } = await import('/src/panoProjection.ts')
         const view = window.__astroQaImmersive.getStripView()
@@ -144,9 +145,20 @@ try {
         probes++
       }
       assert(probes > 0, 'No visible reference direction in ' + p)
+      // Frame a broad field at every viewport size, including portrait phones.
+      const halfWidth = p === 'Rectilinear' ? Math.tan(62.5*rad)
+        : p === 'Panini' ? 2*Math.tan(43.75*rad)
+        : p === 'Stereographic' ? 2*Math.tan(65*rad) : 140*rad
+      const targetScale = width*rad/(2*halfWidth)
+      const scale = await page.evaluate(() => window.__astroQaImmersive.getStripView().pxPerDeg)
+      await page.mouse.move(width/2,height/2)
+      const steps = Math.max(0, Math.round(Math.log(scale/targetScale)/Math.log(1.12)))
+      for (let k=0; k<steps; k++) await page.mouse.wheel(0,100)
+      await settle(page)
+      if (out) await page.screenshot({path: path.join(out, name + '-' + p.toLowerCase() + '.png')})
       if (p === 'Rectilinear') {
         await page.mouse.move(width/2,height/2)
-        for (let i=0; i<10; i++) await page.mouse.wheel(0,-100)
+        for (let i=0; i<25; i++) await page.mouse.wheel(0,-100)
         await page.locator('.pano-resolution-hint').waitFor()
         await page.waitForTimeout(250)
       }
@@ -183,7 +195,7 @@ try {
     const v = await page.evaluate(() => window.__astroQaImmersive.getStripView())
     const scale = v.pxPerDeg / rad
     const target = (height + scale * (Math.tan(72 * rad) + Math.tan(-27 * rad))) / 2
-    const offset = target - (height / 2 + scale * v.centerTan)
+    const offset = target - (height * (0.5 + v.originShift) + scale * v.centerTan)
     await page.mouse.move(width / 2, height * 0.72)
     await page.mouse.down()
     await page.mouse.move(width / 2, height * 0.72 + offset, { steps: 4 })
@@ -195,7 +207,7 @@ try {
     }))
     const view = await page.evaluate(() => window.__astroQaImmersive.getStripView())
     const x = width / 2 + (150 - view.centerAzDeg) * view.pxPerDeg
-    const y = height / 2 + view.centerTan * view.pxPerDeg / rad
+    const y = height * (0.5 + view.originShift) + view.centerTan * view.pxPerDeg / rad
     const axis = { x, y, x120: x - 30 * view.pxPerDeg, y10: y - Math.tan(10 * rad) * view.pxPerDeg / rad }
     for (const az of azimuths) {
       for (const alt of altitudes) {

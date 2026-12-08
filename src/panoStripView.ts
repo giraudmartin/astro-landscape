@@ -26,6 +26,8 @@ export const PANO_STRIP_MAX_PX_PER_DEG = 48
 
 export type PanoStripView = {
   projection: StripProjection
+  /** Vertical shift of the projection origin, as a fraction of viewport height. */
+  originShift: number
   /** Azimuth, degrees, at the horizontal center. Loops through 360. */
   centerAzDeg: number
   /** Pixels per degree of azimuth, and per degree of altitude at the horizon. */
@@ -64,6 +66,7 @@ export function fitPanoStripView(
   const fromHeight = Math.max(1, viewportH) * D2R / (-2 * bot)
   return {
     projection,
+    originShift: 0,
     centerAzDeg: wrapStripDeg(centerAzDeg),
     pxPerDeg: Math.max(fromHeight, viewportW / 360, panoStripMinPxPerDeg(viewportW, viewportH, projection)),
     centerTan: 0,
@@ -90,7 +93,7 @@ export function stripYForAltitude(
   const tan = planeHeight(projections.indexOf(view.projection),
     Math.min(topAltitude(view.projection), Math.max(PANO_STRIP_BOT_DEG, altitudeDeg)) * D2R,
   )
-  return viewportH / 2 - (tan - view.centerTan) * pxPerTan(view.pxPerDeg)
+  return viewportH * (0.5 + view.originShift) - (tan - view.centerTan) * pxPerTan(view.pxPerDeg)
 }
 
 export function stripAzimuthAt(
@@ -106,7 +109,7 @@ export function stripAltitudeAt(
   viewportH: number,
   yPx: number,
 ): number {
-  const tan = view.centerTan - (yPx - viewportH / 2) / pxPerTan(view.pxPerDeg)
+  const tan = view.centerTan - (yPx - viewportH * (0.5 + view.originShift)) / pxPerTan(view.pxPerDeg)
   return sphereHeight(projections.indexOf(view.projection), tan) / D2R
 }
 
@@ -155,10 +158,22 @@ export function zoomPanoStripView(
     PANO_STRIP_MAX_PX_PER_DEG,
     Math.max(panoStripMinPxPerDeg(viewportW, viewportH, view.projection), view.pxPerDeg * factor),
   )
-  if (projections.indexOf(view.projection) >= 3) return { ...view, pxPerDeg }
-  const centerAzDeg = wrapStripDeg(az - (anchorX - viewportW / 2) / pxPerDeg)
-  const centerTan = tan + (anchorY - viewportH / 2) / pxPerTan(pxPerDeg)
-  return clampStripVertical({ ...view, centerAzDeg, pxPerDeg, centerTan }, viewportH)
+  if (pxPerDeg === view.pxPerDeg && factor >= 1) return view
+  const minScale = panoStripMinPxPerDeg(viewportW, viewportH, view.projection)
+  // Ease from the opening composition into a broad panorama. Portrait screens
+  // reach this field at a much smaller pixel density than landscape screens.
+  const openingScale = fitPanoStripView(viewportW, viewportH, view.centerAzDeg, view.projection).pxPerDeg
+  const overviewScale = Math.max(minScale, Math.min(openingScale * 0.75, viewportW / 220))
+  const blend = pxPerDeg <= overviewScale ? 1 :
+    Math.max(0, (openingScale - pxPerDeg) / Math.max(0.001, openingScale - overviewScale))
+  const mode = projections.indexOf(view.projection)
+  const centered = mode >= 3
+  const centerAzDeg = centered ? view.centerAzDeg : wrapStripDeg(az - (anchorX - viewportW / 2) / pxPerDeg)
+  const centerTan = centered ? view.centerTan : tan + (anchorY - viewportH / 2) / pxPerTan(pxPerDeg)
+  const horizon = forward(mode, 0, 0, centerTan, false)
+  const shift = 1/6 + horizon * pxPerTan(pxPerDeg) / viewportH
+  const originShift = blend * Math.max(-0.4, Math.min(0.4, shift))
+  return clampStripVertical({ ...view, centerAzDeg, pxPerDeg, centerTan, originShift }, viewportH)
 }
 
 /** CSS clip for overlays sharing the single visible turn of the panorama. */

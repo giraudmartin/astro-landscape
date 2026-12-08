@@ -26,13 +26,13 @@ export function projectSky(view: PanoStripView, width: number, height: number, a
   const y = forward(mode, lon, alt * rad, view.centerTan, false)
   const scale = view.pxPerDeg / rad
   const back = stripInverse(mode, x, y, view.centerTan, true)
-  return { x: width / 2 + x * scale, y: height / 2 - y * scale,
+  return { x: width / 2 + x * scale, y: height * (0.5 + view.originShift) - y * scale,
     visible: alt >= -40 && alt <= topAltitude(view.projection) && Math.cos(back - lon) > 0.99999 }
 }
 export function skyAt(view: PanoStripView, width: number, height: number, x: number, y: number) {
   const mode = projections.indexOf(view.projection)
   const u = (x - width / 2) * rad / view.pxPerDeg
-  const v = (height / 2 - y) * rad / view.pxPerDeg
+  const v = (height * (0.5 + view.originShift) - y) * rad / view.pxPerDeg
   return { az: view.centerAzDeg + stripInverse(mode,u,v,view.centerTan,true) / rad,
     alt: stripInverse(mode,u,v,view.centerTan,false) / rad }
 }

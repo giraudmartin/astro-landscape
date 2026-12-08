@@ -146,6 +146,36 @@ try {
         }
       }
     }
+    // Change the playhead with the strip still open. A frozen master used to
+    // keep the night sky indefinitely even though the clock had changed.
+    // Probe the lower sky in the centre slice, where the preview starts.
+    const probe = { x: axis.x, y: axis.y + Math.tan(30 * rad) * (axis.y10 - axis.y) / Math.tan(10 * rad) }
+    const before = image.data[4 * (Math.round(probe.y) * image.width + Math.round(probe.x)) + 1]
+    const start = Date.now()
+    await page.evaluate(() => window.__astroQaApp.setPlayheadUtcMs(Date.UTC(2025, 5, 15, 12)))
+    await page.waitForFunction(() => window.__astroQaImmersive.getPerf().snapshot().keepAwake === 'strip',
+      null, { timeout: 5000 })
+    await page.waitForFunction(({ x, y, before }) => {
+      const canvas = document.querySelector('.immersive__canvas canvas')
+      const gl = canvas.getContext('webgl2')
+      const pixel = new Uint8Array(4)
+      gl.readPixels(Math.floor(x * canvas.width / canvas.clientWidth),
+        canvas.height - 1 - Math.floor(y * canvas.height / canvas.clientHeight),
+        1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+      return pixel[1] > before + 30
+    }, { ...probe, before }, { timeout: 5000, polling: 'raf' })
+    console.log(name, 'visible sky response (ms)', Date.now() - start)
+    await page.waitForFunction(() => window.__astroQaImmersive.getPerf().snapshot().keepAwake === '',
+      null, { timeout: 25000 })
+    const daylight = PNG.sync.read(await canvas.screenshot(clean))
+    let brighter = 0
+    for (let y = 10; y < image.height / 2; y += 12) {
+      for (let x = 10; x < image.width; x += 12) {
+        const green = 4 * (y * image.width + x) + 1
+        if (daylight.data[green] - image.data[green] > 30) brighter++
+      }
+    }
+    assert(brighter > image.width * image.height / 1000, 'Timeline did not relight the open strip')
     assert.deepEqual(shaderErrors, [], 'WebGL shader errors')
     await page.close()
   }

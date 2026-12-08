@@ -1771,6 +1771,7 @@ export function ImmersiveView({
 
     const applySky = (utcMs: number) => {
       invalidate()
+      if (utcMs !== latestSkyUtc) stripSessionRef.current?.refreshTime()
       latestSkyUtc = utcMs
       const sun = sunPositionAt(origin.lat, origin.lon, sceneGroundElevM, utcMs)
       const alt = sun.altitudeDeg

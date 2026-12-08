@@ -36,7 +36,7 @@ export function createPanoStripStars(sky: NightSkyHandle) {
     vertexShader: `${projection}
       attribute float aMag, aBrightness, aHalo;
       attribute vec3 aColor;
-      uniform float dpr, uMagLimit, uOpacity, uGlow;
+      uniform float dpr, uMagLimit, uOpacity, uGlow, uSkyComp;
       varying vec3 tint;
       varying float strength, halo;
       void main() {
@@ -44,9 +44,9 @@ export function createPanoStripStars(sky: NightSkyHandle) {
         gl_Position = vec4(2.0 * xy / viewport, 0.0, 1.0);
         float bright = clamp((5.5 - aMag) / 6.5, 0.0, 1.0);
         halo = bright * aHalo * uGlow;
-        gl_PointSize = dpr * (1.7 + 2.4 * bright + 4.0 * halo);
-        tint = aColor;
-        strength = clamp(aBrightness * uOpacity, 0.0, 1.0)
+        gl_PointSize = dpr * (2.4 + 4.0 * bright + 4.0 * halo);
+        tint = mix(vec3(1.0), aColor, 0.65);
+        strength = clamp(aBrightness * uOpacity * uSkyComp, 0.0, 1.0)
           * (1.0 - smoothstep(uMagLimit - 0.25, uMagLimit + 0.7, aMag));
       }`,
     fragmentShader: `
@@ -54,7 +54,7 @@ export function createPanoStripStars(sky: NightSkyHandle) {
       varying float strength, halo;
       void main() {
         float r = length(gl_PointCoord - 0.5) * 2.0;
-        float core = 1.0 - smoothstep(0.08, 0.88 - 0.4 * halo, r);
+        float core = 1.0 - smoothstep(0.22, 0.94 - 0.2 * halo, r);
         float glow = halo * 0.33 * (1.0 - smoothstep(0.05, 1.0, r));
         gl_FragColor = vec4(tint, strength * min(1.0, core + glow));
       }`,

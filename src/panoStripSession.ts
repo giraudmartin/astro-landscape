@@ -24,6 +24,7 @@ export type PanoStripSession = {
   readonly view: PanoStripView
   readonly building: boolean
   refreshTerrain: (eye: THREE.Vector3) => void
+  refreshTime: () => void
   /** Take this frame's slices (if any) and blit. True while slices remain. */
   frame: (scene: THREE.Scene, viewportW: number, viewportH: number) => boolean
   present: (viewportW: number, viewportH: number) => void
@@ -89,6 +90,15 @@ export function createPanoStripSession(input: {
     },
     get building() {
       return build.phase !== 'done'
+    },
+    refreshTime: () => {
+      // Keep advancing while the thumb is moving. Restarting at slice zero
+      // on every input would starve the other directions during a drag.
+      if (build.phase !== 'draft') {
+        build = createPanoStripBuild({
+          quality: input.quality, phone: input.phone, startAzimuthDeg: view.centerAzDeg,
+        })
+      }
     },
     refreshTerrain: nextEye => {
       eye.copy(nextEye)

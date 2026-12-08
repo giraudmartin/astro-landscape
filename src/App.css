@@ -7442,7 +7442,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
 
 /* Panorama strip graduations. The 3D photo frame stays mounted but hidden. */
 .immersive--strip .photo-frame {
-  visibility: hidden;
+  z-index: 4;
 }
 
 .pano-strip-overlay {

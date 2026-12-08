@@ -440,6 +440,7 @@ export function ImmersiveView({
   const stripSessionRef = useRef<PanoStripSession | null>(null)
   const stripOverlayRef = useRef<PanoStripOverlayHandle>(null)
   const stripMarksRef = useRef<ConstellationAltAz[]>([])
+  const [stripFrameView, setStripFrameView] = useState<PanoStripView | null>(null)
   const [stripOpen, setStripOpen] = useState(false)
   const immersiveRootRef = useRef<HTMLDivElement>(null)
   /**
@@ -1525,6 +1526,7 @@ export function ImmersiveView({
       | THREE.MeshBasicMaterial
       | THREE.MeshStandardMaterial
       | null = null
+    let requestedSkyUtc = skyUtcMs
     let latestSkyUtc = skyUtcMs
     let cachedWeatherSettings: ViewfinderWeather | undefined
     let cachedWeatherUtc: number | null = null
@@ -1773,7 +1775,6 @@ export function ImmersiveView({
 
     const applySky = (utcMs: number) => {
       invalidate()
-      if (utcMs !== latestSkyUtc) stripSessionRef.current?.refreshTime()
       latestSkyUtc = utcMs
       const sun = sunPositionAt(origin.lat, origin.lon, sceneGroundElevM, utcMs)
       const alt = sun.altitudeDeg
@@ -2617,6 +2618,7 @@ export function ImmersiveView({
     let stripHorizon: Float32Array | null = null
     let stripHorizonRequest: Promise<Float32Array | null> | null = null
     const syncStripLook = (view: PanoStripView) => {
+      setStripFrameView(view)
       const nextPitch = Math.atan(view.centerTan) * 180 / Math.PI
       if (yaw !== view.centerAzDeg || pitch !== nextPitch || roll !== 0) {
         yaw = view.centerAzDeg
@@ -3054,7 +3056,11 @@ export function ImmersiveView({
         setPitchDeg(pitch)
         applyCamera()
       },
-      setSkyUtc: applySky,
+      setSkyUtc: utc => {
+        requestedSkyUtc = utc
+        if (stripWantedRef.current && stripSessionRef.current && utc !== latestSkyUtc) invalidate()
+        else applySky(utc)
+      },
       setStageFov: (vfovDeg) => {
         // Persist the framed stage FOV (per-projection cap), not the raw slider.
         stageFov = applyStageProjection(camera, vfovDeg)
@@ -3456,6 +3462,10 @@ export function ImmersiveView({
         // Resumes 250 ms after the pan: keep frames coming until then.
         adaptBusy = true
       }
+      const captureUtc = stripWantedRef.current
+        ? stripSessionRef.current?.captureTime(requestedSkyUtc) ?? requestedSkyUtc
+        : requestedSkyUtc
+      if (captureUtc !== latestSkyUtc) applySky(captureUtc)
       const skyToggles = skyTogglesRef.current
       const lpAmt = skyToggles.lightPollutionAmount
       const lpBortle = lightPollutionBortleFactorRef.current
@@ -3466,67 +3476,73 @@ export function ImmersiveView({
       lpMat.uniforms.uLpIntensity.value = lightPollutionPeakIntensityRef.current
       lpMat.uniforms.uLpMean.value = lightPollutionMeanRef.current
       lpMat.uniforms.uSunAltitude.value = latestSunAltDeg
-      nightSky.update({
-        utcMs: latestSkyUtc,
-        ...origin,
-        elevationM: sceneGroundElevM,
-        sunAltitudeDeg: latestSunAltDeg,
-        camera,
-        showMilkyWay: skyToggles.showMilkyWay,
-        milkyWayNebLook: skyToggles.milkyWayNebLook,
-        atmosphereAmount: skyToggles.atmosphereAmount,
-        showConstellations: skyToggles.showConstellations,
-        showCelestialGrid: skyToggles.showCelestialGrid,
-        showAzimuthGrid: skyToggles.showAzimuthGrid,
-        starMagDepth: starMagDepthRef.current,
-        starZoomSpan: starZoomSpanRef.current,
-        starBrightness: starBrightnessRef.current,
-        starGlow: starGlowRef.current,
-        starTrailArcRad: starTrailArcRadRef.current,
-        lightPollutionMagPenalty: lightPollutionStarMagPenalty(lpBortle, lpAmt),
-        lightPollutionStarBrightMul: lightPollutionStarBrightMul(
-          lpBortle,
-          lpAmt,
-        ),
-        lightPollutionMilkyWayMul: lightPollutionMilkyWayMul(lpBortle, lpAmt)
-          / (1 + 4 * cloudMoonStrength * skyToggles.atmosphereAmount
-            * (1 - THREE.MathUtils.smoothstep(latestSunAltDeg, -14, -3))),
-        viewSize: {
-          width: host.clientWidth,
-          height: host.clientHeight,
-        },
-        projectLabels: !stripWantedRef.current,
-        // Height-field samples only — Mesh raycasts on the DEM (d1699d4) made
-        // night frames take tens of seconds with constellations on.
-        terrainOccluded: (origin, dir, maxDist) => {
-          if (!groundYAt) return false
-          // Drop ridge walks when already hitching — labels may peek briefly.
-          const fps = renderDiagLiveRef.current.stats.fps
-          if (fps > 0 && fps < 28) return false
-          const sample = groundYAt
-          const lim = Math.min(Math.max(2, maxDist - 100), 40_000)
-          for (let d = 80; d < lim; d += 400) {
-            const x = origin.x + dir.x * d
-            const y = origin.y + dir.y * d
-            const z = origin.z + dir.z * d
-            if (sample(x, -z) > y + 3) return true
-          }
-          return false
-        },
-      })
-      skyBodies.update({
-        utcMs: latestSkyUtc,
-        ...origin,
-        elevationM: sceneGroundElevM,
-        camera,
-        showTrajectories: skyTogglesRef.current.showTrajectories,
-      })
+      const updateCelestialLayers = (utc: number) => {
+        const sunAlt = utc === latestSkyUtc ? latestSunAltDeg :
+          sunPositionAt(origin.lat, origin.lon, sceneGroundElevM, utc).altitudeDeg
+        nightSky.update({
+          utcMs: utc,
+          ...origin,
+          elevationM: sceneGroundElevM,
+          sunAltitudeDeg: sunAlt,
+          camera,
+          showMilkyWay: skyToggles.showMilkyWay,
+          milkyWayNebLook: skyToggles.milkyWayNebLook,
+          atmosphereAmount: skyToggles.atmosphereAmount,
+          showConstellations: skyToggles.showConstellations,
+          showCelestialGrid: skyToggles.showCelestialGrid,
+          showAzimuthGrid: skyToggles.showAzimuthGrid,
+          starMagDepth: starMagDepthRef.current,
+          starZoomSpan: starZoomSpanRef.current,
+          starBrightness: starBrightnessRef.current,
+          starGlow: starGlowRef.current,
+          starTrailArcRad: starTrailArcRadRef.current,
+          lightPollutionMagPenalty: lightPollutionStarMagPenalty(lpBortle, lpAmt),
+          lightPollutionStarBrightMul: lightPollutionStarBrightMul(
+            lpBortle,
+            lpAmt,
+          ),
+          lightPollutionMilkyWayMul: lightPollutionMilkyWayMul(lpBortle, lpAmt)
+            / (1 + 4 * cloudMoonStrength * skyToggles.atmosphereAmount
+              * (1 - THREE.MathUtils.smoothstep(sunAlt, -14, -3))),
+          viewSize: {
+            width: host.clientWidth,
+            height: host.clientHeight,
+          },
+          projectLabels: !stripWantedRef.current,
+          // Height-field samples only — Mesh raycasts on the DEM (d1699d4) made
+          // night frames take tens of seconds with constellations on.
+          terrainOccluded: (origin, dir, maxDist) => {
+            if (!groundYAt) return false
+            // Drop ridge walks when already hitching — labels may peek briefly.
+            const fps = renderDiagLiveRef.current.stats.fps
+            if (fps > 0 && fps < 28) return false
+            const sample = groundYAt
+            const lim = Math.min(Math.max(2, maxDist - 100), 40_000)
+            for (let d = 80; d < lim; d += 400) {
+              const x = origin.x + dir.x * d
+              const y = origin.y + dir.y * d
+              const z = origin.z + dir.z * d
+              if (sample(x, -z) > y + 3) return true
+            }
+            return false
+          },
+        })
+        skyBodies.update({
+          utcMs: utc,
+          ...origin,
+          elevationM: sceneGroundElevM,
+          camera,
+          showTrajectories: skyTogglesRef.current.showTrajectories,
+        })
+      }
+      updateCelestialLayers(captureUtc)
 
       if (stripWantedRef.current) {
         if (!stripSessionRef.current) {
           stripSessionRef.current = createPanoStripSession({
             renderer,
             nightSky,
+            initialUtc: captureUtc,
             paths: [...skyBodies.paths, ...nightSky.horizonLines, nightSky.vectors.grid],
             renderVolume: (sliceCamera, width, height) => {
               const weather = weatherAt(latestSkyUtc)
@@ -3559,13 +3575,15 @@ export function ImmersiveView({
             })
           }
         }
+        const viewW = host.clientWidth
+        const viewH = host.clientHeight
+        const more = session.frame(scene, viewW, viewH, utc => {
+          if (utc !== captureUtc) updateCelestialLayers(utc)
+        }) || session.displayedUtc !== requestedSkyUtc
         stripMarksRef.current = skyToggles.showConstellations && nightSky.vectors.figures.visible
           ? nightSky.constellationAltAz().filter(mark => !stripHorizon ||
               mark.altitudeDeg > horizonAltitudeAt(stripHorizon, mark.azimuthDeg))
           : []
-        const viewW = host.clientWidth
-        const viewH = host.clientHeight
-        const more = session.frame(scene, viewW, viewH)
         syncStripLook(session.view)
         stripOverlayRef.current?.sync(
           session.view,
@@ -4210,6 +4228,7 @@ export function ImmersiveView({
           visible={stripOpen}
         />
         <PhotoFrameOverlay
+          stripView={stripOpen ? stripFrameView : null}
           stageW={size.w}
           stageH={size.h}
           orientation={orientation}

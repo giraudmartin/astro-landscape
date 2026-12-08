@@ -1,3 +1,4 @@
+import type { PanoStripView } from './panoStripView'
 import { CompositionGuideOverlay } from './CompositionGuideOverlay'
 import {
   PHI_INV,
@@ -34,6 +35,7 @@ export type FrameWorldLock = {
 }
 
 type PhotoFrameOverlayProps = {
+  stripView?: PanoStripView | null
   stageW: number
   stageH: number
   orientation: ViewfinderOrientation
@@ -1444,6 +1446,14 @@ function lockedCompositionGuidePolylines(input: {
   const line = (u0: number, v0: number, u1: number, v1: number) =>
     projectUvLine(bases, tanHalfH, tanHalfV, u0, v0, u1, v1)
 
+  return compositionGuideLines(mode, orientation, line)
+}
+
+function compositionGuideLines(
+  mode: CompositionGuideMode,
+  orientation: ViewfinderOrientation,
+  line: (u0: number, v0: number, u1: number, v1: number) => Pt2[],
+): Pt2[][] {
   if (mode === 'thirds') {
     return [
       line(1 / 3, 0, 1 / 3, 1),
@@ -1496,7 +1506,22 @@ function lockedCompositionGuidePolylines(input: {
 }
 
 /** SVG viewfinder rectangle — optical frame projected onto the stage. */
+function projectStripPolyline(dirs: Vec3[], view: PanoStripView, width: number, height: number): Pt2[] {
+  const rad = Math.PI / 180
+  const projected = []
+  let previousAz = 0
+  for (const dir of dirs) {
+    const az = Math.atan2(dir.x, -dir.z) / rad - view.centerAzDeg
+    previousAz = az + 360 * Math.round((previousAz - az) / 360)
+    const tan = dir.y / Math.max(1e-8, Math.hypot(dir.x, dir.z))
+    projected.push({ x: width / 2 + previousAz * view.pxPerDeg,
+      y: height / 2 - (tan - view.centerTan) * view.pxPerDeg / rad })
+  }
+  return projected
+}
+
 export function PhotoFrameOverlay({
+  stripView,
   stageW,
   stageH,
   orientation,
@@ -1554,6 +1579,57 @@ export function PhotoFrameOverlay({
   const framingPitchDeg = locked
     ? worldLock!.lockPitchDeg
     : (worldLock?.lookPitchDeg ?? 0)
+
+  if (stripView && derivedHfov != null && opticalVfovDeg != null) {
+    const rad = Math.PI / 180
+    const columns = panoOn ? panorama.columns : 1
+    const rows = panoOn ? panorama.rows : 1
+    const overlap = panoOn ? panorama.overlapPercent : 0
+    const yawStep = panoramaStepDeg(derivedHfov, overlap)
+    const pitchStep = panoramaRowStepDeg(opticalVfovDeg, overlap, rows)
+    const top = panoramaTopRowPitch(framingPitchDeg, rows, pitchStep)
+    const period = 360 * stripView.pxPerDeg
+    const outlines = []
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < columns; col++) {
+        const yaw = framingYawDeg + (col - (columns - 1) / 2) * yawStep
+        const pitch = top - row * pitchStep
+        const shot = cameraBasis(yaw, pitch)
+        const roll = !locked && !panoOn ? frameRollDeg * rad : 0
+        const h = Math.tan(derivedHfov * rad / 2)
+        const v = Math.tan(opticalVfovDeg * rad / 2)
+        const line = (u0: number, v0: number, u1: number, v1: number) => {
+          const dirs = Array.from({ length: 25 }, (_, i) => {
+            const x = (2 * (u0 + (u1 - u0) * i / 24) - 1) * h
+            const y = (1 - 2 * (v0 + (v1 - v0) * i / 24)) * v
+            return lockLocalVec(shot, x * Math.cos(roll) - y * Math.sin(roll),
+              x * Math.sin(roll) + y * Math.cos(roll))
+          })
+          return dirs
+        }
+        const edges = [...line(0, 0, 1, 0), ...line(1, 0, 1, 1),
+          ...line(1, 1, 0, 1), ...line(0, 1, 0, 0)]
+        const project = (dirs: Vec3[]) => projectStripPolyline(dirs, stripView, stageW, stageH)
+        const points = pointsToSvg(project(edges))
+        const guides = !panoOn && !hideGrid && compositionGuide !== 'off'
+          ? compositionGuideLines(compositionGuide, orientation, (...args) => project(line(...args))) : []
+        const center = project([shot.forward])[0]!
+        for (const shift of [-period, 0, period]) {
+          outlines.push(<g key={row + '/' + col + '/' + shift} transform={`translate(${shift} 0)`}>
+            <polygon points={points} fill={panoOn && panorama.showOverlap ? 'rgba(255,255,255,0.07)' : 'none'}
+              stroke={!panoOn || panorama.showFrames ? accentRgba(0.98) : 'none'} strokeWidth={2} />
+            {guides.map((guide, i) => <polyline key={i} points={pointsToSvg(guide)}
+              fill="none" stroke="rgba(255,255,255,0.48)" />)}
+            {panoOn && panorama.showFrames && <text x={center.x} y={center.y} textAnchor="middle"
+              fill="white" stroke="black" strokeWidth={2} paintOrder="stroke">{row * columns + col + 1}</text>}
+          </g>)
+
+        }
+      }
+    }
+    return <div className="photo-frame"><svg className="photo-frame__svg"
+      viewBox={`0 0 ${stageW} ${stageH}`}>{outlines}</svg></div>
+  }
 
   const lockedProj =
     canProjectAngles && locked && !panoOn

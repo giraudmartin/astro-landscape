@@ -144,7 +144,8 @@ void main() {
 `
 
 export type PanoStripPass = {
-  target: THREE.WebGLRenderTarget
+  beginDraft: () => void
+  publishDraft: () => void
   /** Longest side of a slice target. */
   maxSliceSide: number
   clear: () => void
@@ -168,7 +169,7 @@ export function createPanoStripPass(
   nightSky: NightSkyHandle,
   paths: readonly THREE.LineSegments[],
 ): PanoStripPass {
-  const strip = new THREE.WebGLRenderTarget(job.width, job.height, {
+  let strip = new THREE.WebGLRenderTarget(job.width, job.height, {
     depthBuffer: false,
     stencilBuffer: false,
     generateMipmaps: false,
@@ -224,6 +225,7 @@ export function createPanoStripPass(
   coverageScene.add(new THREE.Mesh(quad.geometry, coverageMaterial))
   const clear = new THREE.Color()
 
+  let spare: THREE.WebGLRenderTarget | null = null
   const presentUniforms = {
     uMaster: { value: strip.texture },
     uCenterAz: { value: 0 },
@@ -325,7 +327,13 @@ export function createPanoStripPass(
   }
 
   return {
-    target: strip,
+    beginDraft: () => {
+      spare ??= strip.clone()
+      const previous = strip
+      strip = spare
+      spare = previous
+    },
+    publishDraft: () => { presentUniforms.uMaster.value = strip.texture },
     maxSliceSide,
     clear: () => {
       const prev = renderer.getRenderTarget()
@@ -363,6 +371,7 @@ export function createPanoStripPass(
       renderer.setRenderTarget(prevTarget)
     },
     dispose: () => {
+      spare?.dispose()
       strip.dispose()
       sliceTexture.dispose()
       coverageTexture.dispose()

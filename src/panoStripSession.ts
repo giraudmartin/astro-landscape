@@ -24,11 +24,13 @@ import {
 export type PanoStripSession = {
   readonly view: PanoStripView
   setLook: (azimuth: number, pitch: number, height: number) => void
+  readonly displayedUtc: number
+  captureTime: (requested: number) => number
   readonly building: boolean
   refreshTerrain: (eye: THREE.Vector3) => void
   refreshTime: () => void
   /** Take this frame's slices (if any) and blit. True while slices remain. */
-  frame: (scene: THREE.Scene, viewportW: number, viewportH: number) => boolean
+  frame: (scene: THREE.Scene, viewportW: number, viewportH: number, beforePresent: (utc: number) => void) => boolean
   present: (viewportW: number, viewportH: number) => void
   pan: (dxPx: number, dyPx: number, viewportW: number, viewportH: number) => void
   zoomAt: (
@@ -56,6 +58,7 @@ export function createPanoStripSession(input: {
   renderOverlay: (camera: THREE.PerspectiveCamera) => void
   paths: readonly THREE.LineSegments[]
   nightSky: NightSkyHandle
+  initialUtc: number
   quality: TerrainQuality
   phone: boolean
   startAzimuthDeg: number
@@ -90,7 +93,22 @@ export function createPanoStripSession(input: {
   const ppdFor = (slice: (typeof build.draft.slices)[number]): number =>
     build.draft.slices.includes(slice) ? build.draft.ppd : build.sharp.ppd
 
+  let displayedUtc = input.initialUtc
+  let captureUtc = input.initialUtc
+  let staging = false
+
   return {
+    get displayedUtc() { return displayedUtc },
+    captureTime(requested) {
+      if (!staging && requested !== displayedUtc) {
+        captureUtc = requested
+        staging = true
+        build = createPanoStripBuild({quality: input.quality, phone: input.phone, startAzimuthDeg: view.centerAzDeg})
+        pass.beginDraft()
+        pass.clear()
+      }
+      return captureUtc
+    },
     get view() {
       return view
     },
@@ -104,7 +122,7 @@ export function createPanoStripSession(input: {
     refreshTime: () => {
       // Keep advancing while the thumb is moving. Restarting at slice zero
       // on every input would starve the other directions during a drag.
-      if (build.phase !== 'draft') {
+      if (!staging && build.phase !== 'draft') {
         build = createPanoStripBuild({
           quality: input.quality, phone: input.phone, startAzimuthDeg: view.centerAzDeg,
         })
@@ -112,9 +130,9 @@ export function createPanoStripSession(input: {
     },
     refreshTerrain: nextEye => {
       eye.copy(nextEye)
-      build = { ...build, phase: 'sharp', cursor: 0 }
+      build = { ...build, phase: staging ? 'draft' : 'sharp', cursor: 0 }
     },
-    frame: (scene, viewportW, viewportH) => {
+    frame: (scene, viewportW, viewportH, beforePresent) => {
       ensureFit(viewportW, viewportH)
       if (build.phase !== 'done') {
         const taken = takePanoStripSlices(build, budget)
@@ -123,6 +141,12 @@ export function createPanoStripSession(input: {
           pass.renderSlice(scene, eye, slice, ppdFor(slice))
         }
       }
+      if (staging && (build.phase !== 'draft' || build.cursor >= build.draft.slices.length)) {
+        pass.publishDraft()
+        displayedUtc = captureUtc
+        staging = false
+      }
+      beforePresent(displayedUtc)
       pass.present(view, viewportW, viewportH)
       return build.phase !== 'done'
     },

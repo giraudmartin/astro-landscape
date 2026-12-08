@@ -1,3 +1,6 @@
+import { requestRender } from './renderInvalidation'
+import { projections, type StripProjection } from './panoProjection'
+import { planeHeight } from './panoProjectionMath'
 /**
  * Builds the strip one or two slices at a time, then blits the same texture
  * for scroll and zoom. The previous picture stays up: draft and sharp write
@@ -22,6 +25,7 @@ import {
 } from './panoStripView'
 
 export type PanoStripSession = {
+  setProjection: (projection: StripProjection, az: number, alt: number, width: number, height: number) => void
   readonly view: PanoStripView
   setLook: (azimuth: number, pitch: number, height: number) => void
   readonly displayedUtc: number
@@ -62,6 +66,8 @@ export function createPanoStripSession(input: {
   quality: TerrainQuality
   phone: boolean
   startAzimuthDeg: number
+  startPitch: number
+  projection: StripProjection
   eye: THREE.Vector3
 }): PanoStripSession {
   let build: PanoStripBuild = createPanoStripBuild({
@@ -80,13 +86,14 @@ export function createPanoStripSession(input: {
   )
   pass.clear()
   const eye = input.eye.clone()
-  let view = fitPanoStripView(1, 1, input.startAzimuthDeg)
+  let view = fitPanoStripView(1, 1, input.startAzimuthDeg, input.projection)
   let fitted = false
   const budget = panoStripSlicesPerFrame(input.phone)
 
   const ensureFit = (viewportW: number, viewportH: number) => {
     if (fitted || viewportW < 2 || viewportH < 2) return
-    view = fitPanoStripView(viewportW, viewportH, view.centerAzDeg)
+    view = fitPanoStripView(viewportW, viewportH, view.centerAzDeg, view.projection)
+    if (projections.indexOf(view.projection) >= 3) view.centerTan = input.startPitch * Math.PI / 180
     fitted = true
   }
 
@@ -96,6 +103,15 @@ export function createPanoStripSession(input: {
   let displayedUtc = input.initialUtc
   let captureUtc = input.initialUtc
   let staging = false
+  let detailTimer = 0
+  let detailPending = false
+  const queueDetail = () => {
+    window.clearTimeout(detailTimer)
+    detailPending = false
+    if (view.projection !== 'rectilinear' && view.projection !== 'panini') return
+    if (view.pxPerDeg * input.renderer.getPixelRatio() <= build.sharp.ppd) return
+    detailTimer = window.setTimeout(() => { detailPending = true; requestRender() }, 140)
+  }
 
   return {
     get displayedUtc() { return displayedUtc },
@@ -109,12 +125,19 @@ export function createPanoStripSession(input: {
       }
       return captureUtc
     },
+    setProjection(projection, az, alt, width, height) {
+      if (view.projection === projection) return
+      window.clearTimeout(detailTimer)
+      detailPending = false
+      view = fitPanoStripView(width, height, az, projection)
+      view.centerTan = planeHeight(projections.indexOf(projection), Math.min(89.999, alt) * Math.PI / 180)
+    },
     get view() {
       return view
     },
     setLook: (azimuth, pitch, height) => {
       view = clampStripVertical({ ...view, centerAzDeg: azimuth,
-        centerTan: Math.tan(pitch * Math.PI / 180) }, height)
+        centerTan: planeHeight(projections.indexOf(view.projection), pitch * Math.PI / 180) }, height)
     },
     get building() {
       return build.phase !== 'done'
@@ -134,6 +157,10 @@ export function createPanoStripSession(input: {
     },
     frame: (scene, viewportW, viewportH, beforePresent) => {
       ensureFit(viewportW, viewportH)
+      if (build.phase === 'done' && detailPending && !staging) {
+        detailPending = false
+        pass.refine(scene,eye,view)
+      }
       if (build.phase !== 'done') {
         const taken = takePanoStripSlices(build, budget)
         build = taken.build
@@ -148,7 +175,7 @@ export function createPanoStripSession(input: {
       }
       beforePresent(displayedUtc)
       pass.present(view, viewportW, viewportH)
-      return build.phase !== 'done'
+      return build.phase !== 'done' || detailPending
     },
     present: (viewportW, viewportH) => {
       ensureFit(viewportW, viewportH)
@@ -156,14 +183,18 @@ export function createPanoStripSession(input: {
     },
     pan: (dxPx, dyPx, _viewportW, viewportH) => {
       view = panPanoStripView(view, dxPx, dyPx, viewportH)
+      queueDetail()
     },
     zoomAt: (factor, xPx, yPx, viewportW, viewportH) => {
       view = zoomPanoStripView(view, factor, xPx, yPx, viewportW, viewportH)
+      queueDetail()
     },
     zoomFrom: (start, factor, xPx, yPx, viewportW, viewportH) => {
       view = zoomPanoStripView(start, factor, xPx, yPx, viewportW, viewportH)
+      queueDetail()
     },
     dispose: () => {
+      window.clearTimeout(detailTimer)
       pass.dispose()
     },
   }

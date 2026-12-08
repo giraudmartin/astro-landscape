@@ -19,6 +19,13 @@ describe('parseShareLink', () => {
     expect(parseShareLink('?at=1e3,2')).toBeNull()
   })
 
+  it('round trips the panorama projection separately from the 3D projection', () => {
+    const view = { lat: 45, lon: 6, panoMode: true, strip: true,
+      projection: 'stereo' as const, stripProjection: 'panini' as const }
+    expect(parseShareLink(buildShareSearch(view))).toEqual(view)
+    expect(parseShareLink('?at=45,6&panoProj=panini')).toEqual({ lat: 45, lon: 6 })
+  })
+
   it('requires explicit panorama mode to share the strip', () => {
     const site = { lat: 45, lon: 6 }
     expect(parseShareLink('?at=45,6&strip=1')).toEqual(site)

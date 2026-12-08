@@ -1,3 +1,6 @@
+import { isStripProjection, projections, skyAt, topAltitude, type StripProjection } from './panoProjection'
+import { sphereHeight } from './panoProjectionMath'
+import { panoStripPixelsPerDegree } from './panoStrip'
 import { sampleMoonSkyAt } from "./skySamples"
 import {
   useCallback,
@@ -137,7 +140,7 @@ import {
   type MoveStepMultiplier,
 } from './presets'
 import { ViewBearingHud } from './ViewBearingHud'
-import { type PanoramaPlan } from './panorama'
+import { panoramaTopRowPitch, panoramaRowStepDeg, type PanoramaPlan } from './panorama'
 import {
   DEFAULT_TIMELAPSE_PLAN,
   normalizeTimelapsePlan,
@@ -355,6 +358,7 @@ type ImmersiveViewProps = {
 }
 
 export type ImmersiveInitialView = {
+  stripProjection?: StripProjection
   panoMode?: boolean
   strip?: boolean
   stageVfovDeg?: number
@@ -1165,6 +1169,42 @@ export function ImmersiveView({
     const h = horizontalFovDegFromFocalMm(focalMm, orientation, cropFactor)
     return { v, h }
   }, [focalMm, orientation, cropFactor])
+
+  const [chosenProjection, setChosenProjection] = useState<StripProjection | null>(() => {
+    if (initialView?.stripProjection) return initialView.stripProjection
+    try {
+      const saved = localStorage.getItem('astro-landscape.strip-projection')
+      return isStripProjection(saved) ? saved : null
+    } catch { return null }
+  })
+  // A centred projection rotates about the crop. Dragging its projection centre
+  // must not move an unlocked shot plan along with the map bearing.
+  const centredStrip = stripOpen && chosenProjection != null && projections.indexOf(chosenProjection) >= 3
+  const cropAim = useRef({ yaw: yawDeg, pitch: pitchDeg })
+  if (!centredStrip || framesLocked) {
+    cropAim.current = framesLocked ? lockLook : { yaw: yawDeg, pitch: pitchDeg }
+  }
+  const framePitch = cropAim.current.pitch
+  const frameYaw = cropAim.current.yaw
+  const cropTop = panoramaTopRowPitch(framePitch, panorama.rows,
+    panoramaRowStepDeg(optical.v, panorama.overlapPercent, panorama.rows)) + optical.v / 2
+  const stripProjection = chosenProjection ?? (cropTop > 80 ? 'equirectangular' : 'mercator')
+  const lowStripResolution = Boolean(stripFrameView && ['rectilinear','panini'].includes(stripProjection) &&
+            stripFrameView.pxPerDeg * (window.devicePixelRatio || 1) > panoStripPixelsPerDegree({ quality: terrainQuality, phone: isPhone, pass: 'sharp' }))
+  const cropRef = useRef({ projection: stripProjection, az: yawDeg, alt: framePitch })
+  cropRef.current = { projection: stripProjection, az: frameYaw, alt: framePitch }
+  useLayoutEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const crop = cropRef.current
+    stripSessionRef.current?.setProjection(stripProjection, crop.az, crop.alt, host.clientWidth, host.clientHeight)
+    requestRender()
+    publishViewRef.current()
+  }, [stripProjection])
+  const chooseStripProjection = (p: StripProjection) => {
+    setChosenProjection(p)
+    try { localStorage.setItem('astro-landscape.strip-projection', p) } catch { /* Storage unavailable. */ }
+  }
 
   const applyFrameMode = (mode: ViewfinderFrameMode) => {
     setFrameMode(mode)
@@ -2630,7 +2670,7 @@ export function ImmersiveView({
     let stripHorizonRequest: Promise<Float32Array | null> | null = null
     const syncStripLook = (view: PanoStripView) => {
       setStripFrameView(view)
-      const nextPitch = Math.atan(view.centerTan) * 180 / Math.PI
+      const nextPitch = sphereHeight(projections.indexOf(view.projection), view.centerTan) * 180 / Math.PI
       if (yaw !== view.centerAzDeg || pitch !== nextPitch || roll !== 0) {
         yaw = view.centerAzDeg
         pitch = nextPitch
@@ -2653,7 +2693,7 @@ export function ImmersiveView({
       const projectionNow = getStageProjection()
       const aspect = (host.clientWidth || 1) / (host.clientHeight || 1)
       const strip = stripWantedRef.current ? stripSessionRef.current?.view : null
-      const halfTan = strip ? host.clientHeight * Math.PI / (360 * strip.pxPerDeg) : 0
+      const w = host.clientWidth, h = host.clientHeight
       const snap: ImmersiveViewSnapshot = {
         lat: site.lat,
         lon: site.lon,
@@ -2663,9 +2703,9 @@ export function ImmersiveView({
         cylindrical: Boolean(strip),
         yawDeg: yaw,
         pitchDeg: pitch,
-        stageVfovDeg: strip ? (Math.atan(strip.centerTan + halfTan) -
-          Math.atan(strip.centerTan - halfTan)) * 180 / Math.PI : stageFov,
-        hfovDeg: strip ? Math.min(360, host.clientWidth / strip.pxPerDeg) : horizontalFovDeg(stageFov, aspect, projectionNow),
+        stripProjection: panoModeRef.current ? cropRef.current.projection : undefined,
+        stageVfovDeg: strip ? skyAt(strip,w,h,w/2,0).alt - skyAt(strip,w,h,w/2,h).alt : stageFov,
+        hfovDeg: strip ? Math.min(360, 2 * (skyAt({ ...strip, centerTan: 0 },w,h,w,h/2).az - strip.centerAzDeg)) : horizontalFovDeg(stageFov, aspect, projectionNow),
         projection: projectionNow,
         focalMm: focalMmRef.current,
         regionLat: origin.lat,
@@ -2682,6 +2722,7 @@ export function ImmersiveView({
         snap.pitchDeg.toFixed(1),
         snap.stageVfovDeg.toFixed(1),
         snap.hfovDeg.toFixed(1),
+        snap.stripProjection,
         snap.panoMode,
         snap.cylindrical,
         snap.projection,
@@ -3571,7 +3612,9 @@ export function ImmersiveView({
             renderOverlay: sliceCamera => renderImmersiveLightPollution(sky, renderer, sliceCamera),
             quality: terrainQuality,
             phone: stripPhoneRef.current,
-            startAzimuthDeg: yaw,
+            startAzimuthDeg: cropRef.current.az,
+            startPitch: cropRef.current.alt,
+            projection: cropRef.current.projection,
             eye: camera.position,
           })
         }
@@ -4236,6 +4279,7 @@ export function ImmersiveView({
         }
       >
         <div ref={hostRef} className="immersive__canvas" />
+        {stripOpen && lowStripResolution && <div className="pano-resolution-hint">{t('immersive.panoStrip.resolution')}</div>}
         <PanoStripOverlay
           ref={stripOverlayRef}
           visible={stripOpen}
@@ -4263,13 +4307,14 @@ export function ImmersiveView({
             locked: framesLocked && !timelapsePreviewActive,
             lockYawDeg: lockLook.yaw,
             lockPitchDeg: lockLook.pitch,
-            lookYawDeg: yawDeg,
-            lookPitchDeg: pitchDeg,
+            lookYawDeg: centredStrip ? frameYaw : yawDeg,
+            lookPitchDeg: centredStrip ? framePitch : pitchDeg,
           }}
         />
       </div>
 
       <ViewBearingHud
+        stripView={stripOpen ? stripFrameView : null}
         bearingDeg={yawDeg}
         altitudeMslM={observerElevation + eyeHeightM}
         altitudeAriaLabel={t('immersive.altAria', {
@@ -4402,7 +4447,7 @@ export function ImmersiveView({
         </div>
       ) : null}
       <div className="moon-preview-pitch-stack">
-        <ViewPitchHud pitchDeg={pitchDeg} />
+        <ViewPitchHud pitchDeg={pitchDeg} stripView={stripOpen ? stripFrameView : null} viewportHeight={size.h} />
       </div>
 
       <div
@@ -4584,6 +4629,10 @@ export function ImmersiveView({
         <ViewfinderCaptureCapsule
           stripOpen={stripOpen}
           onStripChange={setPreferStrip}
+          stripProjection={stripProjection}
+          onStripProjection={chooseStripProjection}
+          suggestEquirect={cropTop > topAltitude(stripProjection) && topAltitude(stripProjection) < 90}
+
           compact={chromeCompact}
           focalMm={focalMm}
           orientation={orientation}
@@ -4594,8 +4643,8 @@ export function ImmersiveView({
           timelapse={timelapse}
           opticalHFovDeg={optical.h}
           opticalVFovDeg={optical.v}
-          framingYawDeg={framesLocked ? lockLook.yaw : yawDeg}
-          framingPitchDeg={framesLocked ? lockLook.pitch : pitchDeg}
+          framingYawDeg={frameYaw}
+          framingPitchDeg={framePitch}
           onFocalMmChange={setFocalMm}
           onOrientationChange={setOrientation}
           onFrameRollChange={(deg) => setFrameRollDeg(clampFrameRollDeg(deg))}

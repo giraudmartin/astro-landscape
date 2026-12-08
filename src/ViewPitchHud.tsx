@@ -1,8 +1,12 @@
+import type { PanoStripView } from './panoStripView'
+import { projectSky, skyAt } from './panoProjection'
 import { useT } from './i18n'
 
 type ViewPitchHudProps = {
   /** Look pitch: 0 = horizon, + = up, − = down (deg). */
   pitchDeg: number
+  stripView?: PanoStripView | null
+  viewportHeight?: number
 }
 
 const PX_PER_DEG = 2.6
@@ -23,14 +27,16 @@ function tickClassName(deg: number): string {
   return 'moon-preview-pitch-tape__mark is-minor'
 }
 
-const tapeMarks = Array.from({ length: (PITCH_MAX - PITCH_MIN) / TICK_STEP_DEG + 1 }, (_, index) => {
-  const deg = PITCH_MIN + index * TICK_STEP_DEG
+const tapeDegrees = Array.from({ length: (PITCH_MAX - PITCH_MIN) / TICK_STEP_DEG + 1 }, (_, index) => {
+  return PITCH_MIN + index * TICK_STEP_DEG
+})
+function mark(deg: number, top: number) {
   const labeled = deg % 15 === 0
   return (
     <span
       key={deg}
       className={tickClassName(deg)}
-      style={{ top: -deg * PX_PER_DEG }}
+      style={{ top }}
     >
       <i />
       {labeled ? (
@@ -38,7 +44,8 @@ const tapeMarks = Array.from({ length: (PITCH_MAX - PITCH_MIN) / TICK_STEP_DEG +
       ) : null}
     </span>
   )
-})
+}
+const tapeMarks = tapeDegrees.map(deg => mark(deg, -deg * PX_PER_DEG))
 
 function formatPitchLabel(pitchDeg: number): string {
   const p = Math.round(clampPitch(pitchDeg))
@@ -52,9 +59,9 @@ function formatPitchLabel(pitchDeg: number): string {
  * Track is anchored at mid-window (`top: 50%`); scroll uses px only — absolute
  * marks must not rely on `%` of the track (height collapses to 0).
  */
-export function ViewPitchHud({ pitchDeg }: ViewPitchHudProps) {
+export function ViewPitchHud({ pitchDeg, stripView, viewportHeight = 0 }: ViewPitchHudProps) {
   const t = useT()
-  const pitch = clampPitch(pitchDeg)
+  const pitch = stripView ? skyAt(stripView,0,viewportHeight,0,viewportHeight/2).alt : clampPitch(pitchDeg)
   const windowH = HALF_SPAN_DEG * 2 * PX_PER_DEG
 
   return (
@@ -72,10 +79,13 @@ export function ViewPitchHud({ pitchDeg }: ViewPitchHudProps) {
           className="moon-preview-pitch-tape__track"
           style={{
             top: '50%',
-            transform: `translateY(${pitch * PX_PER_DEG}px)`,
+            transform: stripView ? undefined : `translateY(${pitch * PX_PER_DEG}px)`,
           }}
         >
-          {tapeMarks}
+          {stripView ? tapeDegrees.map(deg => {
+            const point = projectSky(stripView, 0, viewportHeight, stripView.centerAzDeg, deg)
+            return point.visible ? mark(deg, point.y - viewportHeight / 2) : null
+          }) : tapeMarks}
         </div>
         <div className="moon-preview-pitch-tape__caret" aria-hidden="true" />
       </div>

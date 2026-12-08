@@ -7,6 +7,7 @@
 import type { StageProjection } from './stelProjector'
 
 export type ImmersiveViewSnapshot = {
+  stripProjection?: import('./panoProjection').StripProjection
   panoMode?: boolean
   /** Current eye position (region origin + walk / teleport offset). */
   lat: number

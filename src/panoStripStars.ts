@@ -1,3 +1,4 @@
+import { projectionGLSL, projections } from './panoProjection'
 import * as THREE from 'three'
 import { STAR_FRAGMENT_GLSL, STAR_POINT_SIZE_GLSL } from './celestialVectors'
 import type { NightSkyHandle } from './nightSky'
@@ -8,15 +9,20 @@ import type { PanoStripView } from './panoStripView'
 const projection = /* glsl */ `
   uniform mat3 rotation;
   uniform vec2 viewport;
+  ${projectionGLSL}
+  uniform float mode;
   uniform float pxPerRad, centerAz, centerTan, turn;
   const float TAU = 6.28318530718;
   float wrapped(float a) { return mod(a + TAU * 0.5, TAU) - TAU * 0.5; }
   vec2 cylinder(vec3 p) {
     vec3 d = rotation * p;
-    return vec2(atan(d.x, -d.z), d.y / max(length(d.xz), 0.00001));
+    return vec2(wrapped(atan(d.x, -d.z) - centerAz), atan(d.y, length(d.xz)));
+  }
+  bool behind(vec2 a) {
+    return mode == 3.0 && cos(a.y)*cos(a.x)*cos(centerTan) + sin(a.y)*sin(centerTan) <= 0.000001;
   }
   vec2 screen(vec2 a) {
-    return pxPerRad * vec2(wrapped(a.x - centerAz) + turn * TAU, a.y - centerTan);
+    return pxPerRad * vec2(forward(mode,a.x,a.y,centerTan,true) + turn * TAU, forward(mode,a.x,a.y,centerTan,false));
   }
 `
 
@@ -25,7 +31,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
   const uniforms = {
     rotation: { value: new THREE.Matrix3() }, viewport: { value: new THREE.Vector2() },
     pxPerRad: { value: 1 }, centerAz: { value: 0 }, centerTan: { value: 0 },
-    turn: { value: 0 }, dpr: { value: 1 },
+    mode: { value: 0 }, turn: { value: 0 }, dpr: { value: 1 },
   }
   const rotation = new THREE.Matrix4()
   const scene = new THREE.Scene()
@@ -41,6 +47,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
     varying float vBrightness, vHalo;
     void main() {
       gl_Position = vec4(2.0 * screen(cylinder(position)) / viewport, 0.0, 1.0);
+      if (behind(cylinder(position))) gl_Position = vec4(2.0,2.0,2.0,1.0);
       vColor = aColor;
       vBrightness = aBrightness * smoothstep(uMagLimit + 0.7, uMagLimit - 0.25, aMag);
       float g = clamp(uGlow, 0.0, 1.0);
@@ -104,11 +111,13 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
           gain = 1.0 - smoothstep(uMagLimit - 0.25, uMagLimit + 0.7, mag);
           #endif
           vec2 first = cylinder(a), last = cylinder(b);
-          vec2 delta = pxPerRad * vec2(wrapped(last.x-first.x), last.y-first.y);
+          vec2 delta = screen(last) - screen(first);
+          if (mode < 3.0) delta.x = pxPerRad * wrapped(last.x-first.x);
           vec2 normal = vec2(-delta.y, delta.x) / max(length(delta), 0.001);
           edge = position.y;
           vec2 xy = screen(first) + position.x * delta + normal * edge;
           gl_Position = vec4(2.0 * xy / viewport, 0.0, 1.0);
+          if (behind(first) || behind(last)) gl_Position = vec4(2.0,2.0,2.0,1.0);
         }`,
       fragmentShader: `
         uniform float opacity;
@@ -156,7 +165,8 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
       uniforms.centerAz.value = view.centerAzDeg * Math.PI / 180
       uniforms.centerTan.value = view.centerTan
       uniforms.dpr.value = renderer.getPixelRatio()
-      for (const turn of [-1, 0, 1]) {
+      uniforms.mode.value = projections.indexOf(view.projection)
+      for (const turn of uniforms.mode.value < 3 ? [-1, 0, 1] : [0]) {
         uniforms.turn.value = turn
         starMaterial.uniformsNeedUpdate = true
         figures.material.uniformsNeedUpdate = true

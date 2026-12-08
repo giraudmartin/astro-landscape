@@ -44,6 +44,7 @@ try {
     page.on('console', message => {
       if (/Shader Error|VALIDATE_STATUS|GL_INVALID_OPERATION/.test(message.text())) {
         shaderErrors.push(message.text())
+        console.error(message.text().slice(-1800))
       }
     })
     await page.addInitScript(() => {
@@ -110,8 +111,49 @@ try {
 
     await page.waitForFunction(() => window.__astroQaImmersive.getStripView() &&
       window.__astroQaImmersive.getPerf().snapshot().keepAwake === '', null, { timeout: 120000 })
-    assert.equal(await page.evaluate(() => window.__astroQaImmersive.getStripView().centerTan), 0)
-    if (out) await page.screenshot({ path: path.join(out, name + '-opening.png') })
+    const selectProjection = async p => {
+      await panel.locator('.moon-preview-select-trigger').click()
+      await panel.getByRole('option', { name: p, exact: true }).click()
+      await page.waitForFunction(p => window.__astroQaImmersive.getStripView()?.projection === p, p.toLowerCase())
+      await settle(page)
+    }
+    assert.equal(await page.evaluate(() => window.__astroQaImmersive.getStripView().projection), 'mercator')
+    for (const p of ['Mercator', 'Equirectangular', 'Rectilinear', 'Panini', 'Stereographic']) {
+      if (p !== 'Mercator') await selectProjection(p)
+      await panel.locator('.vf-camera-pop__close').click()
+      if (out) await page.screenshot({path: path.join(out, name + '-' + p.toLowerCase() + '.png')})
+      const projected = await page.evaluate(async ({ azimuths, altitudes, width, height }) => {
+        const { projectSky } = await import('/src/panoProjection.ts')
+        const view = window.__astroQaImmersive.getStripView()
+        return azimuths.flatMap(az => altitudes.map(alt => {
+          const points = []
+          for (let dy=-2; dy<=2; dy++) for (let dx=-2; dx<=2; dx++)
+            points.push(projectSky(view,width,height,az+dx*0.75,alt+dy*0.75))
+          return { az, alt, points }
+        }))
+      }, { azimuths, altitudes, width, height })
+      const shot = PNG.sync.read(await canvas.screenshot(clean))
+      let probes = 0
+      for (const { az, alt, points } of projected) {
+        if (!points.every(q => q.visible && q.x >= 1 && q.x < width-1 && q.y >= 1 && q.y < height-1)) continue
+        let i=0
+        const actual = rgb(shot, () => { const q = points[i++]; return [q.x-0.5,q.y-0.5] })
+        const expected = refs.get([az,alt].join())
+        if (actual.some((v,c) => Math.abs(v-expected[c]) > 5+expected[c]*0.15))
+          failures.push({ name, projection:p, az, alt, actual, expected })
+        probes++
+      }
+      assert(probes > 0, 'No visible reference direction in ' + p)
+      if (p === 'Rectilinear') {
+        await page.mouse.move(width/2,height/2)
+        for (let i=0; i<10; i++) await page.mouse.wheel(0,-100)
+        await page.locator('.pano-resolution-hint').waitFor()
+        await page.waitForTimeout(250)
+      }
+      assert.deepEqual(shaderErrors, [])
+      await openPano()
+    }
+    await selectProjection('Cylindrical')
     await panel.locator('.vf-camera-pop__close').click()
     const readMap = () => page.evaluate(async () =>
       window.__astroQaImmersive.getMapView())

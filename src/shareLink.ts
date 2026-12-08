@@ -1,3 +1,4 @@
+import { isStripProjection, type StripProjection } from './panoProjection'
 import {
   FOCAL_LENGTH_MAX_MM,
   FOCAL_LENGTH_MIN_MM,
@@ -24,6 +25,7 @@ export type ShareLinkState = {
   pitchDeg?: number
   stageVfovDeg?: number
   panoMode?: boolean
+  stripProjection?: StripProjection
   strip?: boolean
   projection?: ShareProjection
   utcMs?: number
@@ -40,6 +42,7 @@ export const SHARE_LINK_PARAMS = [
   'proj',
   'mode',
   'strip',
+  'panoProj',
   't',
   'lens',
   'map',
@@ -108,6 +111,8 @@ export function parseShareLink(search: string): ShareLinkState | null {
 
   if (params.get('mode') === 'pano') {
     state.panoMode = true
+    const p = params.get('panoProj')
+    if (isStripProjection(p)) state.stripProjection = p
     if (params.get('strip') === '1') state.strip = true
   }
   const proj = params.get('proj')
@@ -153,6 +158,7 @@ export function buildShareSearch(
   if (state.stageVfovDeg != null) params.set('fov', trimNumber(state.stageVfovDeg, 1))
   if (state.panoMode) {
     params.set('mode', 'pano')
+    if (state.stripProjection) params.set('panoProj', state.stripProjection)
     if (state.strip) params.set('strip', '1')
   }
   if (state.projection) params.set('proj', state.projection)

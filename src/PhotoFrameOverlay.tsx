@@ -1,3 +1,4 @@
+import { projectSky, projections } from './panoProjection'
 import { stripClip, type PanoStripView } from './panoStripView'
 import { CompositionGuideOverlay } from './CompositionGuideOverlay'
 import {
@@ -1507,17 +1508,8 @@ function compositionGuideLines(
 
 /** SVG viewfinder rectangle — optical frame projected onto the stage. */
 function projectStripPolyline(dirs: Vec3[], view: PanoStripView, width: number, height: number): Pt2[] {
-  const rad = Math.PI / 180
-  const projected = []
-  let previousAz = 0
-  for (const dir of dirs) {
-    const az = Math.atan2(dir.x, -dir.z) / rad - view.centerAzDeg
-    previousAz = az + 360 * Math.round((previousAz - az) / 360)
-    const tan = dir.y / Math.max(1e-8, Math.hypot(dir.x, dir.z))
-    projected.push({ x: width / 2 + previousAz * view.pxPerDeg,
-      y: height / 2 - (tan - view.centerTan) * view.pxPerDeg / rad })
-  }
-  return projected
+  return dirs.map(d => projectSky(view, width, height, Math.atan2(d.x, -d.z) * 180 / Math.PI,
+    Math.atan2(d.y, Math.hypot(d.x, d.z)) * 180 / Math.PI))
 }
 
 export function PhotoFrameOverlay({
@@ -1614,7 +1606,7 @@ export function PhotoFrameOverlay({
         const guides = !panoOn && !hideGrid && compositionGuide !== 'off'
           ? compositionGuideLines(compositionGuide, orientation, (...args) => project(line(...args))) : []
         const center = project([shot.forward])[0]!
-        for (const shift of [-period, 0, period]) {
+        for (const shift of projections.indexOf(stripView.projection) < 3 ? [-period, 0, period] : [0]) {
           outlines.push(<g key={row + '/' + col + '/' + shift} transform={`translate(${shift} 0)`}>
             <polygon points={points} fill={panoOn && panorama.showOverlap ? 'rgba(255,255,255,0.07)' : 'none'}
               stroke={!panoOn || panorama.showFrames ? accentRgba(0.98) : 'none'} strokeWidth={2} />

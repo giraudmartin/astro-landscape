@@ -1,3 +1,5 @@
+import { projectSky } from './panoProjection'
+import type { PanoStripView } from './panoStripView'
 import { useT } from './i18n'
 import {
   bearingToCardinal,
@@ -6,6 +8,7 @@ import {
 } from './viewCompass'
 
 type ViewBearingHudProps = {
+  stripView?: PanoStripView | null
   bearingDeg: number
   /** Lens altitude above mean sea level (DEM ground + eye height). */
   altitudeMslM?: number | null
@@ -52,6 +55,7 @@ function formatAltitudeMsl(altitudeMslM: number): string {
 
 /** Heading tape (boat / aircraft style) — Photo Sightline viewfinder. */
 export function ViewBearingHud({
+  stripView,
   bearingDeg,
   altitudeMslM = null,
   altitudeAriaLabel,
@@ -74,10 +78,17 @@ export function ViewBearingHud({
           style={{
             // Anchor at mid-window; px scroll only (track width is 0 with abs marks).
             left: '50%',
-            transform: `translateX(${-bearing * PX_PER_DEG}px)`,
+            transform: stripView ? undefined : `translateX(${-bearing * PX_PER_DEG}px)`,
           }}
         >
-          {tapeMarks}
+           {stripView ? Array.from({ length: 360 / TICK_STEP_DEG }, (_, i) => {
+            const deg = i * TICK_STEP_DEG
+            const point = projectSky(stripView, 0, 0, deg, 0)
+            if (!point.visible) return null
+            return <span key={deg} className={tickClassName(deg)} style={{ left: point.x }}>
+              <i />{deg % 45 === 0 && <em>{deg % 90 === 0 ? bearingToCardinal(deg) : deg}</em>}
+            </span>
+          }) : tapeMarks}
         </div>
         <div className="moon-preview-bearing-tape__caret" aria-hidden="true" />
       </div>

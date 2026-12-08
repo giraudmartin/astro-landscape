@@ -1,3 +1,4 @@
+import { projectSky } from './panoProjection'
 /**
  * Graduations and constellation names for the strip. Names are placed from
  * altitude and azimuth. This layer never raycasts the terrain.
@@ -7,8 +8,7 @@ import type { ConstellationAltAz } from './constellationHtmlLabels'
 import { constellationLabel } from './celestialObjects/liveInfo'
 import {
   stripClip,
-  stripXForAzimuth,
-  stripYForAltitude,
+
   type PanoStripView,
 } from './panoStripView'
 
@@ -38,9 +38,8 @@ export const PanoStripOverlay = forwardRef<
       let labelCount = 0
       const placed: { x: number; y: number; halfWidth: number }[] = []
       for (const mark of marks) {
-        if (mark.altitudeDeg < 0.7 || mark.altitudeDeg > 78) continue
-        const x = stripXForAzimuth(view, viewportW, mark.azimuthDeg)
-        const y = stripYForAltitude(view, viewportH, mark.altitudeDeg)
+        const { x, y, visible } = projectSky(view, viewportW, viewportH, mark.azimuthDeg, mark.altitudeDeg)
+        if (!visible || mark.altitudeDeg < 0.7) continue
         if (x < -80 || x > viewportW + 80 || y < -20 || y > viewportH + 20) continue
         const name = constellationLabel(mark.name) ?? mark.name
         let halfWidth = labelWidths.current.get(name)

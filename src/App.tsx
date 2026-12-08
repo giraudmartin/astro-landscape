@@ -466,6 +466,7 @@ export default function App() {
   const [linkInitialView] = useState(() =>
     shareLink
       ? {
+          stripProjection: shareLink.stripProjection,
           panoMode: shareLink.panoMode,
           strip: shareLink.strip,
           stageVfovDeg: shareLink.stageVfovDeg,

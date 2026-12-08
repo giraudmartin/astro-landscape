@@ -1,3 +1,5 @@
+import { projections, maxField, topAltitude, type StripProjection } from './panoProjection'
+import { forward, planeHeight, sphereHeight } from './panoProjectionMath'
 /**
  * On-screen window into the cylindrical strip.
  *
@@ -7,20 +9,23 @@
  */
 import {
   PANO_STRIP_BOT_DEG,
-  PANO_STRIP_CYL_TOP_DEG,
+
 } from './panoStrip'
 
 const D2R = Math.PI / 180
 
 /** At minimum zoom the complete strip fits inside half the viewport. */
-export function panoStripMinPxPerDeg(width: number, height: number): number {
-  const { top, bot } = cylindricalTanEnds()
+export function panoStripMinPxPerDeg(width: number, height: number, projection: StripProjection): number {
+  const mode = projections.indexOf(projection)
+  if (mode >= 3) return width * D2R / (2 * forward(mode, maxField(projection) * D2R / 2, 0, 0, true))
+  const { top, bot } = cylindricalTanEnds(projection)
   return Math.min(Math.max(1, width) / 360, Math.max(1, height) * D2R / (top - bot)) / 2
 }
 
 export const PANO_STRIP_MAX_PX_PER_DEG = 48
 
 export type PanoStripView = {
+  projection: StripProjection
   /** Azimuth, degrees, at the horizontal center. Loops through 360. */
   centerAzDeg: number
   /** Pixels per degree of azimuth, and per degree of altitude at the horizon. */
@@ -34,10 +39,10 @@ export function wrapStripDeg(deg: number): number {
   return x < 0 ? x + 360 : x
 }
 
-export function cylindricalTanEnds(): { top: number; bot: number } {
+export function cylindricalTanEnds(projection: StripProjection): { top: number; bot: number } {
   return {
-    top: Math.tan(PANO_STRIP_CYL_TOP_DEG * D2R),
-    bot: Math.tan(PANO_STRIP_BOT_DEG * D2R),
+    top: planeHeight(projections.indexOf(projection), topAltitude(projection) * D2R),
+    bot: planeHeight(projections.indexOf(projection), PANO_STRIP_BOT_DEG * D2R),
   }
 }
 
@@ -53,12 +58,14 @@ export function fitPanoStripView(
   viewportW: number,
   viewportH: number,
   centerAzDeg: number,
+  projection: StripProjection = 'mercator',
 ): PanoStripView {
-  const { bot } = cylindricalTanEnds()
+  const { bot } = cylindricalTanEnds(projection)
   const fromHeight = Math.max(1, viewportH) * D2R / (-2 * bot)
   return {
+    projection,
     centerAzDeg: wrapStripDeg(centerAzDeg),
-    pxPerDeg: Math.max(fromHeight, viewportW / 360),
+    pxPerDeg: Math.max(fromHeight, viewportW / 360, panoStripMinPxPerDeg(viewportW, viewportH, projection)),
     centerTan: 0,
   }
 }
@@ -80,8 +87,8 @@ export function stripYForAltitude(
   viewportH: number,
   altitudeDeg: number,
 ): number {
-  const tan = Math.tan(
-    Math.min(PANO_STRIP_CYL_TOP_DEG, Math.max(PANO_STRIP_BOT_DEG, altitudeDeg)) * D2R,
+  const tan = planeHeight(projections.indexOf(view.projection),
+    Math.min(topAltitude(view.projection), Math.max(PANO_STRIP_BOT_DEG, altitudeDeg)) * D2R,
   )
   return viewportH / 2 - (tan - view.centerTan) * pxPerTan(view.pxPerDeg)
 }
@@ -100,12 +107,13 @@ export function stripAltitudeAt(
   yPx: number,
 ): number {
   const tan = view.centerTan - (yPx - viewportH / 2) / pxPerTan(view.pxPerDeg)
-  return Math.atan(tan) / D2R
+  return sphereHeight(projections.indexOf(view.projection), tan) / D2R
 }
 
 /** Permit black margins while keeping part of the strip in reach. */
 export function clampStripVertical(view: PanoStripView, viewportH: number): PanoStripView {
-  const { top, bot } = cylindricalTanEnds()
+  const { top, bot } = cylindricalTanEnds(view.projection)
+  if (projections.indexOf(view.projection) >= 3) return { ...view, centerTan: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, view.centerTan)) }
   const margin = Math.max(viewportH, 1) / (4 * pxPerTan(view.pxPerDeg))
   const centerTan = Math.min(top + margin, Math.max(bot - margin, view.centerTan))
   return { ...view, centerTan }
@@ -145,17 +153,19 @@ export function zoomPanoStripView(
     view.centerTan - (anchorY - viewportH / 2) / pxPerTan(view.pxPerDeg)
   const pxPerDeg = Math.min(
     PANO_STRIP_MAX_PX_PER_DEG,
-    Math.max(panoStripMinPxPerDeg(viewportW, viewportH), view.pxPerDeg * factor),
+    Math.max(panoStripMinPxPerDeg(viewportW, viewportH, view.projection), view.pxPerDeg * factor),
   )
+  if (projections.indexOf(view.projection) >= 3) return { ...view, pxPerDeg }
   const centerAzDeg = wrapStripDeg(az - (anchorX - viewportW / 2) / pxPerDeg)
   const centerTan = tan + (anchorY - viewportH / 2) / pxPerTan(pxPerDeg)
-  return clampStripVertical({ centerAzDeg, pxPerDeg, centerTan }, viewportH)
+  return clampStripVertical({ ...view, centerAzDeg, pxPerDeg, centerTan }, viewportH)
 }
 
 /** CSS clip for overlays sharing the single visible turn of the panorama. */
 export function stripClip(view: PanoStripView, width: number, height: number): string {
+  if (projections.indexOf(view.projection) >= 3) return 'inset(0)'
   const side = Math.max(0, width / 2 - 180 * view.pxPerDeg)
-  const top = Math.max(0, stripYForAltitude(view, height, PANO_STRIP_CYL_TOP_DEG))
+  const top = Math.max(0, stripYForAltitude(view, height, topAltitude(view.projection)))
   const bottom = Math.max(0, height - stripYForAltitude(view, height, PANO_STRIP_BOT_DEG))
   return `inset(${top}px ${side}px ${bottom}px)`
 }

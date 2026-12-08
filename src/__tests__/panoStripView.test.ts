@@ -28,6 +28,7 @@ describe('pano strip view', () => {
     expect(stripXForAzimuth(view, 1000, 180)).toBeCloseTo(500, 4)
     expect(stripAzimuthAt(view, 1000, 500)).toBeCloseTo(180, 4)
     const y = stripYForAltitude(view, 600, 0)
+    expect(y).toBeCloseTo(300, 6)
     expect(stripAltitudeAt(view, 600, y)).toBeCloseTo(0, 3)
     expect(stripYForAltitude(view, 600, 20)).toBeLessThan(y)
   })

@@ -436,6 +436,7 @@ export function ImmersiveView({
   stripPhoneRef.current = isPhone
   const stripWantedRef = useRef(false)
   const stripSessionRef = useRef<PanoStripSession | null>(null)
+  const [stripHud, setStripHud] = useState<PanoStripView | null>(null)
   const stripOverlayRef = useRef<PanoStripOverlayHandle>(null)
   const stripMarksRef = useRef<ConstellationAltAz[]>([])
   const [stripOpen, setStripOpen] = useState(false)
@@ -3297,6 +3298,23 @@ export function ImmersiveView({
       })
     }
 
+    const cloudFrame = (weather: ReturnType<typeof weatherAt> | null, deltaSec: number) =>
+      weather && weatherWantsVolumePass(weather)
+        ? {
+            weather,
+            skyLight: latestSkyLight,
+            sunDirection: latestSunDir,
+            moonDirection: cloudMoonDirection,
+            moonStrength: cloudMoonStrength,
+            deltaSec: weather.animateClouds ? deltaSec : 0,
+            reference: localHaloSourceRef.current === 'reference',
+            skyLp: clampLightPollutionAmount(
+              skyTogglesRef.current.lightPollutionAmount,
+            ) * lightPollutionBortleFactorRef.current,
+            dayFactor: getWeatherDayFactor(latestSunAltDeg),
+          }
+        : null
+
     let lastPanAt = -Infinity
     let lastWalkFrame = performance.now()
     const tick = () => {
@@ -3318,6 +3336,7 @@ export function ImmersiveView({
         stripPresentOnly = false
         const viewW = host.clientWidth
         const viewH = host.clientHeight
+        setStripHud(stripNow.view)
         stripNow.present(viewW, viewH)
         stripOverlayRef.current?.sync(stripNow.view, viewW, viewH, stripMarksRef.current)
         if (QA_HOOKS_ENABLED) qaRenders += 1
@@ -3482,6 +3501,17 @@ export function ImmersiveView({
           stripSessionRef.current = createPanoStripSession({
             renderer,
             nightSky,
+            renderVolume: (sliceCamera, width, height) => {
+              const weather = weatherAt(latestSkyUtc)
+              const tuning = localHaloTuning()
+              if (!localHaloPass.isActive(tuning, weather.enabled ? weather : null)) return false
+              localHaloPass.begin(renderer, width, height)
+              renderer.render(scene, sliceCamera)
+              renderImmersiveLightPollution(sky, renderer, sliceCamera)
+              localHaloPass.end(renderer, sliceCamera, localHaloTerrainFrame(), tuning,
+                cloudFrame(weather.enabled ? weather : null, 0))
+              return true
+            },
             renderOverlay: sliceCamera => renderImmersiveLightPollution(sky, renderer, sliceCamera),
             quality: terrainQuality,
             phone: stripPhoneRef.current,
@@ -3509,6 +3539,7 @@ export function ImmersiveView({
         const viewW = host.clientWidth
         const viewH = host.clientHeight
         const more = session.frame(scene, viewW, viewH)
+        setStripHud(session.view)
         stripOverlayRef.current?.sync(
           session.view,
           viewW,
@@ -3592,21 +3623,7 @@ export function ImmersiveView({
             camera,
             localHaloTerrainFrame(),
             haloTuning,
-            cloudsForPass && weatherWantsVolumePass(cloudsForPass)
-              ? {
-                  weather: cloudsForPass,
-                  skyLight: latestSkyLight,
-                  sunDirection: latestSunDir,
-                  moonDirection: cloudMoonDirection,
-                  moonStrength: cloudMoonStrength,
-                  deltaSec: cloudsForPass.animateClouds ? weatherDt : 0,
-                  reference: localHaloSourceRef.current === 'reference',
-                  skyLp: clampLightPollutionAmount(
-                    skyTogglesRef.current.lightPollutionAmount,
-                  ) * lightPollutionBortleFactorRef.current,
-                  dayFactor: getWeatherDayFactor(latestSunAltDeg),
-                }
-              : null,
+            cloudFrame(cloudsForPass, weatherDt),
           )
           renderDiagLiveRef.current.stats.passes = 1 + volumePasses
           renderDiagLiveRef.current.stats.path = weatherWantsVolumePass(
@@ -3838,9 +3855,16 @@ export function ImmersiveView({
   })
 
   useLayoutEffect(() => {
+    stripSessionRef.current?.refreshTime()
     apiRef.current?.setSkyUtc(skyUtcMs)
   }, [
     skyUtcMs,
+    localHalo,
+    showMilkyWay,
+    milkyWayNebLook,
+    showTrajectories,
+    showCelestialGrid,
+    showAzimuthGrid,
     renderWeather,
     localHaloSource,
     atmosphereAmount,
@@ -3974,6 +3998,7 @@ export function ImmersiveView({
   useEffect(() => {
     if (!QA_HOOKS_ENABLED) return
     const api: QaImmersiveApi = {
+      getStripView: () => stripSessionRef.current?.view ?? null,
       setLook: (yaw, pitch, rollDeg = 0) =>
         apiRef.current?.setLook(yaw, pitch, rollDeg),
       setStageFov: (vfovDeg) => apiRef.current?.setStageFov(vfovDeg),
@@ -4157,12 +4182,6 @@ export function ImmersiveView({
         <PanoStripOverlay
           ref={stripOverlayRef}
           visible={stripOpen}
-          cardinals={{
-            n: t('immersive.panoStrip.cardinalN'),
-            e: t('immersive.panoStrip.cardinalE'),
-            s: t('immersive.panoStrip.cardinalS'),
-            w: t('immersive.panoStrip.cardinalW'),
-          }}
         />
         <PhotoFrameOverlay
           stageW={size.w}
@@ -4193,7 +4212,7 @@ export function ImmersiveView({
       </div>
 
       <ViewBearingHud
-        bearingDeg={yawDeg}
+        bearingDeg={stripOpen && stripHud ? stripHud.centerAzDeg : yawDeg}
         altitudeMslM={observerElevation + eyeHeightM}
         altitudeAriaLabel={t('immersive.altAria', {
           m: Math.round(observerElevation + eyeHeightM),
@@ -4325,7 +4344,7 @@ export function ImmersiveView({
         </div>
       ) : null}
       <div className="moon-preview-pitch-stack">
-        <ViewPitchHud pitchDeg={pitchDeg} />
+        <ViewPitchHud pitchDeg={stripOpen && stripHud ? Math.atan(stripHud.centerTan) * 180 / Math.PI : pitchDeg} />
       </div>
 
       <div

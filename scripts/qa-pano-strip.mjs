@@ -96,22 +96,17 @@ try {
     await page.evaluate(() => window.__astroQaImmersive.setLook(150, 2))
     await settle(page)
     await page.getByRole('button', { name: 'Show the panorama strip' }).evaluate(el => el.click())
-    await page.waitForFunction(() => document.querySelector('.pano-strip-alt') &&
+    await page.waitForFunction(() => window.__astroQaImmersive.getStripView() &&
       window.__astroQaImmersive.getPerf().snapshot().keepAwake === '', null, { timeout: 120000 })
-    // Drag up to expose the ground on wide screens. On tall screens the full height fits.
-    const offset = await page.evaluate(() => {
-      const row = deg => {
-        const tick = Array.from(document.querySelectorAll('.pano-strip-alt')).find(e =>
-          e.textContent === deg + '°' && e.style.display !== 'none')
-        return new DOMMatrix(tick.style.transform).m42
-      }
-      const tan = deg => Math.tan(deg * Math.PI / 180)
-      const scale = (row(40) - row(60)) / (tan(60) - tan(40))
-      const horizon = row(40) + scale * tan(40)
-      const target = (document.querySelector('.immersive__canvas').clientHeight +
-        scale * (tan(72) + tan(-27))) / 2
-      return Math.min(0, target - horizon)
-    })
+    assert.equal(await page.evaluate(() => window.__astroQaImmersive.getStripView().centerTan), 0)
+    if (out) await page.screenshot({ path: path.join(out, name + '-opening.png') })
+    await page.mouse.move(width / 2, height / 2)
+    for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 100)
+    await settle(page)
+    const v = await page.evaluate(() => window.__astroQaImmersive.getStripView())
+    const scale = v.pxPerDeg / rad
+    const target = (height + scale * (Math.tan(72 * rad) + Math.tan(-27 * rad))) / 2
+    const offset = target - (height / 2 + scale * v.centerTan)
     await page.mouse.move(width / 2, height * 0.72)
     await page.mouse.down()
     await page.mouse.move(width / 2, height * 0.72 + offset, { steps: 4 })
@@ -121,19 +116,10 @@ try {
     const image = PNG.sync.read(await canvas.screenshot({
       ...clean, path: out ? path.join(out, name + '-canvas.png') : undefined,
     }))
-    // Use the rendered axis ticks as independent registration of the displayed view.
-    const axis = await page.evaluate(() => {
-      const position = (selector, label) => {
-        const el = Array.from(document.querySelectorAll(selector)).find(e =>
-          e.textContent === label && e.style.display !== 'none')
-        if (!el) throw new Error('Missing axis tick ' + label)
-        return new DOMMatrix(el.style.transform)
-      }
-      return { x: position('.pano-strip-tick', '150°').m41,
-        x120: position('.pano-strip-tick', '120°').m41,
-        y: position('.pano-strip-alt', '0°').m42,
-        y10: position('.pano-strip-alt', '10°').m42 }
-    })
+    const view = await page.evaluate(() => window.__astroQaImmersive.getStripView())
+    const x = width / 2 + (150 - view.centerAzDeg) * view.pxPerDeg
+    const y = height / 2 + view.centerTan * view.pxPerDeg / rad
+    const axis = { x, y, x120: x - 30 * view.pxPerDeg, y10: y - Math.tan(10 * rad) * view.pxPerDeg / rad }
     for (const az of azimuths) {
       for (const alt of altitudes) {
         const actual = rgb(image, (da, dh) => [

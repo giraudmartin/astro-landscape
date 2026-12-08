@@ -164,6 +164,7 @@ export function createPanoStripPass(
   job: PanoStripJob,
   maxSliceSide: number,
   renderOverlay: (camera: THREE.PerspectiveCamera) => void,
+  renderVolume: (camera: THREE.PerspectiveCamera, width: number, height: number) => boolean,
   nightSky: NightSkyHandle,
 ): PanoStripPass {
   const strip = new THREE.WebGLRenderTarget(job.width, job.height, {
@@ -282,16 +283,19 @@ export function createPanoStripPass(
         try {
           for (const layer of layers) layer.visible = false
           renderer.render(scene, sliceCam)
+          renderOverlay(sliceCam)
+          renderer.copyFramebufferToTexture(sliceTexture)
+          renderer.autoClear = false
+          renderer.setClearColor(0, 0)
+          renderer.clear(true, false, false)
+          renderer.render(coverageScene, quadCam)
+          renderer.copyFramebufferToTexture(coverageTexture)
+          renderer.setClearColor(clear, prevAlpha)
+          renderer.autoClear = true
+          if (renderVolume(sliceCam, width, height)) renderer.copyFramebufferToTexture(sliceTexture)
         } finally {
           layers.forEach((layer, i) => { layer.visible = visibility[i]! })
         }
-        renderOverlay(sliceCam)
-        renderer.copyFramebufferToTexture(sliceTexture)
-        renderer.autoClear = false
-        renderer.setClearColor(0, 0)
-        renderer.clear(true, false, false)
-        renderer.render(coverageScene, quadCam)
-        renderer.copyFramebufferToTexture(coverageTexture)
 
         const basis = sliceCam.matrixWorld
         uniforms.uForward.value.setFromMatrixColumn(basis, 2).multiplyScalar(-1)

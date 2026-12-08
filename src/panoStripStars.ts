@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { STAR_FRAGMENT_GLSL, STAR_POINT_SIZE_GLSL } from './celestialVectors'
 import type { NightSkyHandle } from './nightSky'
 import type { PanoStripView } from './panoStripView'
 
@@ -30,35 +31,29 @@ export function createPanoStripStars(sky: NightSkyHandle) {
   const scene = new THREE.Scene()
   const camera = new THREE.Camera()
   const starSource = source.points.material as THREE.ShaderMaterial
-  const starMaterial = new THREE.ShaderMaterial({
-    uniforms: { ...starSource.uniforms, ...uniforms },
-    transparent: true, depthWrite: false, toneMapped: false,
-    vertexShader: `${projection}
-      attribute float aMag, aBrightness, aHalo;
-      attribute vec3 aColor;
-      uniform float dpr, uMagLimit, uOpacity, uGlow, uSkyComp;
-      varying vec3 tint;
-      varying float strength, halo;
-      void main() {
-        vec2 xy = screen(cylinder(position));
-        gl_Position = vec4(2.0 * xy / viewport, 0.0, 1.0);
-        float bright = clamp((5.5 - aMag) / 6.5, 0.0, 1.0);
-        halo = bright * aHalo * uGlow;
-        gl_PointSize = dpr * (2.4 + 4.0 * bright + 4.0 * halo);
-        tint = mix(vec3(1.0), aColor, 0.65);
-        strength = clamp(aBrightness * uOpacity * uSkyComp, 0.0, 1.0)
-          * (1.0 - smoothstep(uMagLimit - 0.25, uMagLimit + 0.7, aMag));
-      }`,
-    fragmentShader: `
-      varying vec3 tint;
-      varying float strength, halo;
-      void main() {
-        float r = length(gl_PointCoord - 0.5) * 2.0;
-        float core = 1.0 - smoothstep(0.22, 0.94 - 0.2 * halo, r);
-        float glow = halo * 0.33 * (1.0 - smoothstep(0.05, 1.0, r));
-        gl_FragColor = vec4(tint, strength * min(1.0, core + glow));
-      }`,
-  })
+  const starMaterial = starSource.clone()
+  starMaterial.uniforms = { ...starSource.uniforms, ...uniforms }
+  starMaterial.vertexShader = `${projection}
+    attribute float aMag, aBrightness, aHalo, aSize;
+    attribute vec3 aColor;
+    uniform float uMagLimit, uZoomBoost, uGlow, uPixelRatio, uMaxPointSize;
+    varying vec3 vColor;
+    varying float vBrightness, vHalo;
+    void main() {
+      gl_Position = vec4(2.0 * screen(cylinder(position)) / viewport, 0.0, 1.0);
+      vColor = aColor;
+      vBrightness = aBrightness * smoothstep(uMagLimit + 0.7, uMagLimit - 0.25, aMag);
+      float g = clamp(uGlow, 0.0, 1.0);
+      vHalo = aHalo * (0.25 * g + 0.75 * g * g);
+      ${STAR_POINT_SIZE_GLSL}
+    }`
+  starMaterial.fragmentShader = `
+    uniform float uOpacity, uSkyComp;
+    varying vec3 vColor;
+    varying float vBrightness, vHalo;
+    void main() {
+      ${STAR_FRAGMENT_GLSL}
+    }`
   const stars = new THREE.Points(source.points.geometry, starMaterial)
   stars.renderOrder = 2
   stars.frustumCulled = false

@@ -46,27 +46,20 @@ export function stripAzimuthDelta(azimuthDeg: number, centerAzDeg: number): numb
 }
 
 /**
- * Whole cylindrical height fitted to the viewport, centered on `centerAzDeg`.
- * If that would repeat the 360° strip across the width, zoom in until one
- * copy fills the width.
+ * Open level with the horizon and fit the lower terrain limit.
  */
 export function fitPanoStripView(
   viewportW: number,
   viewportH: number,
   centerAzDeg: number,
 ): PanoStripView {
-  const { top, bot } = cylindricalTanEnds()
-  const tanSpan = Math.max(1e-4, top - bot)
-  const fromHeight = (Math.max(viewportH, 1) * D2R) / tanSpan
-  const pxPerDeg = Math.max(fromHeight, panoStripMinPxPerDeg(viewportW))
-  return clampStripVertical(
-    {
-      centerAzDeg: wrapStripDeg(centerAzDeg),
-      pxPerDeg,
-      centerTan: (top + bot) / 2,
-    },
-    viewportH,
-  )
+  const { bot } = cylindricalTanEnds()
+  const fromHeight = Math.max(1, viewportH) * D2R / (-2 * bot)
+  return {
+    centerAzDeg: wrapStripDeg(centerAzDeg),
+    pxPerDeg: Math.max(fromHeight, panoStripMinPxPerDeg(viewportW)),
+    centerTan: 0,
+  }
 }
 
 function pxPerTan(pxPerDeg: number): number {

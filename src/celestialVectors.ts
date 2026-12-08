@@ -170,6 +170,34 @@ export function starDisplayColorFromBv(
   ]
 }
 
+export const STAR_POINT_SIZE_GLSL = /* glsl */ `
+        float glowPad = 1.0 + g * clamp(aHalo, 0.0, 1.0) * 2.6;
+        float r = aSize * uPixelRatio * uZoomBoost * glowPad;
+        gl_PointSize = clamp(max(r, 2.4), 2.4, uMaxPointSize);
+`
+
+export const STAR_FRAGMENT_GLSL = /* glsl */ `
+        if (vBrightness < 0.03) discard;
+        vec2 p = gl_PointCoord * 2.0 - 1.0;
+        float r2 = dot(p, p);
+        if (r2 > 1.0) discard;
+        // Long soft fade — never a hard disc rim.
+        float edge = 1.0 - smoothstep(0.2, 1.0, r2);
+        // Tiny hot core (pinprick). Glow must NOT enlarge this into a pâté.
+        float coreGain = vBrightness * uOpacity * uSkyComp;
+        float core = exp(-r2 * 110.0) * 2.0 * coreGain;
+        float coreE = 1.0 - exp(-core * 0.8);
+        // Diffuse bloom: wide + dim. Peak stays well under white clip.
+        float bloomGain = (0.55 + 0.45 * vBrightness) * uOpacity
+          * mix(0.9, 1.1, clamp(uSkyComp - 1.0, 0.0, 1.0));
+        // At max vHalo, falloffs go very soft → large milky aura, not a cookie.
+        float mid = exp(-r2 * mix(4.8, 1.25, vHalo)) * vHalo * 0.55 * bloomGain;
+        float outer = exp(-r2 * mix(2.0, 0.45, vHalo)) * vHalo * 0.38 * bloomGain;
+        float far = exp(-r2 * mix(0.95, 0.18, vHalo)) * vHalo * 0.2 * bloomGain;
+        float energy = (coreE + mid + outer + far) * edge;
+        gl_FragColor = vec4(vColor * energy, energy);
+`
+
 function createHygStarPoints(
   catalog: readonly HygBrightStar[],
   radius: number,
@@ -279,9 +307,7 @@ function createHygStarPoints(
           vIsPerspective = float(isPerspectiveMatrix(projectionMatrix));
         #endif
         // Wide sprite only for bloom room (PSF stays soft & dim in the fringe).
-        float glowPad = 1.0 + g * clamp(aHalo, 0.0, 1.0) * 2.6;
-        float r = aSize * uPixelRatio * uZoomBoost * glowPad;
-        gl_PointSize = clamp(max(r, 2.4), 2.4, uMaxPointSize);
+        ${STAR_POINT_SIZE_GLSL}
       }
     `,
     fragmentShader: /* glsl */ `
@@ -301,25 +327,7 @@ function createHygStarPoints(
           gl_FragDepth = vIsPerspective == 0.0 ? gl_FragCoord.z : log2(vFragDepth) * logDepthBufFC * 0.5;
         #endif
         stelDiscardBow();
-        if (vBrightness < 0.03) discard;
-        vec2 p = gl_PointCoord * 2.0 - 1.0;
-        float r2 = dot(p, p);
-        if (r2 > 1.0) discard;
-        // Long soft fade — never a hard disc rim.
-        float edge = 1.0 - smoothstep(0.2, 1.0, r2);
-        // Tiny hot core (pinprick). Glow must NOT enlarge this into a pâté.
-        float coreGain = vBrightness * uOpacity * uSkyComp;
-        float core = exp(-r2 * 110.0) * 2.0 * coreGain;
-        float coreE = 1.0 - exp(-core * 0.8);
-        // Diffuse bloom: wide + dim. Peak stays well under white clip.
-        float bloomGain = (0.55 + 0.45 * vBrightness) * uOpacity
-          * mix(0.9, 1.1, clamp(uSkyComp - 1.0, 0.0, 1.0));
-        // At max vHalo, falloffs go very soft → large milky aura, not a cookie.
-        float mid = exp(-r2 * mix(4.8, 1.25, vHalo)) * vHalo * 0.55 * bloomGain;
-        float outer = exp(-r2 * mix(2.0, 0.45, vHalo)) * vHalo * 0.38 * bloomGain;
-        float far = exp(-r2 * mix(0.95, 0.18, vHalo)) * vHalo * 0.2 * bloomGain;
-        float energy = (coreE + mid + outer + far) * edge;
-        gl_FragColor = vec4(vColor * energy, energy);
+        ${STAR_FRAGMENT_GLSL}
       }
     `,
   })

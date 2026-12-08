@@ -50,6 +50,7 @@ export type PanoStripSession = {
 
 export function createPanoStripSession(input: {
   renderer: THREE.WebGLRenderer
+  renderVolume: (camera: THREE.PerspectiveCamera, width: number, height: number) => boolean
   renderOverlay: (camera: THREE.PerspectiveCamera) => void
   nightSky: NightSkyHandle
   quality: TerrainQuality
@@ -67,6 +68,7 @@ export function createPanoStripSession(input: {
     build.sharp,
     input.phone ? 512 : 1280,
     input.renderOverlay,
+    input.renderVolume,
     input.nightSky,
   )
   pass.clear()

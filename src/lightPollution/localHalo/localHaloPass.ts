@@ -720,7 +720,7 @@ export type LocalHaloPass = {
   setField: (field: LocalHaloField | null) => void
   hasField: () => boolean
   /** Bind the offscreen target; draw the scene (and its overlays) after. */
-  begin: (renderer: THREE.WebGLRenderer) => void
+  begin: (renderer: THREE.WebGLRenderer, width?: number, height?: number) => void
   /** Composite to the canvas. */
   end: (
     renderer: THREE.WebGLRenderer,
@@ -1032,8 +1032,9 @@ export function createLocalHaloPass(): LocalHaloPass {
     return halo || t.groundView
   }
 
-  const begin = (renderer: THREE.WebGLRenderer) => {
-    renderer.getDrawingBufferSize(size)
+  const begin = (renderer: THREE.WebGLRenderer, width?: number, height?: number) => {
+    if (width && height) size.set(width, height)
+    else renderer.getDrawingBufferSize(size)
     if (target.width !== size.x || target.height !== size.y) {
       target.setSize(size.x, size.y)
     }

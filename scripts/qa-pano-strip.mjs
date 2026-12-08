@@ -134,7 +134,9 @@ try {
     await aimMap(150)
     await settle(page)
     await page.mouse.move(width / 2, height / 2)
-    for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 100)
+    const initialScale = await page.evaluate(() => window.__astroQaImmersive.getStripView().pxPerDeg)
+    const steps = Math.ceil(Math.log(initialScale * 360 / width) / Math.log(1.12))
+    for (let i = 0; i < steps; i++) await page.mouse.wheel(0, 100)
     await settle(page)
     const v = await page.evaluate(() => window.__astroQaImmersive.getStripView())
     const scale = v.pxPerDeg / rad
@@ -196,6 +198,21 @@ try {
     }
     assert(brighter > image.width * image.height / 1000, 'Timeline did not relight the open strip')
     assert.deepEqual(shaderErrors, [], 'WebGL shader errors')
+    await page.mouse.move(width / 2, height / 2)
+    for (let i = 0; i < 25; i++) await page.mouse.wheel(0, 100)
+    await settle(page)
+    const overview = PNG.sync.read(await canvas.screenshot(clean))
+    const overviewView = await page.evaluate(() => window.__astroQaImmersive.getStripView())
+    const sideMargin = (width - 360 * overviewView.pxPerDeg) / 2
+    assert(sideMargin >= width / 5, 'Expected black margins at minimum zoom')
+    for (let y = 5; y < height; y += 13) {
+      for (let x = 5; x < sideMargin - 2; x += 17) {
+        for (const sampleX of [x, width - x - 1]) {
+          const pixel = (y * width + sampleX) * 4
+          assert(overview.data.subarray(pixel, pixel + 3).every(c => c === 0), 'Repeated image outside the strip')
+        }
+      }
+    }
     for (const mode of ['off', 'dslr', 'timelapse']) {
       if (!(await modes.last().isVisible())) await page.locator('.vf-capture-capsule__gear').click()
       if (mode === 'timelapse') await page.locator('.vf-capture-capsule__timelapse').click()

@@ -6,6 +6,7 @@ import { forwardRef, useImperativeHandle, useRef } from 'react'
 import type { ConstellationAltAz } from './constellationHtmlLabels'
 import { constellationLabel } from './celestialObjects/liveInfo'
 import {
+  stripClip,
   stripXForAzimuth,
   stripYForAltitude,
   type PanoStripView,
@@ -33,6 +34,7 @@ export const PanoStripOverlay = forwardRef<
     sync: (view, viewportW, viewportH, marks) => {
       const labelHost = labelsRef.current
       if (!labelHost) return
+      labelHost.style.clipPath = stripClip(view, viewportW, viewportH)
       let labelCount = 0
       const placed: { x: number; y: number; halfWidth: number }[] = []
       for (const mark of marks) {

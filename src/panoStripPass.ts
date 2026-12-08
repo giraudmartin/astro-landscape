@@ -129,7 +129,7 @@ varying vec2 vUv;
 void main() {
   float tanAlt = mix(uTanBot, uTanTop, vUv.y);
   float altDeg = atan(tanAlt) * 57.295779513;
-  if (altDeg < -40.0 || altDeg > 78.0) {
+  if (abs((vUv.x - 0.5) * uSpan) > 3.141592654 || altDeg < -40.0 || altDeg > 78.0) {
     gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
     gl_FragDepth = 0.0;
     return;

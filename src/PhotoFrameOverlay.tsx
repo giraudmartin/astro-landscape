@@ -1,4 +1,4 @@
-import type { PanoStripView } from './panoStripView'
+import { stripClip, type PanoStripView } from './panoStripView'
 import { CompositionGuideOverlay } from './CompositionGuideOverlay'
 import {
   PHI_INV,
@@ -1627,7 +1627,7 @@ export function PhotoFrameOverlay({
         }
       }
     }
-    return <div className="photo-frame"><svg className="photo-frame__svg"
+    return <div className="photo-frame" style={{ clipPath: stripClip(stripView, stageW, stageH) }}><svg className="photo-frame__svg"
       viewBox={`0 0 ${stageW} ${stageH}`}>{outlines}</svg></div>
   }
 

@@ -42,7 +42,7 @@ describe('pano strip view', () => {
     )
   })
 
-  it('loops a horizontal drag through 360 and clamps vertical pan inside the strip', () => {
+  it('loops a horizontal drag through 360 and allows margins at both vertical edges', () => {
     const view = fitPanoStripView(800, 500, 10)
     const dragged = panPanoStripView(view, view.pxPerDeg * 30, 0, 500)
     expect(dragged.centerAzDeg).toBeCloseTo(340, 4)
@@ -51,9 +51,16 @@ describe('pano strip view', () => {
     expect(wrapped.centerAzDeg).toBeLessThan(360)
 
     const up = panPanoStripView(view, 0, -50_000, 500)
-    expect(stripAltitudeAt(up, 500, 0)).toBeLessThanOrEqual(PANO_STRIP_CYL_TOP_DEG + 0.2)
+    expect(stripAltitudeAt(up, 500, 250)).toBeLessThan(-40)
     const down = panPanoStripView(view, 0, 50_000, 500)
-    expect(stripAltitudeAt(down, 500, 499)).toBeGreaterThanOrEqual(-40.2)
+    expect(stripAltitudeAt(down, 500, 250)).toBeGreaterThan(PANO_STRIP_CYL_TOP_DEG)
+  })
+
+  it.each([[390, 844], [1280, 800], [1920, 1080]])('shows the entire strip with margins at minimum zoom', (w, h) => {
+    const view = zoomPanoStripView(fitPanoStripView(w, h, 0), 0.001, w / 2, h / 2, w, h)
+    expect(360 * view.pxPerDeg).toBeLessThan(w)
+    expect(stripYForAltitude(view, h, 78)).toBeGreaterThan(0)
+    expect(stripYForAltitude(view, h, -40)).toBeLessThan(h)
   })
 
   it('zooms around the cursor without moving that azimuth or altitude', () => {

@@ -19,6 +19,7 @@ export type ImmersiveViewSnapshot = {
   stageVfovDeg: number
   /** Horizontal field of view on screen (≤ 360°). */
   hfovDeg: number
+  cylindrical?: boolean
   projection: StageProjection
   focalMm: number
   /** Center of the loaded detailed terrain (region origin). */

@@ -14,6 +14,7 @@ import { createPanoStripPass, type PanoStripPass } from './panoStripPass'
 import type { NightSkyHandle } from './nightSky'
 import type { TerrainQuality } from './terrainQuality'
 import {
+  clampStripVertical,
   fitPanoStripView,
   panPanoStripView,
   zoomPanoStripView,
@@ -22,6 +23,7 @@ import {
 
 export type PanoStripSession = {
   readonly view: PanoStripView
+  setLook: (azimuth: number, pitch: number, height: number) => void
   readonly building: boolean
   refreshTerrain: (eye: THREE.Vector3) => void
   refreshTime: () => void
@@ -52,6 +54,7 @@ export function createPanoStripSession(input: {
   renderer: THREE.WebGLRenderer
   renderVolume: (camera: THREE.PerspectiveCamera, width: number, height: number) => boolean
   renderOverlay: (camera: THREE.PerspectiveCamera) => void
+  paths: readonly THREE.LineSegments[]
   nightSky: NightSkyHandle
   quality: TerrainQuality
   phone: boolean
@@ -70,6 +73,7 @@ export function createPanoStripSession(input: {
     input.renderOverlay,
     input.renderVolume,
     input.nightSky,
+    input.paths,
   )
   pass.clear()
   const eye = input.eye.clone()
@@ -89,6 +93,10 @@ export function createPanoStripSession(input: {
   return {
     get view() {
       return view
+    },
+    setLook: (azimuth, pitch, height) => {
+      view = clampStripVertical({ ...view, centerAzDeg: azimuth,
+        centerTan: Math.tan(pitch * Math.PI / 180) }, height)
     },
     get building() {
       return build.phase !== 'done'

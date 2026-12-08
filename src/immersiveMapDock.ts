@@ -981,7 +981,7 @@ export function attachImmersiveMapDock(
     const view = lastView
     if (!active || !view) return
     const radius = coneRadiusM(view.lat)
-    const spanDeg = groundViewSpanDeg(
+    const spanDeg = view.cylindrical ? view.hfovDeg : groundViewSpanDeg(
       view.hfovDeg,
       view.stageVfovDeg,
       view.pitchDeg,

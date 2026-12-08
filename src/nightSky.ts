@@ -113,6 +113,7 @@ export function getNasaCelestialToThreeLocalMatrix(
 export type NightSkyHandle = {
   root: THREE.Group
   vectors: ReturnType<typeof createCelestialVectorLayers>
+  horizonLines: readonly THREE.LineSegments[]
   celestialRotation: THREE.Quaternion
   update: (input: {
     utcMs: number
@@ -351,6 +352,7 @@ export function createNightSky(opts?: {
   return {
     root,
     vectors: vectorLayers,
+    horizonLines: azimuthGrid.lines,
     celestialRotation: celestialLayers.quaternion,
     constellationAltAz: () => htmlLabels?.readAltAz(celestialLayers) ?? [],
     update: ({

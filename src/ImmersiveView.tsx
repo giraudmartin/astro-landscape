@@ -82,6 +82,8 @@ const BEARING_BELOW_EXIT_HYST_PX = 48
 import {
   horizontalFovDeg,
   publishImmersiveView,
+  getImmersiveView,
+  getImmersiveCommands,
   registerImmersiveCommands,
   type ImmersiveViewSnapshot,
   type TeleportOutcome,
@@ -436,7 +438,6 @@ export function ImmersiveView({
   stripPhoneRef.current = isPhone
   const stripWantedRef = useRef(false)
   const stripSessionRef = useRef<PanoStripSession | null>(null)
-  const [stripHud, setStripHud] = useState<PanoStripView | null>(null)
   const stripOverlayRef = useRef<PanoStripOverlayHandle>(null)
   const stripMarksRef = useRef<ConstellationAltAz[]>([])
   const [stripOpen, setStripOpen] = useState(false)
@@ -2615,6 +2616,19 @@ export function ImmersiveView({
 
     let stripHorizon: Float32Array | null = null
     let stripHorizonRequest: Promise<Float32Array | null> | null = null
+    const syncStripLook = (view: PanoStripView) => {
+      const nextPitch = Math.atan(view.centerTan) * 180 / Math.PI
+      if (yaw !== view.centerAzDeg || pitch !== nextPitch || roll !== 0) {
+        yaw = view.centerAzDeg
+        pitch = nextPitch
+        roll = 0
+        lookRef.current = { yaw, pitch, roll }
+        setYawDeg(yaw)
+        setPitchDeg(pitch)
+        applyCamera()
+      }
+      scheduleViewPublish()
+    }
     let publishTimer = 0
     let lastPublishAt = 0
     let lastPublishKey = ''
@@ -2625,15 +2639,19 @@ export function ImmersiveView({
       const site = siteAt(camera.position.x, camera.position.z)
       const projectionNow = getStageProjection()
       const aspect = (host.clientWidth || 1) / (host.clientHeight || 1)
+      const strip = stripWantedRef.current ? stripSessionRef.current?.view : null
+      const halfTan = strip ? host.clientHeight * Math.PI / (360 * strip.pxPerDeg) : 0
       const snap: ImmersiveViewSnapshot = {
         lat: site.lat,
         lon: site.lon,
         groundElevM: eyeGroundElevMsl,
         eyeHeightM: eyeHeightRef.current,
+        cylindrical: Boolean(strip),
         yawDeg: yaw,
         pitchDeg: pitch,
-        stageVfovDeg: stageFov,
-        hfovDeg: horizontalFovDeg(stageFov, aspect, projectionNow),
+        stageVfovDeg: strip ? (Math.atan(strip.centerTan + halfTan) -
+          Math.atan(strip.centerTan - halfTan)) * 180 / Math.PI : stageFov,
+        hfovDeg: strip ? Math.min(360, host.clientWidth / strip.pxPerDeg) : horizontalFovDeg(stageFov, aspect, projectionNow),
         projection: projectionNow,
         focalMm: focalMmRef.current,
         regionLat: origin.lat,
@@ -2650,6 +2668,7 @@ export function ImmersiveView({
         snap.pitchDeg.toFixed(1),
         snap.stageVfovDeg.toFixed(1),
         snap.hfovDeg.toFixed(1),
+        snap.cylindrical,
         snap.projection,
         snap.focalMm,
         snap.regionLat,
@@ -2686,6 +2705,12 @@ export function ImmersiveView({
       zoomStageByFactor: (factor) => {
         if (timelapsePreviewLookLockedRef.current) return
         if (!Number.isFinite(factor) || factor <= 0) return
+        const strip = stripWantedRef.current && stripSessionRef.current
+        if (strip) {
+          strip.zoomAt(1 / factor, host.clientWidth / 2, host.clientHeight / 2, host.clientWidth, host.clientHeight)
+          invalidate()
+          return
+        }
         stageFov = applyStageProjection(camera, stageFov * factor)
         stageVfovLiveRef.current = stageFov
         setStageVfovDeg(stageFov)
@@ -3022,6 +3047,7 @@ export function ImmersiveView({
       setLook: (nextYaw, nextPitch, nextRoll = 0) => {
         yaw = ((nextYaw % 360) + 360) % 360
         pitch = Math.max(LOOK_PITCH_MIN, Math.min(LOOK_PITCH_MAX, nextPitch))
+        if (stripWantedRef.current) stripSessionRef.current?.setLook(yaw, pitch, host.clientHeight)
         roll = Number.isFinite(nextRoll) ? nextRoll : 0
         lookRef.current = { yaw, pitch, roll }
         setYawDeg(yaw)
@@ -3336,7 +3362,7 @@ export function ImmersiveView({
         stripPresentOnly = false
         const viewW = host.clientWidth
         const viewH = host.clientHeight
-        setStripHud(stripNow.view)
+        syncStripLook(stripNow.view)
         stripNow.present(viewW, viewH)
         stripOverlayRef.current?.sync(stripNow.view, viewW, viewH, stripMarksRef.current)
         if (QA_HOOKS_ENABLED) qaRenders += 1
@@ -3501,6 +3527,7 @@ export function ImmersiveView({
           stripSessionRef.current = createPanoStripSession({
             renderer,
             nightSky,
+            paths: [...skyBodies.paths, ...nightSky.horizonLines, nightSky.vectors.grid],
             renderVolume: (sliceCamera, width, height) => {
               const weather = weatherAt(latestSkyUtc)
               const tuning = localHaloTuning()
@@ -3539,7 +3566,7 @@ export function ImmersiveView({
         const viewW = host.clientWidth
         const viewH = host.clientHeight
         const more = session.frame(scene, viewW, viewH)
-        setStripHud(session.view)
+        syncStripLook(session.view)
         stripOverlayRef.current?.sync(
           session.view,
           viewW,
@@ -3862,9 +3889,6 @@ export function ImmersiveView({
     localHalo,
     showMilkyWay,
     milkyWayNebLook,
-    showTrajectories,
-    showCelestialGrid,
-    showAzimuthGrid,
     renderWeather,
     localHaloSource,
     atmosphereAmount,
@@ -3998,6 +4022,8 @@ export function ImmersiveView({
   useEffect(() => {
     if (!QA_HOOKS_ENABLED) return
     const api: QaImmersiveApi = {
+      getMapView: getImmersiveView,
+      setMapYaw: yaw => getImmersiveCommands()?.setYaw(yaw),
       getStripView: () => stripSessionRef.current?.view ?? null,
       setLook: (yaw, pitch, rollDeg = 0) =>
         apiRef.current?.setLook(yaw, pitch, rollDeg),
@@ -4212,7 +4238,7 @@ export function ImmersiveView({
       </div>
 
       <ViewBearingHud
-        bearingDeg={stripOpen && stripHud ? stripHud.centerAzDeg : yawDeg}
+        bearingDeg={yawDeg}
         altitudeMslM={observerElevation + eyeHeightM}
         altitudeAriaLabel={t('immersive.altAria', {
           m: Math.round(observerElevation + eyeHeightM),
@@ -4344,7 +4370,7 @@ export function ImmersiveView({
         </div>
       ) : null}
       <div className="moon-preview-pitch-stack">
-        <ViewPitchHud pitchDeg={stripOpen && stripHud ? Math.atan(stripHud.centerTan) * 180 / Math.PI : pitchDeg} />
+        <ViewPitchHud pitchDeg={pitchDeg} />
       </div>
 
       <div

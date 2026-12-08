@@ -20,7 +20,7 @@ const projection = /* glsl */ `
   }
 `
 
-export function createPanoStripStars(sky: NightSkyHandle) {
+export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.LineSegments[]) {
   const source = sky.vectors
   const uniforms = {
     rotation: { value: new THREE.Matrix3() }, viewport: { value: new THREE.Vector2() },
@@ -61,9 +61,9 @@ export function createPanoStripStars(sky: NightSkyHandle) {
 
   // Each pair of catalogue directions becomes a screen-width ribbon. The
   // existing figure geometry already subdivides each great-circle arc.
-  function lines(original: THREE.LineSegments, trail: boolean) {
+  function lines(original: THREE.LineSegments, trail: boolean, local = false) {
     const positions = original.geometry.getAttribute('position') as THREE.BufferAttribute
-    const pairs = new THREE.InstancedInterleavedBuffer(positions.array as Float32Array, 6, 1)
+    const pairs = new THREE.InstancedInterleavedBuffer(positions?.array as Float32Array ?? new Float32Array(0), 6, 1)
     const geometry = new THREE.InstancedBufferGeometry()
     geometry.setAttribute('position', new THREE.Float32BufferAttribute([
       0,-1,0, 1,-1,0, 0,1,0, 1,1,0,
@@ -71,7 +71,7 @@ export function createPanoStripStars(sky: NightSkyHandle) {
     geometry.setIndex([0,1,2, 2,1,3])
     geometry.setAttribute('startDir', new THREE.InterleavedBufferAttribute(pairs, 3, 0))
     geometry.setAttribute('endDir', new THREE.InterleavedBufferAttribute(pairs, 3, 3))
-    geometry.instanceCount = positions.count / 2
+    geometry.instanceCount = (positions?.count ?? 0) / 2
     const trailMaterial = source.trails.material as THREE.ShaderMaterial
     if (trail) {
       const mags = original.geometry.getAttribute('aMag') as THREE.BufferAttribute
@@ -79,7 +79,10 @@ export function createPanoStripStars(sky: NightSkyHandle) {
       geometry.setAttribute('mag', new THREE.InterleavedBufferAttribute(magPairs, 1, 0))
     }
     const material = new THREE.ShaderMaterial({
-      uniforms: { ...uniforms, ...trailMaterial.uniforms, opacity: { value: 1 } },
+      uniforms: { ...uniforms, ...trailMaterial.uniforms,
+        rotation: local ? { value: new THREE.Matrix3() } : uniforms.rotation,
+        tint: { value: local ? (original.material as THREE.LineBasicMaterial).color.clone().convertLinearToSRGB()
+          : new THREE.Color(0.78, 0.84, 0.95) }, opacity: { value: 1 } },
       defines: trail ? { TRAIL: 1 } : {},
       transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
       vertexShader: `${projection}
@@ -109,9 +112,10 @@ export function createPanoStripStars(sky: NightSkyHandle) {
         }`,
       fragmentShader: `
         uniform float opacity;
+        uniform vec3 tint;
         varying float edge, gain;
         void main() {
-          gl_FragColor = vec4(0.78, 0.84, 0.95,
+          gl_FragColor = vec4(tint,
             opacity * gain * (1.0 - smoothstep(0.22, 1.0, abs(edge))));
         }`,
     })
@@ -123,12 +127,27 @@ export function createPanoStripStars(sky: NightSkyHandle) {
   }
   const figures = lines(source.figures, false)
   const trails = lines(source.trails, true)
+  const overlays = paths.map(path => ({
+    path, geometry: path.geometry, mesh: lines(path, false, path !== source.grid),
+  }))
   return {
     render(renderer: THREE.WebGLRenderer, view: PanoStripView, width: number, height: number) {
       stars.visible = source.points.visible
       figures.visible = source.figures.visible
       trails.visible = source.trails.visible
-      if (!stars.visible && !figures.visible && !trails.visible) return
+      for (const overlay of overlays) {
+        const { path } = overlay
+        if (overlay.geometry !== path.geometry) {
+          scene.remove(overlay.mesh)
+          overlay.mesh.geometry.dispose()
+          overlay.mesh.material.dispose()
+          overlay.mesh = lines(path, false, path !== source.grid)
+          overlay.geometry = path.geometry
+        }
+        overlay.mesh.visible = path.visible
+        overlay.mesh.material.uniforms.opacity.value = (path.material as THREE.LineBasicMaterial).opacity
+      }
+      if (!stars.visible && !figures.visible && !trails.visible && !paths.some(path => path.visible)) return
       figures.material.uniforms.opacity.value = (source.figures.material as THREE.LineBasicMaterial).opacity
       trails.material.uniforms.opacity.value = (source.trails.material as THREE.ShaderMaterial).uniforms.uOpacity.value
       uniforms.rotation.value.setFromMatrix4(rotation.makeRotationFromQuaternion(sky.celestialRotation))
@@ -142,12 +161,13 @@ export function createPanoStripStars(sky: NightSkyHandle) {
         starMaterial.uniformsNeedUpdate = true
         figures.material.uniformsNeedUpdate = true
         trails.material.uniformsNeedUpdate = true
+        for (const { mesh } of overlays) mesh.material.uniformsNeedUpdate = true
         renderer.render(scene, camera)
       }
     },
     dispose() {
       starMaterial.dispose()
-      for (const mesh of [figures, trails]) {
+      for (const mesh of [figures, trails, ...overlays.map(o => o.mesh)]) {
         mesh.geometry.dispose()
         mesh.material.dispose()
       }

@@ -51,6 +51,7 @@ export { MOON_MODEL_CREDIT }
 
 export type SkyBodiesHandle = {
   root: THREE.Group
+  paths: readonly THREE.LineSegments[]
   update: (input: {
     utcMs: number
     lat: number
@@ -257,6 +258,7 @@ export function createSkyBodies(): SkyBodiesHandle {
 
   return {
     root,
+    paths: [sunPath, moonPath],
     update: ({ utcMs, lat, lon, elevationM, camera, showTrajectories = true }) => {
       if (disposed) return
       root.position.copy(camera.position)

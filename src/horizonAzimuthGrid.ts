@@ -16,6 +16,7 @@ function directionFromAltAz(altitudeDeg: number, azimuthDeg: number): THREE.Vect
 }
 
 export type HorizonAzimuthGridHandle = {
+  lines: readonly THREE.LineSegments[]
   root: THREE.Group
   setVisible: (visible: boolean) => void
   setOpacity: (opacity: number) => void
@@ -96,6 +97,7 @@ export function createHorizonAzimuthGrid(
 
   return {
     root,
+    lines: [minor.lines, major.lines],
     setVisible: (visible) => {
       minor.lines.visible = visible
       major.lines.visible = visible

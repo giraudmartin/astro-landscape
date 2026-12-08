@@ -100,6 +100,25 @@ try {
       window.__astroQaImmersive.getPerf().snapshot().keepAwake === '', null, { timeout: 120000 })
     assert.equal(await page.evaluate(() => window.__astroQaImmersive.getStripView().centerTan), 0)
     if (out) await page.screenshot({ path: path.join(out, name + '-opening.png') })
+    const readMap = () => page.evaluate(async () =>
+      window.__astroQaImmersive.getMapView())
+    const aimMap = az => page.evaluate(async yaw =>
+      window.__astroQaImmersive.setMapYaw(yaw), az)
+    await aimMap(210)
+    await page.waitForFunction(() => window.__astroQaImmersive.getStripView().centerAzDeg === 210)
+    assert.match(await page.locator('.moon-preview-bearing-tape__readout').innerText(), /210°/)
+    await page.mouse.move(width / 2, height / 2)
+    await page.mouse.down()
+    await page.mouse.move(width / 2 + 60, height / 2)
+    await page.mouse.up()
+    await page.waitForFunction(async () => {
+      const map = window.__astroQaImmersive.getMapView()
+      const v = window.__astroQaImmersive.getStripView()
+      return v.centerAzDeg !== 210 && Math.abs(map.yawDeg - v.centerAzDeg) < 0.1
+    })
+    assert((await readMap()).cylindrical)
+    await aimMap(150)
+    await settle(page)
     await page.mouse.move(width / 2, height / 2)
     for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 100)
     await settle(page)

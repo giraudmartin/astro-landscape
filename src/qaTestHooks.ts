@@ -81,6 +81,8 @@ export const QA_LOCAL_HOUR = 17
 export const QA_DATE = '2025-06-15'
 
 export type QaImmersiveApi = {
+  getMapView: () => import('./immersiveViewBridge').ImmersiveViewSnapshot | null
+  setMapYaw: (yaw: number) => void
   getStripView: () => import('./panoStripView').PanoStripView | null
   setLook: (yaw: number, pitch: number, rollDeg?: number) => void
   setStageFov: (vfovDeg: number) => void

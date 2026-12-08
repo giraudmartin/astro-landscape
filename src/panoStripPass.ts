@@ -166,6 +166,7 @@ export function createPanoStripPass(
   renderOverlay: (camera: THREE.PerspectiveCamera) => void,
   renderVolume: (camera: THREE.PerspectiveCamera, width: number, height: number) => boolean,
   nightSky: NightSkyHandle,
+  paths: readonly THREE.LineSegments[],
 ): PanoStripPass {
   const strip = new THREE.WebGLRenderTarget(job.width, job.height, {
     depthBuffer: false,
@@ -184,7 +185,7 @@ export function createPanoStripPass(
   sliceTexture.minFilter = sliceTexture.magFilter = THREE.LinearFilter
   const coverageTexture = new THREE.FramebufferTexture(1, 1)
   coverageTexture.minFilter = coverageTexture.magFilter = THREE.LinearFilter
-  const stars = createPanoStripStars(nightSky)
+  const stars = createPanoStripStars(nightSky, paths)
   const bufferSize = new THREE.Vector2()
   const viewport = new THREE.Vector4()
 
@@ -278,7 +279,7 @@ export function createPanoStripPass(
         renderer.setViewport(0, 0, width / ratio, height / ratio)
         renderer.setScissorTest(false)
         const catalog = nightSky.vectors
-        const layers = [catalog.points, catalog.figures, catalog.trails]
+        const layers = [catalog.points, catalog.figures, catalog.trails, ...paths]
         const visibility = layers.map(layer => layer.visible)
         try {
           for (const layer of layers) layer.visible = false

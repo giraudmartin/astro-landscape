@@ -1,4 +1,5 @@
-import { projectSky, projections } from './panoProjection'
+import { projectFrameEdge } from './panoFrameEdge'
+import { projectSky } from './panoProjection'
 import { stripClip, type PanoStripView } from './panoStripView'
 import { CompositionGuideOverlay } from './CompositionGuideOverlay'
 import {
@@ -1507,11 +1508,6 @@ function compositionGuideLines(
 }
 
 /** SVG viewfinder rectangle — optical frame projected onto the stage. */
-function projectStripPolyline(dirs: Vec3[], view: PanoStripView, width: number, height: number): Pt2[] {
-  return dirs.map(d => projectSky(view, width, height, Math.atan2(d.x, -d.z) * 180 / Math.PI,
-    Math.atan2(d.y, Math.hypot(d.x, d.z)) * 180 / Math.PI))
-}
-
 export function PhotoFrameOverlay({
   stripView,
   stageW,
@@ -1580,43 +1576,66 @@ export function PhotoFrameOverlay({
     const yawStep = panoramaStepDeg(derivedHfov, overlap)
     const pitchStep = panoramaRowStepDeg(opticalVfovDeg, overlap, rows)
     const top = panoramaTopRowPitch(framingPitchDeg, rows, pitchStep)
-    const period = 360 * stripView.pxPerDeg
+    const centers = Array.from({length: rows * columns}, (_, i) => cameraBasis(
+      framingYawDeg + (i % columns - (columns - 1) / 2) * yawStep, top - Math.floor(i / columns) * pitchStep))
     const outlines = []
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < columns; col++) {
-        const yaw = framingYawDeg + (col - (columns - 1) / 2) * yawStep
-        const pitch = top - row * pitchStep
-        const shot = cameraBasis(yaw, pitch)
+        const index = row * columns + col
+        const shot = centers[index]!
         const roll = !locked && !panoOn ? frameRollDeg * rad : 0
         const h = Math.tan(derivedHfov * rad / 2)
         const v = Math.tan(opticalVfovDeg * rad / 2)
-        const line = (u0: number, v0: number, u1: number, v1: number) => {
-          const dirs = Array.from({ length: 25 }, (_, i) => {
-            const x = (2 * (u0 + (u1 - u0) * i / 24) - 1) * h
-            const y = (1 - 2 * (v0 + (v1 - v0) * i / 24)) * v
-            return lockLocalVec(shot, x * Math.cos(roll) - y * Math.sin(roll),
-              x * Math.sin(roll) + y * Math.cos(roll))
-          })
-          return dirs
+        const dir = (u: number, w: number) => {
+          const x = (2*u-1)*h, y = (1-2*w)*v
+          return lockLocalVec(shot, x*Math.cos(roll)-y*Math.sin(roll), x*Math.sin(roll)+y*Math.cos(roll))
         }
-        const edges = [...line(0, 0, 1, 0), ...line(1, 0, 1, 1),
-          ...line(1, 1, 0, 1), ...line(0, 1, 0, 0)]
-        const project = (dirs: Vec3[]) => projectStripPolyline(dirs, stripView, stageW, stageH)
-        const points = pointsToSvg(project(edges))
-        const guides = !panoOn && !hideGrid && compositionGuide !== 'off'
-          ? compositionGuideLines(compositionGuide, orientation, (...args) => project(line(...args))) : []
-        const center = project([shot.forward])[0]!
-        for (const shift of projections.indexOf(stripView.projection) < 3 ? [-period, 0, period] : [0]) {
-          outlines.push(<g key={row + '/' + col + '/' + shift} transform={`translate(${shift} 0)`}>
-            <polygon points={points} fill={panoOn && panorama.showOverlap ? 'rgba(255,255,255,0.07)' : 'none'}
-              stroke={!panoOn || panorama.showFrames ? accentRgba(0.98) : 'none'} strokeWidth={2} />
-            {guides.map((guide, i) => <polyline key={i} points={pointsToSvg(guide)}
-              fill="none" stroke="rgba(255,255,255,0.48)" />)}
-            {panoOn && panorama.showFrames && <text x={center.x} y={center.y} textAnchor="middle"
-              fill="white" stroke="black" strokeWidth={2} paintOrder="stroke">{row * columns + col + 1}</text>}
-          </g>)
-
+        const path = (a: Vec3, b: Vec3) => projectFrameEdge(a,b,stripView,stageW,stageH)
+          .map(run => 'M' + pointsToSvg(run)).join(' ')
+        const edge = (u: number, w: number, endU: number, endW: number) => path(dir(u,w),dir(endU,endW))
+        const outline = [edge(0,0,1,0),edge(1,0,1,1),edge(1,1,0,1),edge(0,1,0,0)].join(' ')
+        const guides: string[] = []
+        if (!panoOn && !hideGrid && compositionGuide !== 'off') {
+          compositionGuideLines(compositionGuide, orientation, (...args) => { guides.push(edge(...args)); return [] })
         }
+        const hatches: string[] = []
+        if (panoOn && panorama.showOverlap) {
+          // Clip diagonal sensor lines against each adjacent shot's four frustum planes.
+          const neighbors = [col > 0 ? index-1 : -1, row > 0 ? index-columns : -1]
+          for (const neighbor of neighbors) {
+            if (neighbor < 0) continue
+            const other = centers[neighbor]!
+            const distances = (d: Vec3) => {
+              const depth = dot(d,other.forward)
+              const x = dot(d,other.right), y = dot(d,other.up)
+              return [h*depth+x,h*depth-x,v*depth+y,v*depth-y]
+            }
+            for (let n=1; n<32; n++) {
+              const k=n/16, lo=Math.max(0,k-1), hi=Math.min(1,k)
+              const a=dir(lo,k-lo), b=dir(hi,k-hi)
+              const first=distances(a), last=distances(b)
+              let start=0, end=1
+              for (let side=0; side<4; side++) {
+                const f=first[side]!, l=last[side]!
+                if (f<0 && l<0) { end=-1; break }
+                if (f<0) start=Math.max(start,f/(f-l))
+                if (l<0) end=Math.min(end,f/(f-l))
+              }
+              if (end<=start) continue
+              const u=lo+(hi-lo)*start, endU=lo+(hi-lo)*end
+              hatches.push(edge(u,k-u,endU,k-endU))
+            }
+          }
+        }
+        const center = projectSky(stripView, stageW, stageH,
+          framingYawDeg + (col-(columns-1)/2)*yawStep, top-row*pitchStep)
+        outlines.push(<g key={index} fill="none" strokeLinejoin="round">
+          <path d={hatches.join(' ')} stroke="rgba(255,255,255,0.35)" />
+          {(!panoOn || panorama.showFrames) && <path d={outline} stroke={accentRgba(0.98)} strokeWidth={2} />}
+          <path d={guides.join(' ')} stroke="rgba(255,255,255,0.48)" />
+          {panoOn && panorama.showFrames && center.visible && <text x={center.x} y={center.y} textAnchor="middle"
+            fill="white" stroke="black" strokeWidth={2} paintOrder="stroke">{index+1}</text>}
+        </g>)
       }
     }
     return <div className="photo-frame" style={{ clipPath: stripClip(stripView, stageW, stageH) }}><svg className="photo-frame__svg"

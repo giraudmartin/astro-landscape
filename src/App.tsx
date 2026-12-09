@@ -121,6 +121,7 @@ import {
   largeDockLeftCss,
   nextDesktopMapMode,
   nextPhoneMapMode,
+  phoneLandscapeHalfDockLeftCss,
   phoneMapMode,
   withDesktopMapMode,
   type ImmersiveMapSettings,
@@ -1345,11 +1346,17 @@ export default function App() {
     const large = dockLayout === 'large'
     const half = dockLayout === 'half'
     const mini = dockLayout === 'mini'
+    // Phone landscape: the half dock splits left/right (a top half leaves ~160px of 3D).
+    const halfSide = half && isPhoneLandscape
     root.style.setProperty(
       '--map-dock-left',
-      large ? largeDockLeftCss(mapDock.largeWidthFrac) : '0px',
+      large
+        ? largeDockLeftCss(mapDock.largeWidthFrac)
+        : halfSide
+          ? phoneLandscapeHalfDockLeftCss()
+          : '0px',
     )
-    root.style.setProperty('--map-dock-top', half ? '50%' : '0px')
+    root.style.setProperty('--map-dock-top', half && !halfSide ? '50%' : '0px')
     root.classList.toggle('map-dock-mini', mini)
     root.classList.toggle('map-dock-large', large)
     root.classList.toggle('map-dock-half', half)
@@ -1358,7 +1365,7 @@ export default function App() {
       root.style.setProperty('--map-dock-top', '0px')
       root.classList.remove('map-dock-mini', 'map-dock-large', 'map-dock-half')
     }
-  }, [dockLayout, mapDock.largeWidthFrac])
+  }, [dockLayout, isPhoneLandscape, mapDock.largeWidthFrac])
   useShareLinkUrlSync({
     enabled: immersive,
     utcMs: playheadUtcMs,
@@ -1622,6 +1629,7 @@ export default function App() {
             onTimelapsePreviewPlayingChange={setTimelapsePreviewPlaying}
             onMovePadOpenChange={setImmersiveMovePadOpen}
             movePadSuppressed={dockLayout === 'half'}
+            hudRailCollapsed={dockLayout === 'half' && isPhoneLandscape}
             onStripOpenChange={setStripOpen}
             flatTerrain={flatTerrain}
             terrainQuality={effectiveTerrainQuality}

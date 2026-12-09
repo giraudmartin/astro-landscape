@@ -167,10 +167,7 @@ export function TimelineDock({
     else setCollapsed(false)
   }
 
-  const swipeCollapse = useSwipeToDismiss(
-    collapseTimeline,
-    phoneDock && !isPhoneLandscape,
-  )
+  const swipeCollapse = useSwipeToDismiss(collapseTimeline, phoneDock)
 
   const calendarDays = useMemo(
     () => buildMonthCalendar(calYear, calMonth, lat, lon, elevationM),
@@ -290,7 +287,6 @@ export function TimelineDock({
           advanced
             ? 'moon-timeline-dock moon-timeline-dock--advanced'
             : 'moon-timeline-dock',
-          isPhoneLandscape ? 'moon-timeline-dock--phone-landscape' : '',
           swipeCollapse.isDragging ? 'is-dragging' : '',
           coveredByLegend ? 'is-legend-covered' : '',
         ]
@@ -300,12 +296,10 @@ export function TimelineDock({
         aria-label={t('timeline.region')}
         aria-hidden={coveredByLegend}
         style={
-          phoneDock && !isPhoneLandscape && !coveredByLegend
-            ? swipeCollapse.sheetStyle
-            : undefined
+          phoneDock && !coveredByLegend ? swipeCollapse.sheetStyle : undefined
         }
       >
-        {phoneDock && !isPhoneLandscape ? (
+        {phoneDock ? (
           <button
             type="button"
             className="moon-timeline-dock__handle"

@@ -1361,14 +1361,14 @@ button.moon-preview-timeline__mark--button:hover .moon-preview-timeline__mark-do
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
   /*
    * Phone Operate dock:
    * 1) grab handle (swipe down to collapse — no chevron)
    * 2) left | date+time | right (pinch zooms the strip — no +/-)
    * 3) short scrub + 1-line eph
-   * Note: this block is inside max-width:720 only — landscape phones
-   * (wider than 720) are handled by the landscape block below.
+   * Also matches short landscape (OPERATE_PHONE_LANDSCAPE_MQ); the landscape
+   * block below only narrows and centers it.
    */
   .moon-timeline-dock,
   .moon-timeline-dock--advanced {
@@ -1695,361 +1695,31 @@ button.moon-preview-timeline__mark--button:hover .moon-preview-timeline__mark-do
 }
 
 /*
- * Phone landscape: full-bleed + short dock.
- * Dual selector: @media (OPERATE_PHONE_LANDSCAPE_MQ) OR html.operate-phone-landscape
- * (JS mirror — Safari zoom / sheet cache must not leave the fat desktop strip).
- * Strip = day-light bar only (hide hour labels — date/time row already shows clock).
+ * Phone landscape: same full dock as portrait (handle, hours, ephemeris — the
+ * phone @media above also matches landscape), but centered and narrower so the
+ * pitch tape (left) and sky tools (right) keep their columns beside it.
+ * Dual selector: @media (OPERATE_PHONE_LANDSCAPE_MQ) OR html.operate-phone-landscape.
  */
+:root {
+  --timeline-landscape-w: min(600px, calc(100vw - 176px));
+}
+
+/* Centered via `left` (no translateX): swipe-to-collapse sets an inline translateY. */
 @media (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
   .moon-timeline-dock,
   .moon-timeline-dock--advanced,
-  html.operate-phone-landscape .moon-timeline-dock,
-  html.operate-phone-landscape .moon-timeline-dock--advanced {
-    left: max(6px, env(safe-area-inset-left, 0px)) !important;
-    right: max(6px, env(safe-area-inset-right, 0px)) !important;
-    bottom: max(
-      12px,
-      calc(env(safe-area-inset-bottom, 0px) + 10px)
-    ) !important;
-    width: auto !important;
-    max-width: none !important;
-    transform: none !important;
-    gap: 0;
-    padding: 2px 8px 4px;
-    border-radius: 10px;
-  }
-
-  .moon-timeline-dock.is-legend-covered,
-  .moon-timeline-dock--advanced.is-legend-covered,
-  html.operate-phone-landscape .moon-timeline-dock.is-legend-covered,
-  html.operate-phone-landscape .moon-timeline-dock--advanced.is-legend-covered {
-    transform: translateY(18px) !important;
-  }
-
-  .moon-timeline-dock__collapsed,
-  html.operate-phone-landscape .moon-timeline-dock__collapsed {
-    left: 50%;
-    right: auto;
-    bottom: max(
-      12px,
-      calc(env(safe-area-inset-bottom, 0px) + 10px)
-    );
-    width: auto;
-    max-width: min(420px, calc(100vw - 48px));
-    transform: translateX(-50%);
-  }
-
-  .moon-timeline-dock__handle,
-  html.operate-phone-landscape .moon-timeline-dock__handle {
-    display: none !important;
-  }
-
-  .moon-timeline-dock__controls,
-  html.operate-phone-landscape .moon-timeline-dock__controls {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: 'left datetime right';
-    align-items: center;
-    column-gap: 4px;
-    row-gap: 0;
-    gap: 0 4px;
-  }
-
-  .moon-timeline-dock__controls-left,
-  html.operate-phone-landscape .moon-timeline-dock__controls-left {
-    grid-area: left;
-    gap: 2px;
-  }
-
-  .moon-timeline-dock__controls-right,
-  html.operate-phone-landscape .moon-timeline-dock__controls-right {
-    grid-area: right;
-    gap: 2px;
-  }
-
-  .moon-timeline-dock__datetime,
-  html.operate-phone-landscape .moon-timeline-dock__datetime {
-    grid-area: datetime;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    min-width: 0;
-    padding: 0;
-    margin: 0;
-  }
-
-  .moon-timeline-dock__icon-btn,
-  html.operate-phone-landscape .moon-timeline-dock__icon-btn {
-    width: 26px;
-    height: 26px;
-    font-size: 0.72rem;
-  }
-
-  .moon-timeline-dock__date,
-  .moon-timeline-dock__time,
-  html.operate-phone-landscape .moon-timeline-dock__date,
-  html.operate-phone-landscape .moon-timeline-dock__time {
-    font-size: 0.68rem;
-  }
-
-  .moon-timeline-dock__time-main,
-  html.operate-phone-landscape .moon-timeline-dock__time-main {
-    min-height: 22px;
-    min-width: 3.2rem;
-    padding: 0 6px;
-    font-size: 0.68rem;
-  }
-
-  .moon-timeline-dock__ephemeris,
-  html.operate-phone-landscape .moon-timeline-dock__ephemeris {
-    display: none !important;
-  }
-
-  .moon-preview-timeline--compact,
-  html.operate-phone-landscape .moon-preview-timeline--compact {
-    gap: 0;
-  }
-
-  /* Day-light scrub only — hours/labels eat height and duplicate the clock row. */
-  .moon-preview-timeline--compact .moon-preview-timeline__viewport,
-  html.operate-phone-landscape
-    .moon-preview-timeline--compact
-    .moon-preview-timeline__viewport {
-    height: 16px;
-  }
-
-  .moon-preview-timeline--compact .moon-preview-timeline__hours,
-  .moon-preview-timeline--compact .moon-preview-timeline__mark-label,
-  .moon-preview-timeline--compact .moon-preview-timeline__useful,
-  html.operate-phone-landscape
-    .moon-preview-timeline--compact
-    .moon-preview-timeline__hours,
-  html.operate-phone-landscape
-    .moon-preview-timeline--compact
-    .moon-preview-timeline__mark-label,
-  html.operate-phone-landscape
-    .moon-preview-timeline--compact
-    .moon-preview-timeline__useful {
-    display: none !important;
-  }
-
-  .moon-preview-timeline--compact .moon-preview-timeline__gradient,
-  html.operate-phone-landscape
-    .moon-preview-timeline--compact
-    .moon-preview-timeline__gradient {
-    top: 3px;
-    height: 10px;
-  }
-
-  .moon-preview-timeline--compact .moon-preview-timeline__mark,
-  html.operate-phone-landscape
-    .moon-preview-timeline--compact
-    .moon-preview-timeline__mark {
-    top: 2px;
-    height: 12px;
-  }
-
-  .moon-preview-timeline--compact .moon-preview-timeline__caret--top,
-  html.operate-phone-landscape
-    .moon-preview-timeline--compact
-    .moon-preview-timeline__caret--top {
-    top: 1px;
-  }
-
-  .moon-preview-timeline--compact .moon-preview-timeline__caret--bottom,
-  html.operate-phone-landscape
-    .moon-preview-timeline--compact
-    .moon-preview-timeline__caret--bottom {
-    top: 13px;
-  }
-
-  .moon-preview-timeline--advanced .moon-preview-timeline__viewport,
-  html.operate-phone-landscape
-    .moon-preview-timeline--advanced
-    .moon-preview-timeline__viewport {
-    height: 84px;
-  }
-
-  .moon-preview-timeline--advanced .moon-preview-timeline__chart,
-  html.operate-phone-landscape
-    .moon-preview-timeline--advanced
-    .moon-preview-timeline__chart {
-    top: 10px;
-    height: 70px;
-  }
-
-  .moon-preview-timeline--advanced .moon-preview-timeline__gradient,
-  html.operate-phone-landscape
-    .moon-preview-timeline--advanced
-    .moon-preview-timeline__gradient {
-    top: 10px;
-    bottom: 4px;
-  }
-
-  .moon-preview-timeline--advanced .moon-preview-timeline__mark,
-  html.operate-phone-landscape
-    .moon-preview-timeline--advanced
-    .moon-preview-timeline__mark {
-    top: 10px;
-    height: calc(100% - 14px);
+  .moon-calendar-popover {
+    left: calc(50vw - var(--timeline-landscape-w) / 2) !important;
+    right: auto !important;
+    width: var(--timeline-landscape-w) !important;
+    max-width: none;
   }
 }
 
-/*
- * Element class from TimelineDock (geometry hook) — wins even when @media and
- * html class disagree. Full bleed + lifted off the home indicator.
- */
 html.operate-phone-landscape .moon-timeline-dock,
-html.operate-phone-landscape .moon-timeline-dock--advanced,
-.moon-timeline-dock--phone-landscape,
-.moon-timeline-dock--phone-landscape.moon-timeline-dock--advanced {
-  left: max(8px, env(safe-area-inset-left, 0px)) !important;
-  right: max(8px, env(safe-area-inset-right, 0px)) !important;
-  bottom: max(
-    12px,
-    calc(env(safe-area-inset-bottom, 0px) + 10px)
-  ) !important;
-  width: auto !important;
-  max-width: none !important;
-  transform: none !important;
-  gap: 0;
-  padding: 2px 8px 4px;
-  border-radius: 10px;
+html.operate-phone-landscape .moon-timeline-dock--advanced {
+  left: calc(50vw - var(--timeline-landscape-w) / 2) !important;
+  right: auto !important;
+  width: var(--timeline-landscape-w) !important;
+  max-width: none;
 }
-
-html.operate-phone-landscape .moon-timeline-dock__handle,
-.moon-timeline-dock--phone-landscape .moon-timeline-dock__handle {
-  display: none !important;
-}
-
-html.operate-phone-landscape .moon-timeline-dock__ephemeris,
-.moon-timeline-dock--phone-landscape .moon-timeline-dock__ephemeris {
-  display: none !important;
-}
-
-html.operate-phone-landscape .moon-timeline-dock__controls,
-.moon-timeline-dock--phone-landscape .moon-timeline-dock__controls {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: 'left datetime right';
-  align-items: center;
-  column-gap: 4px;
-  row-gap: 0;
-  gap: 0 4px;
-}
-
-html.operate-phone-landscape .moon-timeline-dock__controls-left,
-.moon-timeline-dock--phone-landscape .moon-timeline-dock__controls-left {
-  grid-area: left;
-  gap: 2px;
-}
-
-html.operate-phone-landscape .moon-timeline-dock__controls-right,
-.moon-timeline-dock--phone-landscape .moon-timeline-dock__controls-right {
-  grid-area: right;
-  gap: 2px;
-}
-
-html.operate-phone-landscape .moon-timeline-dock__datetime,
-.moon-timeline-dock--phone-landscape .moon-timeline-dock__datetime {
-  grid-area: datetime;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 0;
-  margin: 0;
-}
-
-html.operate-phone-landscape .moon-timeline-dock__icon-btn,
-.moon-timeline-dock--phone-landscape .moon-timeline-dock__icon-btn {
-  width: 26px;
-  height: 26px;
-  font-size: 0.72rem;
-}
-
-html.operate-phone-landscape .moon-timeline-dock__date,
-html.operate-phone-landscape .moon-timeline-dock__time,
-.moon-timeline-dock--phone-landscape .moon-timeline-dock__date,
-.moon-timeline-dock--phone-landscape .moon-timeline-dock__time {
-  font-size: 0.68rem;
-}
-
-html.operate-phone-landscape .moon-timeline-dock__time-main,
-.moon-timeline-dock--phone-landscape .moon-timeline-dock__time-main {
-  min-height: 22px;
-  min-width: 3.2rem;
-  padding: 0 6px;
-  font-size: 0.68rem;
-}
-
-html.operate-phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__viewport,
-.moon-timeline-dock--phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__viewport {
-  height: 16px;
-}
-
-html.operate-phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__hours,
-html.operate-phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__mark-label,
-html.operate-phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__useful,
-.moon-timeline-dock--phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__hours,
-.moon-timeline-dock--phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__mark-label,
-.moon-timeline-dock--phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__useful {
-  display: none !important;
-}
-
-html.operate-phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__gradient,
-.moon-timeline-dock--phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__gradient {
-  top: 3px;
-  height: 10px;
-}
-
-html.operate-phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__mark,
-.moon-timeline-dock--phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__mark {
-  top: 2px;
-  height: 12px;
-}
-
-html.operate-phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__caret--top,
-.moon-timeline-dock--phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__caret--top {
-  top: 1px;
-}
-
-html.operate-phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__caret--bottom,
-.moon-timeline-dock--phone-landscape
-  .moon-preview-timeline--compact
-  .moon-preview-timeline__caret--bottom {
-  top: 13px;
-}
-

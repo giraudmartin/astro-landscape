@@ -1478,16 +1478,164 @@ html:is(.map-dock-large, .map-dock-half)
   }
 }
 
-/* Landscape + map half-dock: keep pitch in the short bottom pane. */
-@media (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
-  html.map-dock-half .moon-preview-pitch-stack {
-    top: calc(max(6px, env(safe-area-inset-top, 0px)) + 40px);
-    transform: none;
-  }
+/*
+ * Phone landscape half dock = side split (map left, 3D right), so the 3D keeps
+ * the full height. --map-dock-left comes from App (phoneLandscapeHalfDockLeftCss).
+ */
+html.operate-phone-landscape.map-dock-half .map-host.is-docked--half {
+  top: 0;
+  right: auto;
+  bottom: 0;
+  left: 0;
+  width: var(--map-dock-left);
+  height: 100%;
+  border-radius: 0 12px 12px 0;
+  box-shadow: 10px 0 30px rgba(0, 0, 0, 0.25);
+}
 
-  html.map-dock-half .moon-preview-pitch-tape__window {
-    max-height: 48px;
-  }
+html.operate-phone-landscape.map-dock-half .immersive-host {
+  top: 0;
+  left: var(--map-dock-left);
+  transition:
+    left var(--map-dock-morph-ms, 320ms) var(--map-dock-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    right var(--motion-panel, 220ms) var(--motion-ease-out, ease);
+}
+
+html.operate-phone-landscape.map-dock-half .moon-preview-pitch-tape__window {
+  max-height: min(110px, 42vh);
+}
+
+/* Same LED-only capsule as narrow portrait: the 3D pane is ~400px wide. */
+html.operate-phone-landscape.map-dock-half .vf-capture-capsule.is-compact:not(.is-expanded) {
+  flex: 0 0 var(--imm-phone-bar-h);
+  width: var(--imm-phone-bar-h);
+}
+
+html.operate-phone-landscape.map-dock-half
+  .vf-capture-capsule.is-compact:not(.is-expanded)
+  .vf-capture-capsule__lens {
+  display: none;
+}
+
+html.operate-phone-landscape.map-dock-half
+  .vf-capture-capsule.is-compact:not(.is-expanded)
+  .vf-capture-capsule__bar--pill {
+  padding: 0;
+  gap: 0;
+}
+
+html.operate-phone-landscape.map-dock-half
+  .vf-capture-capsule.is-compact:not(.is-expanded)
+  .vf-capture-capsule__bar--pill
+  .moon-preview-dock__rec {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+html.operate-phone-landscape .map-dock-toolbar--half {
+  top: max(10px, env(safe-area-inset-top, 0px));
+  right: auto;
+  left: calc(var(--map-dock-left) - 10px);
+  transform: translateX(-100%);
+}
+
+html.operate-phone-landscape.map-dock-half .map-dock-info {
+  top: auto;
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  left: max(8px, env(safe-area-inset-left, 0px));
+  transform: none;
+}
+
+html.operate-phone-landscape.map-dock-half .map-dock-sky-legend {
+  top: max(10px, env(safe-area-inset-top, 0px));
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  left: max(8px, env(safe-area-inset-left, 0px));
+  right: calc(100% - var(--map-dock-left) + 8px);
+  transform: none;
+  max-height: none;
+}
+
+html.operate-phone-landscape.map-dock-half .moon-timeline-dock,
+html.operate-phone-landscape.map-dock-half .moon-timeline-dock--advanced {
+  left: calc(var(--map-dock-left) + 8px) !important;
+  width: calc(100vw - var(--map-rail-width, 0px) - var(--map-dock-left) - 16px) !important;
+}
+
+html.operate-phone-landscape.map-dock-half .immersive__hint {
+  left: max(10px, env(safe-area-inset-left, 0px));
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  max-width: min(120px, 30%);
+}
+
+/* Map already shows FOV / heading: drop the bearing tape in the tight 3D pane. */
+html.operate-phone-landscape.map-dock-half .moon-preview-bearing-tape {
+  display: none !important;
+}
+
+/* Collapsed sky rail: one toggle; expanded groups stack above it. */
+html.operate-phone-landscape.map-dock-half
+  .immersive.immersive--hud-rail-collapsed
+  .moon-preview-hud-tools {
+  top: auto;
+  bottom: max(10px, env(safe-area-inset-bottom, 0px), 48px);
+  transform: none;
+  gap: 6px;
+}
+
+html.operate-phone-landscape.map-dock-half
+  body:has(.moon-timeline-dock)
+  .immersive.immersive--hud-rail-collapsed
+  .moon-preview-hud-tools {
+  bottom: calc(var(--mobile-above-dock, 70px) + 8px);
+}
+
+html.operate-phone-landscape.map-dock-half
+  .immersive.immersive--hud-rail-collapsed
+  .moon-preview-hud-tools__toggle {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 10, 14, 0.82);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+
+html.operate-phone-landscape.map-dock-half
+  .immersive.immersive--hud-rail-collapsed
+  .moon-preview-hud-tools__toggle.is-active {
+  border-color: rgba(255, 255, 255, 0.28);
+  color: var(--ui-accent, #7dd3a8);
+}
+
+html.operate-phone-landscape.map-dock-half
+  .immersive.immersive--hud-rail-open
+  .moon-preview-hud-tools {
+  max-height: calc(100% - 12px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  --imm-hud-tool: 26px;
+}
+
+html.operate-phone-landscape.map-dock-half
+  .immersive.immersive--hud-rail-open
+  .moon-preview-hud-tool {
+  width: var(--imm-hud-tool);
+  height: var(--imm-hud-tool);
+}
+
+html.operate-phone-landscape.map-dock-half .immersive-host,
+html.operate-phone-landscape.map-dock-half .immersive {
+  overflow: hidden;
+}
+
+html.operate-phone-landscape.map-dock-half .moon-timeline-dock__collapsed {
+  left: calc(
+    var(--map-dock-left) + (100vw - var(--map-rail-width, 0px) - var(--map-dock-left)) / 2
+  );
+  max-width: calc(100vw - var(--map-rail-width, 0px) - var(--map-dock-left) - 24px);
 }
 
 /*
@@ -14309,33 +14457,12 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
 
 /*
  * Phone landscape overrides — MUST follow the phone Operate block above so
- * these win the cascade. Wide + short: chrome left/right, compact timeline.
+ * these win the cascade. Wide + short: same full timeline as portrait, but
+ * centered (--timeline-landscape-w) so pitch (left) and sky tools (right)
+ * run full height in the side gutters.
  * Keep in sync with OPERATE_PHONE_MQ landscape clause.
  */
 @media (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
-  :root {
-    /* Controls 26 + scrub 16 + padding ≈ 50 (no handle / eph / hour labels). */
-    --mobile-above-dock: calc(
-      var(--mobile-dock-bottom, 10px) + 50px
-    );
-    --mobile-above-dock-advanced: calc(
-      var(--mobile-dock-bottom, 10px) + 140px
-    );
-  }
-
-  body:has(.moon-timeline-dock--advanced) {
-    --mobile-above-dock: var(--mobile-above-dock-advanced);
-  }
-
-  html.operate-phone-landscape {
-    --mobile-above-dock: calc(
-      var(--mobile-dock-bottom, 10px) + 50px
-    );
-    --mobile-above-dock-advanced: calc(
-      var(--mobile-dock-bottom, 10px) + 140px
-    );
-  }
-
   .immersive {
     --imm-phone-top: max(6px, env(safe-area-inset-top, 0px));
     --imm-phone-gap: 5px;
@@ -14361,49 +14488,137 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     margin-left: 0;
   }
 
+  /* Bearing in the top-bar band (same row as the buttons) — saves a full row. */
   .moon-preview-bearing-tape {
-    top: calc(var(--imm-phone-top) + var(--imm-phone-bar-h) + 6px);
-    width: min(240px, calc(100vw - 120px));
+    top: calc(var(--imm-phone-top) + (var(--imm-phone-bar-h) - 28px) / 2);
+    width: min(220px, calc(100vw - 280px));
+  }
+
+  .moon-preview-bearing-tape__readout {
+    /* Hang just under the bar; keep the tape window itself in the button row. */
+    margin-top: 1px;
+  }
+
+  /* Pitch + tools: side gutters beside the centered dock, so the band runs
+     from the top bar to the bottom edge (move pad is full width: stop above). */
+  .immersive {
+    --imm-landscape-band-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    --imm-landscape-band-mid: calc(
+      (
+          var(--imm-phone-top) + var(--imm-phone-bar-h) + 100% -
+            var(--imm-landscape-band-bottom)
+        ) / 2
+    );
+  }
+
+  .immersive.immersive--move-pad {
+    --imm-landscape-band-bottom: var(--mobile-above-dock);
   }
 
   .moon-preview-pitch-stack {
-    top: calc(var(--imm-phone-top) + var(--imm-phone-bar-h) + 6px);
-    transform: none;
+    top: var(--imm-landscape-band-mid);
+    transform: translateY(-50%);
     max-height: calc(
       100dvh - var(--imm-phone-top) - var(--imm-phone-bar-h) -
-        var(--mobile-above-dock, 120px) - 16px
+        var(--imm-landscape-band-bottom) - 16px
     );
   }
 
   .moon-preview-pitch-tape__window {
-    max-height: min(110px, 42vh);
+    max-height: min(160px, calc(100dvh - 160px));
   }
 
-  /* Help copy: bottom-left, just above the compact dock — not mid-stage. */
+  /* One column like portrait; up to 7 tools must fit the band. */
+  .moon-preview-hud-tools {
+    top: var(--imm-landscape-band-mid);
+    gap: 6px;
+    --imm-hud-tool: clamp(
+      22px,
+      calc(
+        (
+            100dvh - var(--imm-phone-top) - var(--imm-phone-bar-h) -
+              var(--imm-landscape-band-bottom) - 51px
+          ) / 7
+      ),
+      32px
+    );
+  }
+
+  .moon-preview-hud-tool {
+    width: var(--imm-hud-tool);
+    height: var(--imm-hud-tool);
+  }
+
+  .moon-preview-hud-tool svg {
+    width: calc(var(--imm-hud-tool) * 0.47);
+    height: calc(var(--imm-hud-tool) * 0.47);
+  }
+
+  /* Move pad replaces the dock: one short bar (~78px) instead of ~140px. */
+  .immersive.immersive--move-pad {
+    --mobile-above-dock: calc(
+      max(10px, env(safe-area-inset-bottom, 0px)) + 84px
+    );
+  }
+
+  .immersive.immersive--move-pad .move-stack {
+    left: max(10px, env(safe-area-inset-left, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+    padding: 6px 14px;
+    border-radius: 16px;
+  }
+
+  .immersive.immersive--move-pad .eye-height__stepper {
+    flex-direction: row-reverse;
+    gap: 4px;
+  }
+
+  .immersive.immersive--move-pad .eye-height__btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+
+  .immersive.immersive--move-pad .eye-height__input {
+    font-size: 20px;
+  }
+
+  .immersive.immersive--move-pad .move-pad {
+    grid-template-columns: repeat(3, 36px);
+    grid-template-rows: repeat(2, 30px);
+    gap: 4px;
+  }
+
+  .immersive.immersive--move-pad .move-pad__key {
+    width: 36px;
+    height: 30px;
+    border-radius: 9px;
+  }
+
+  /* Help copy: true bottom-left gutter (beside the centered dock), not above it. */
   .immersive__hint,
   body:has(.moon-timeline-dock) .immersive__hint,
   body:has(.moon-timeline-dock--advanced) .immersive__hint {
     top: auto;
     left: max(10px, env(safe-area-inset-left, 0px));
     right: auto;
-    bottom: calc(var(--mobile-above-dock, 70px) + 4px);
-    max-width: min(320px, 42vw);
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 8px;
-    font-size: 0.6rem;
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    max-width: max(
+      72px,
+      calc(50vw - var(--timeline-landscape-w, 600px) / 2 - 14px)
+    );
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 2px;
+    font-size: 0.58rem;
     line-height: 1.2;
   }
-}
 
-/* JS mirror of OPERATE_PHONE_LANDSCAPE_MQ — keeps dock reserve short if @media misses. */
-html.operate-phone-landscape {
-  --mobile-above-dock: calc(var(--mobile-dock-bottom, 10px) + 50px);
-  --mobile-above-dock-advanced: calc(var(--mobile-dock-bottom, 10px) + 140px);
-}
-
-html.operate-phone-landscape body:has(.moon-timeline-dock--advanced) {
-  --mobile-above-dock: var(--mobile-above-dock-advanced);
+  .immersive.immersive--move-pad .immersive__hint {
+    bottom: calc(var(--mobile-above-dock) + 4px);
+    max-width: min(160px, 28vw);
+  }
 }
 
 .immersive--recentering .immersive__loader {

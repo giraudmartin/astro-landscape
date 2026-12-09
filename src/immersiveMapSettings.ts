@@ -53,6 +53,14 @@ export function largeDockLeftCss(frac: number): string {
   return `clamp(${MAP_DOCK_MIN_WIDTH_PX}px, calc((100vw - var(--map-rail-width, 0px)) * ${clampLargeWidthFrac(frac)}), calc(100vw - var(--map-rail-width, 0px) - ${MAP_DOCK_MIN_STAGE_PX}px))`
 }
 
+/** 3D stage floor beside the phone-landscape side dock (fits the phone top bar). */
+export const MAP_DOCK_PHONE_LANDSCAPE_MIN_STAGE_PX = 380
+
+/** `--map-dock-left` for the half dock on phone landscape: map left, 3D right. */
+export function phoneLandscapeHalfDockLeftCss(): string {
+  return `clamp(220px, calc((100vw - var(--map-rail-width, 0px)) * 0.42), calc(100vw - var(--map-rail-width, 0px) - ${MAP_DOCK_PHONE_LANDSCAPE_MIN_STAGE_PX}px))`
+}
+
 export function clampMiniWidthPx(value: number): number {
   if (!Number.isFinite(value)) return MAP_DOCK_MINI_SIZE_PX
   return Math.round(

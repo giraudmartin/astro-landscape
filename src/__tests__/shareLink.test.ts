@@ -20,8 +20,14 @@ describe('parseShareLink', () => {
   })
 
   it('round trips the panorama projection separately from the 3D projection', () => {
-    const view = { lat: 45, lon: 6, panoMode: true, strip: true,
-      projection: 'stereo' as const, stripProjection: 'panini' as const }
+    const view = {
+      lat: 45,
+      lon: 6,
+      panoMode: true,
+      strip: true,
+      projection: 'rect' as const,
+      stripProjection: 'panini' as const,
+    }
     expect(parseShareLink(buildShareSearch(view))).toEqual(view)
     expect(parseShareLink('?at=45,6&panoProj=panini')).toEqual({ lat: 45, lon: 6 })
   })
@@ -30,10 +36,30 @@ describe('parseShareLink', () => {
     const site = { lat: 45, lon: 6 }
     expect(parseShareLink('?at=45,6&strip=1')).toEqual(site)
     expect(parseShareLink(buildShareSearch({ ...site, strip: true }))).toEqual(site)
-    for (const strip of [true, undefined]) {
-      const view = { ...site, panoMode: true, strip }
-      expect(parseShareLink(buildShareSearch(view))).toEqual(view)
-    }
+    expect(parseShareLink(buildShareSearch({ ...site, panoMode: true, strip: true }))).toEqual({
+      ...site,
+      panoMode: true,
+      strip: true,
+    })
+    expect(parseShareLink(buildShareSearch({ ...site, panoMode: true }))).toEqual({
+      ...site,
+      panoMode: true,
+    })
+  })
+
+  it('accepts compact mode=strip and legacy mode=pano&strip=1', () => {
+    expect(parseShareLink('?at=45,6&mode=strip')).toEqual({
+      lat: 45,
+      lon: 6,
+      panoMode: true,
+      strip: true,
+    })
+    expect(parseShareLink('?at=45,6&mode=pano&strip=1')).toEqual({
+      lat: 45,
+      lon: 6,
+      panoMode: true,
+      strip: true,
+    })
   })
 
   it('parses a full link', () => {
@@ -73,15 +99,15 @@ describe('parseShareLink', () => {
 })
 
 describe('buildShareSearch', () => {
-  it('round-trips through parseShareLink', () => {
+  it('round-trips non-default fields through parseShareLink', () => {
     const state = {
       lat: 28.754213,
       lon: -17.884512,
-      eyeHeightM: 1.7,
+      eyeHeightM: 2.5,
       azimuthDeg: 271.34,
       pitchDeg: -7.96,
       stageVfovDeg: 185,
-      projection: 'stereo' as const,
+      projection: 'rect' as const,
       utcMs: Date.UTC(2026, 5, 15, 21, 30, 42),
       focalMm: 24,
       map: 'mini' as const,
@@ -89,10 +115,46 @@ describe('buildShareSearch', () => {
     const parsed = parseShareLink(buildShareSearch(state))
     expect(parsed).toEqual({
       ...state,
+      lat: 28.75421,
+      lon: -17.88451,
       azimuthDeg: 271.3,
       pitchDeg: -8,
       utcMs: Date.UTC(2026, 5, 15, 21, 30),
     })
+  })
+
+  it('omits product defaults from the written URL', () => {
+    const out = buildShareSearch({
+      lat: -43.691088,
+      lon: 170.003862,
+      eyeHeightM: 2,
+      azimuthDeg: 181.1,
+      pitchDeg: 29,
+      stageVfovDeg: 60.9,
+      panoMode: true,
+      strip: true,
+      stripProjection: 'mercator',
+      projection: 'stereo',
+      utcMs: Date.UTC(2026, 11, 8, 12, 7),
+      focalMm: 35,
+      map: 'hidden',
+    })
+    expect(out).toBe(
+      '?at=-43.69109,170.00386&h=2&az=181.1&pitch=29&fov=60.9&mode=strip&t=2026-12-08T12:07Z&lens=35',
+    )
+  })
+
+  it('writes non-default proj, panoProj and map', () => {
+    const out = buildShareSearch({
+      lat: 45,
+      lon: 6,
+      panoMode: true,
+      strip: true,
+      stripProjection: 'panini',
+      projection: 'rect',
+      map: 'large',
+    })
+    expect(out).toBe('?at=45,6&mode=strip&panoProj=panini&proj=rect&map=large')
   })
 
   it('keeps debug params and replaces stale share fields', () => {

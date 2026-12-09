@@ -8,10 +8,12 @@ import {
 import { EYE_HEIGHT_MIN_M } from './presets'
 
 /**
- * Shareable immersive view in the query string:
- * `?at=lat,lon&h=1.7&az=270&pitch=-8&fov=72&proj=stereo&t=…&lens=20&map=large`.
+ * Shareable immersive view in the query string.
+ * Compact form omits redundant defaults (`proj=stereo`, `panoProj=mercator`,
+ * `map=hidden`) and folds strip into `mode=strip`, e.g.
+ * `?at=lat,lon&h=2&az=270&pitch=-8&fov=72&mode=strip&t=…&lens=35`.
  * Only `at` is required to open the view; every other field is optional and
- * dropped (not clamped) when out of range.
+ * dropped (not clamped) when out of range. Legacy `mode=pano&strip=1` still parses.
  */
 
 export type ShareProjection = 'rect' | 'stereo'
@@ -50,6 +52,12 @@ export const SHARE_LINK_PARAMS = [
 
 export const SHARE_EYE_HEIGHT_MAX_M = 500
 export const SHARE_PITCH_LIMIT_DEG = 85
+/** ~1.1 m at the equator; enough for a shared lookout without noisy coords. */
+const SHARE_COORD_DECIMALS = 5
+/** Product defaults omitted from the written URL (still accepted on parse). */
+const SHARE_DEFAULT_PROJECTION: ShareProjection = 'stereo'
+const SHARE_DEFAULT_STRIP_PROJECTION: StripProjection = 'mercator'
+const SHARE_DEFAULT_MAP: ShareMapMode = 'hidden'
 /** Playhead must stay inside the ephemeris range the app actually uses. */
 const SHARE_UTC_MIN_MS = Date.UTC(1900, 0, 1)
 const SHARE_UTC_MAX_MS = Date.UTC(2200, 0, 1)
@@ -109,11 +117,12 @@ export function parseShareLink(search: string): ShareLinkState | null {
   const fov = inRange(finiteNumber(params.get('fov')), STAGE_VFOV_MIN_DEG, STAGE_VFOV_MAX_DEG)
   if (fov != null) state.stageVfovDeg = fov
 
-  if (params.get('mode') === 'pano') {
+  const mode = params.get('mode')
+  if (mode === 'strip' || mode === 'pano') {
     state.panoMode = true
+    if (mode === 'strip' || params.get('strip') === '1') state.strip = true
     const p = params.get('panoProj')
     if (isStripProjection(p)) state.stripProjection = p
-    if (params.get('strip') === '1') state.strip = true
   }
   const proj = params.get('proj')
   if (proj === 'rect' || proj === 'stereo') state.projection = proj
@@ -142,6 +151,7 @@ export function formatShareUtc(utcMs: number): string {
 /**
  * Write the share fields into `baseSearch`, keeping every unrelated param
  * (`stereoDebug`, `localHalo`, …) untouched and in place.
+ * Product defaults are omitted so copied URLs stay short.
  */
 export function buildShareSearch(
   state: ShareLinkState,
@@ -149,7 +159,12 @@ export function buildShareSearch(
 ): string {
   const params = new URLSearchParams(baseSearch)
   for (const key of SHARE_LINK_PARAMS) params.delete(key)
-  params.set('at', `${trimNumber(state.lat, 6)},${trimNumber(state.lon, 6)}`)
+  params.set(
+    'at',
+    `${trimNumber(state.lat, SHARE_COORD_DECIMALS)},${trimNumber(state.lon, SHARE_COORD_DECIMALS)}`,
+  )
+  // Always write h/lens when set: open path falls back to the recipient's
+  // saved prefs, not product defaults, so omitting would lose the sharer's value.
   if (state.eyeHeightM != null) params.set('h', trimNumber(state.eyeHeightM, 2))
   if (state.azimuthDeg != null) {
     params.set('az', trimNumber(((state.azimuthDeg % 360) + 360) % 360, 1).replace(/^360$/, '0'))
@@ -157,14 +172,26 @@ export function buildShareSearch(
   if (state.pitchDeg != null) params.set('pitch', trimNumber(state.pitchDeg, 1))
   if (state.stageVfovDeg != null) params.set('fov', trimNumber(state.stageVfovDeg, 1))
   if (state.panoMode) {
-    params.set('mode', 'pano')
-    if (state.stripProjection) params.set('panoProj', state.stripProjection)
-    if (state.strip) params.set('strip', '1')
+    if (state.strip) {
+      params.set('mode', 'strip')
+    } else {
+      params.set('mode', 'pano')
+    }
+    if (
+      state.stripProjection != null &&
+      state.stripProjection !== SHARE_DEFAULT_STRIP_PROJECTION
+    ) {
+      params.set('panoProj', state.stripProjection)
+    }
   }
-  if (state.projection) params.set('proj', state.projection)
+  if (state.projection != null && state.projection !== SHARE_DEFAULT_PROJECTION) {
+    params.set('proj', state.projection)
+  }
   if (state.utcMs != null) params.set('t', formatShareUtc(state.utcMs))
   if (state.focalMm != null) params.set('lens', trimNumber(state.focalMm, 0))
-  if (state.map) params.set('map', state.map)
+  if (state.map != null && state.map !== SHARE_DEFAULT_MAP) {
+    params.set('map', state.map)
+  }
   const out = params.toString().replace(/%2C/gi, ',').replace(/%3A/gi, ':')
   return out ? `?${out}` : ''
 }

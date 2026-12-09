@@ -267,14 +267,24 @@ export function ViewfinderPanoramaPanel({
         </button>
       </header>
 
-      <div className="vf-pano-view" role="group" aria-label={t('immersive.panoStrip.view')}>
-        {[false, true].map(strip => (
-          <button key={String(strip)} type="button" aria-pressed={stripOpen === strip}
-            onClick={() => onStripChange(strip)}>
-            {t(strip ? 'immersive.panoStrip.strip' : 'immersive.panoStrip.threeD')}
-          </button>
-        ))}
-      </div>
+      <button
+        type="button"
+        className={stripOpen ? 'vf-pano-view-toggle is-on' : 'vf-pano-view-toggle'}
+        role="switch"
+        aria-checked={stripOpen}
+        aria-label={t('immersive.panoStrip.view')}
+        onClick={() => onStripChange(!stripOpen)}
+      >
+        <span className={!stripOpen ? 'is-active' : undefined}>
+          {t('immersive.panoStrip.threeD')}
+        </span>
+        <span className="vf-pano-view-toggle__track" aria-hidden="true">
+          <span className="vf-pano-view-toggle__thumb" />
+        </span>
+        <span className={stripOpen ? 'is-active' : undefined}>
+          {t('immersive.panoStrip.strip')}
+        </span>
+      </button>
       {stripOpen && <div className="moon-preview-select-wrap">
         <button type="button" className="moon-preview-select-trigger" aria-expanded={projectionMenu}
           aria-haspopup="listbox" onClick={() => setProjectionMenu(!projectionMenu)}>
@@ -479,6 +489,17 @@ export function ViewfinderPanoramaPanel({
             onClick={() => patch({ showOverlap: !plan.showOverlap })}
           >
             {t('viewfinder.pano.overlapToggle')}
+          </button>
+          <button
+            type="button"
+            className={
+              plan.showNumbers ? 'vf-pano-switch is-active' : 'vf-pano-switch'
+            }
+            aria-pressed={plan.showNumbers}
+            title={t('viewfinder.pano.numbersTitle')}
+            onClick={() => patch({ showNumbers: !plan.showNumbers })}
+          >
+            {t('viewfinder.pano.numbers')}
           </button>
         </div>
       </div>

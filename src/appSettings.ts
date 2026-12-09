@@ -341,6 +341,7 @@ function normalizePanorama(value: unknown): PanoramaPlan {
     overlapPercent: clampPanoramaOverlap(Number(row.overlapPercent)),
     showOverlap: readBoolean(row.showOverlap, DEFAULT_PANORAMA_PLAN.showOverlap),
     showFrames: readBoolean(row.showFrames, DEFAULT_PANORAMA_PLAN.showFrames),
+    showNumbers: readBoolean(row.showNumbers, DEFAULT_PANORAMA_PLAN.showNumbers),
     projectionMode: normalizePanoramaProjectionMode(row.projectionMode),
   }
 }

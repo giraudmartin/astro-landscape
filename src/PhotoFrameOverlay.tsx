@@ -1,5 +1,5 @@
 import { projectFrameEdge } from './panoFrameEdge'
-import { projectSky } from './panoProjection'
+import { projectSky, projections } from './panoProjection'
 import { stripClip, type PanoStripView } from './panoStripView'
 import { CompositionGuideOverlay } from './CompositionGuideOverlay'
 import {
@@ -1399,6 +1399,272 @@ function pointsToSvg(points: Pt2[]): string {
   return points.map((p) => `${p.x},${p.y}`).join(' ')
 }
 
+function dirToAltAz(dir: Vec3): { az: number; alt: number } {
+  return {
+    az: (Math.atan2(dir.x, -dir.z) * 180) / Math.PI,
+    alt: (Math.atan2(dir.y, Math.hypot(dir.x, dir.z)) * 180) / Math.PI,
+  }
+}
+
+function projectDirToStrip(
+  dir: Vec3,
+  stripView: PanoStripView,
+  stageW: number,
+  stageH: number,
+): Pt2 | null {
+  const n = normalize(dir)
+  if (!n) return null
+  const { az, alt } = dirToAltAz(n)
+  const p = projectSky(stripView, stageW, stageH, az, alt)
+  if (!p.visible) return null
+  return { x: p.x, y: p.y }
+}
+
+function stripSeamPx(stripView: PanoStripView): number {
+  return projections.indexOf(stripView.projection) < 3
+    ? 180 * stripView.pxPerDeg
+    : Number.POSITIVE_INFINITY
+}
+
+/** Closed dir loop → strip polygon, or null if a wrap chord would fan-fill. */
+function projectDirsToStripPoly(
+  dirs: Vec3[],
+  stripView: PanoStripView,
+  stageW: number,
+  stageH: number,
+): Pt2[] | null {
+  if (dirs.length < 3) return null
+  const seam = stripSeamPx(stripView)
+  const pts: Pt2[] = []
+  for (const d of dirs) {
+    const p = projectDirToStrip(d, stripView, stageW, stageH)
+    if (!p) return null
+    pts.push(p)
+  }
+  for (let i = 0; i < pts.length; i += 1) {
+    const a = pts[i]!
+    const b = pts[(i + 1) % pts.length]!
+    if (Math.abs(a.x - b.x) > seam) return null
+  }
+  return pts
+}
+
+function projectOpticalFrustumMeshOnStrip(
+  shotYawDeg: number,
+  shotPitchDeg: number,
+  tanHalfH: number,
+  tanHalfV: number,
+  stripView: PanoStripView,
+  stageW: number,
+  stageH: number,
+): Pt2[][] {
+  const shot = cameraBasis(shotYawDeg, shotPitchDeg)
+  const outlineDirs = opticalFrustumEdgeDirs(
+    shotYawDeg,
+    shotPitchDeg,
+    tanHalfH,
+    tanHalfV,
+    48,
+  )
+  const outline = projectDirsToStripPoly(outlineDirs, stripView, stageW, stageH)
+  if (outline) return [outline]
+
+  const cells: Pt2[][] = []
+  const meshDiv = 10
+  for (let i = 0; i < meshDiv; i += 1) {
+    const u0 = i / meshDiv
+    const u1 = (i + 1) / meshDiv
+    for (let j = 0; j < meshDiv; j += 1) {
+      const v0 = j / meshDiv
+      const v1 = (j + 1) / meshDiv
+      const x0 = -tanHalfH + 2 * tanHalfH * u0
+      const x1 = -tanHalfH + 2 * tanHalfH * u1
+      const y0 = -tanHalfV + 2 * tanHalfV * v0
+      const y1 = -tanHalfV + 2 * tanHalfV * v1
+      for (const samples of [4, 1] as const) {
+        const cell = projectDirsToStripPoly(
+          opticalCellDirs(shot, x0, x1, y0, y1, samples),
+          stripView,
+          stageW,
+          stageH,
+        )
+        if (cell) {
+          cells.push(cell)
+          break
+        }
+      }
+    }
+  }
+  return cells
+}
+
+function projectOpticalOverlapOnStrip(
+  yawA: number,
+  pitchA: number,
+  yawB: number,
+  pitchB: number,
+  tanHalfH: number,
+  tanHalfV: number,
+  stripView: PanoStripView,
+  stageW: number,
+  stageH: number,
+): Pt2[][] {
+  const shotA = cameraBasis(yawA, pitchA)
+  const shotB = cameraBasis(yawB, pitchB)
+  const tanPoly = opticalOverlapTanPoly(shotA, shotB, tanHalfH, tanHalfV)
+  if (tanPoly.length < 3) return []
+  const n = 28
+  const dirs: Vec3[] = []
+  for (let i = 0; i < tanPoly.length; i += 1) {
+    const a = tanPoly[i]!
+    const b = tanPoly[(i + 1) % tanPoly.length]!
+    const count = i === tanPoly.length - 1 ? n : n + 1
+    for (let s = 0; s < count; s += 1) {
+      const t = s / n
+      const dir = normalize(
+        lockLocalVec(shotA, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t),
+      )
+      if (!dir) return []
+      dirs.push(dir)
+    }
+  }
+  const poly = projectDirsToStripPoly(dirs, stripView, stageW, stageH)
+  return poly ? [poly] : []
+}
+
+function projectPanoramaOnStrip(input: {
+  stripView: PanoStripView
+  stageW: number
+  stageH: number
+  opticalVfovDeg: number
+  opticalHfovDeg: number
+  framingYawDeg: number
+  framingPitchDeg: number
+  columns: number
+  rows: number
+  overlapPercent: number
+  showFrames: boolean
+  showOverlap: boolean
+}): { tiles: LockedPanoTile[]; overlaps: LockedPanoOverlap[] } {
+  const halfHDeg = Math.max(input.opticalHfovDeg, 0.5) / 2
+  const halfVDeg = Math.max(input.opticalVfovDeg, 0.5) / 2
+  const tanHalfH = Math.tan((halfHDeg * Math.PI) / 180)
+  const tanHalfV = Math.tan((halfVDeg * Math.PI) / 180)
+  const columns = clampPanoramaCount(input.columns, Number.POSITIVE_INFINITY)
+  const rows = clampPanoramaCount(input.rows, Number.POSITIVE_INFINITY)
+  const stepYaw = panoramaStepDeg(input.opticalHfovDeg, input.overlapPercent)
+  const stepPitch = panoramaRowStepDeg(
+    input.opticalVfovDeg,
+    input.overlapPercent,
+    rows,
+  )
+  const midC = (columns - 1) / 2
+  const top = panoramaTopRowPitch(input.framingPitchDeg, rows, stepPitch)
+  const tiles: LockedPanoTile[] = []
+
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < columns; col += 1) {
+      const index = row * columns + col + 1
+      const cyaw = input.framingYawDeg + (col - midC) * stepYaw
+      const cpitch = top - row * stepPitch
+      const shot = cameraBasis(cyaw, cpitch)
+      const cells = projectOpticalFrustumMeshOnStrip(
+        cyaw,
+        cpitch,
+        tanHalfH,
+        tanHalfV,
+        input.stripView,
+        input.stageW,
+        input.stageH,
+      )
+      const strokes: Pt2[][] = []
+      if (input.showFrames) {
+        const corners = [
+          lockLocalVec(shot, -tanHalfH, tanHalfV),
+          lockLocalVec(shot, tanHalfH, tanHalfV),
+          lockLocalVec(shot, tanHalfH, -tanHalfV),
+          lockLocalVec(shot, -tanHalfH, -tanHalfV),
+        ]
+        for (let i = 0; i < 4; i += 1) {
+          const a = corners[i]!
+          const b = corners[(i + 1) % 4]!
+          for (const run of projectFrameEdge(
+            a,
+            b,
+            input.stripView,
+            input.stageW,
+            input.stageH,
+          )) {
+            if (run.length >= 2) strokes.push(run)
+          }
+        }
+      }
+      const center = projectDirToStrip(
+        shot.forward,
+        input.stripView,
+        input.stageW,
+        input.stageH,
+      )
+      const badgeDir =
+        lockLocalDir(shot, -tanHalfH * 0.72, tanHalfV * 0.72) ?? shot.forward
+      const badge = projectDirToStrip(
+        badgeDir,
+        input.stripView,
+        input.stageW,
+        input.stageH,
+      )
+      tiles.push({
+        index,
+        col,
+        row,
+        yaw: cyaw,
+        pitch: cpitch,
+        cells,
+        strokes,
+        center,
+        badge,
+      })
+    }
+  }
+
+  const overlaps: LockedPanoOverlap[] = []
+  if (!input.showOverlap) return { tiles, overlaps }
+  const byKey = new Map(tiles.map((t) => [`${t.col},${t.row}`, t]))
+  for (const tile of tiles) {
+    const right = byKey.get(`${tile.col + 1},${tile.row}`)
+    if (right) {
+      const cells = projectOpticalOverlapOnStrip(
+        tile.yaw,
+        tile.pitch,
+        right.yaw,
+        right.pitch,
+        tanHalfH,
+        tanHalfV,
+        input.stripView,
+        input.stageW,
+        input.stageH,
+      )
+      if (cells.length > 0) overlaps.push({ key: `h-${tile.col}-${tile.row}`, cells })
+    }
+    const below = byKey.get(`${tile.col},${tile.row + 1}`)
+    if (below) {
+      const cells = projectOpticalOverlapOnStrip(
+        tile.yaw,
+        tile.pitch,
+        below.yaw,
+        below.pitch,
+        tanHalfH,
+        tanHalfV,
+        input.stripView,
+        input.stageW,
+        input.stageH,
+      )
+      if (cells.length > 0) overlaps.push({ key: `v-${tile.col}-${tile.row}`, cells })
+    }
+  }
+  return { tiles, overlaps }
+}
+
 /** Map normalized frame UV (top-left origin) into lock tan-space. */
 function uvToTan(
   u: number,
@@ -1569,77 +1835,137 @@ export function PhotoFrameOverlay({
     : (worldLock?.lookPitchDeg ?? 0)
 
   if (stripView && derivedHfov != null && opticalVfovDeg != null) {
-    const rad = Math.PI / 180
     const columns = panoOn ? panorama.columns : 1
     const rows = panoOn ? panorama.rows : 1
-    const overlap = panoOn ? panorama.overlapPercent : 0
-    const yawStep = panoramaStepDeg(derivedHfov, overlap)
-    const pitchStep = panoramaRowStepDeg(opticalVfovDeg, overlap, rows)
-    const top = panoramaTopRowPitch(framingPitchDeg, rows, pitchStep)
-    const centers = Array.from({length: rows * columns}, (_, i) => cameraBasis(
-      framingYawDeg + (i % columns - (columns - 1) / 2) * yawStep, top - Math.floor(i / columns) * pitchStep))
-    const outlines = []
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < columns; col++) {
-        const index = row * columns + col
-        const shot = centers[index]!
-        const roll = !locked && !panoOn ? frameRollDeg * rad : 0
-        const h = Math.tan(derivedHfov * rad / 2)
-        const v = Math.tan(opticalVfovDeg * rad / 2)
-        const dir = (u: number, w: number) => {
-          const x = (2*u-1)*h, y = (1-2*w)*v
-          return lockLocalVec(shot, x*Math.cos(roll)-y*Math.sin(roll), x*Math.sin(roll)+y*Math.cos(roll))
-        }
-        const path = (a: Vec3, b: Vec3) => projectFrameEdge(a,b,stripView,stageW,stageH)
-          .map(run => 'M' + pointsToSvg(run)).join(' ')
-        const edge = (u: number, w: number, endU: number, endW: number) => path(dir(u,w),dir(endU,endW))
-        const outline = [edge(0,0,1,0),edge(1,0,1,1),edge(1,1,0,1),edge(0,1,0,0)].join(' ')
-        const guides: string[] = []
-        if (!panoOn && !hideGrid && compositionGuide !== 'off') {
-          compositionGuideLines(compositionGuide, orientation, (...args) => { guides.push(edge(...args)); return [] })
-        }
-        const hatches: string[] = []
-        if (panoOn && panorama.showOverlap) {
-          // Clip diagonal sensor lines against each adjacent shot's four frustum planes.
-          const neighbors = [col > 0 ? index-1 : -1, row > 0 ? index-columns : -1]
-          for (const neighbor of neighbors) {
-            if (neighbor < 0) continue
-            const other = centers[neighbor]!
-            const distances = (d: Vec3) => {
-              const depth = dot(d,other.forward)
-              const x = dot(d,other.right), y = dot(d,other.up)
-              return [h*depth+x,h*depth-x,v*depth+y,v*depth-y]
-            }
-            for (let n=1; n<32; n++) {
-              const k=n/16, lo=Math.max(0,k-1), hi=Math.min(1,k)
-              const a=dir(lo,k-lo), b=dir(hi,k-hi)
-              const first=distances(a), last=distances(b)
-              let start=0, end=1
-              for (let side=0; side<4; side++) {
-                const f=first[side]!, l=last[side]!
-                if (f<0 && l<0) { end=-1; break }
-                if (f<0) start=Math.max(start,f/(f-l))
-                if (l<0) end=Math.min(end,f/(f-l))
-              }
-              if (end<=start) continue
-              const u=lo+(hi-lo)*start, endU=lo+(hi-lo)*end
-              hatches.push(edge(u,k-u,endU,k-endU))
-            }
-          }
-        }
-        const center = projectSky(stripView, stageW, stageH,
-          framingYawDeg + (col-(columns-1)/2)*yawStep, top-row*pitchStep)
-        outlines.push(<g key={index} fill="none" strokeLinejoin="round">
-          <path d={hatches.join(' ')} stroke="rgba(255,255,255,0.35)" />
-          {(!panoOn || panorama.showFrames) && <path d={outline} stroke={accentRgba(0.98)} strokeWidth={2} />}
-          <path d={guides.join(' ')} stroke="rgba(255,255,255,0.48)" />
-          {panoOn && panorama.showFrames && center.visible && <text x={center.x} y={center.y} textAnchor="middle"
-            fill="white" stroke="black" strokeWidth={2} paintOrder="stroke">{index+1}</text>}
-        </g>)
-      }
-    }
-    return <div className="photo-frame" style={{ clipPath: stripClip(stripView, stageW, stageH) }}><svg className="photo-frame__svg"
-      viewBox={`0 0 ${stageW} ${stageH}`}>{outlines}</svg></div>
+    const overlapPercent = panoOn ? panorama.overlapPercent : 0
+    const showFrames = !panoOn || panorama.showFrames
+    const showOverlap = panoOn && panorama.showOverlap
+    const showNumbers = panoOn && panorama.showNumbers
+    const projected = projectPanoramaOnStrip({
+      stripView,
+      stageW,
+      stageH,
+      opticalVfovDeg,
+      opticalHfovDeg: derivedHfov,
+      framingYawDeg,
+      framingPitchDeg,
+      columns,
+      rows,
+      overlapPercent,
+      showFrames,
+      showOverlap,
+    })
+    const tiles = projected.tiles.filter(
+      (t) => t.cells.length > 0 || t.strokes.length > 0,
+    )
+    const overlaps = projected.overlaps
+    const dimAlpha = Math.min(1, Math.max(0, outsideDimOpacity))
+    const badgeR = Math.max(5, Math.min(stageW, stageH) * 0.012)
+    const maskId = 'photo-frame-strip-mask'
+
+    return (
+      <div
+        className="photo-frame"
+        style={{ clipPath: stripClip(stripView, stageW, stageH) }}
+      >
+        <svg
+          className="photo-frame__svg"
+          width={stageW}
+          height={stageH}
+          viewBox={`0 0 ${stageW} ${stageH}`}
+          aria-hidden="true"
+        >
+          <defs>
+            <mask id={maskId}>
+              <rect width={stageW} height={stageH} fill="white" />
+              {tiles.flatMap((tile) =>
+                tile.cells.map((cell, ci) => (
+                  <polygon
+                    key={`mask-${tile.index}-${ci}`}
+                    points={pointsToSvg(cell)}
+                    fill="black"
+                  />
+                )),
+              )}
+            </mask>
+          </defs>
+
+          <rect
+            width={stageW}
+            height={stageH}
+            fill={`rgba(0, 0, 0, ${dimAlpha})`}
+            mask={`url(#${maskId})`}
+          />
+
+          {showOverlap
+            ? overlaps.flatMap((band) =>
+                band.cells.map((cell, ci) => (
+                  <polygon
+                    key={`ov-${band.key}-${ci}`}
+                    points={pointsToSvg(cell)}
+                    fill={accentRgba(0.32)}
+                    stroke="none"
+                  />
+                )),
+              )
+            : null}
+
+          {showFrames || showNumbers
+            ? tiles.map((tile) => {
+                const badge = tile.badge ?? tile.center
+                const badgeOnStage =
+                  showNumbers &&
+                  badge != null &&
+                  badge.x >= -badgeR * 2 &&
+                  badge.x <= stageW + badgeR * 2 &&
+                  badge.y >= -badgeR * 2 &&
+                  badge.y <= stageH + badgeR * 2
+                return (
+                  <g key={`shot-${tile.index}`}>
+                    {showFrames
+                      ? tile.strokes.map((stroke, si) => (
+                          <polyline
+                            key={`stroke-${tile.index}-${si}`}
+                            points={pointsToSvg(stroke)}
+                            fill="none"
+                            stroke="rgba(232, 244, 255, 0.88)"
+                            strokeWidth={1.6}
+                            strokeLinejoin="round"
+                            strokeLinecap="round"
+                          />
+                        ))
+                      : null}
+                    {badgeOnStage ? (
+                      <>
+                        <circle
+                          cx={badge!.x}
+                          cy={badge!.y}
+                          r={badgeR}
+                          fill="rgba(8, 12, 20, 0.82)"
+                          stroke={accentRgba(0.8)}
+                          strokeWidth={0.9}
+                        />
+                        <text
+                          x={badge!.x}
+                          y={badge!.y + 0.4}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fill="var(--ui-action-primary-text)"
+                          fontSize={Math.max(7, badgeR * 1.05)}
+                          fontWeight={650}
+                          fontFamily="system-ui, sans-serif"
+                        >
+                          {tile.index}
+                        </text>
+                      </>
+                    ) : null}
+                  </g>
+                )
+              })
+            : null}
+        </svg>
+      </div>
+    )
   }
 
   const lockedProj =
@@ -1711,6 +2037,7 @@ export function PhotoFrameOverlay({
 
   const showFrames = panoOn && panorama.showFrames
   const showOverlap = panoOn && panorama.showOverlap
+  const showNumbers = panoOn && panorama.showNumbers
 
   const badgeR = Math.max(5, Math.min(frameW, frameH) * 0.018)
 
@@ -1803,10 +2130,11 @@ export function PhotoFrameOverlay({
             )
           : null}
 
-        {showFrames && showProjectedPano
+        {(showFrames || showNumbers) && showProjectedPano
           ? panoTiles.map((tile) => {
               const badge = tile.badge ?? tile.center
               const badgeOnStage =
+                showNumbers &&
                 badge != null &&
                 badge.x >= -badgeR * 2 &&
                 badge.x <= stageW + badgeR * 2 &&
@@ -1814,17 +2142,19 @@ export function PhotoFrameOverlay({
                 badge.y <= stageH + badgeR * 2
               return (
                 <g key={`shot-${tile.index}`}>
-                  {tile.strokes.map((stroke, si) => (
-                    <polyline
-                      key={`stroke-${tile.index}-${si}`}
-                      points={pointsToSvg(stroke)}
-                      fill="none"
-                      stroke="rgba(232, 244, 255, 0.88)"
-                      strokeWidth={1.6}
-                      strokeLinejoin="round"
-                      strokeLinecap="round"
-                    />
-                  ))}
+                  {showFrames
+                    ? tile.strokes.map((stroke, si) => (
+                        <polyline
+                          key={`stroke-${tile.index}-${si}`}
+                          points={pointsToSvg(stroke)}
+                          fill="none"
+                          stroke="rgba(232, 244, 255, 0.88)"
+                          strokeWidth={1.6}
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                        />
+                      ))
+                    : null}
                   {badgeOnStage ? (
                     <>
                       <circle

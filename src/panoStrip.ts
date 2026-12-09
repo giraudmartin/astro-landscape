@@ -3,7 +3,7 @@
  *
  * Slices are rectilinear (about 30°). They are resampled into a master grid:
  * one column is one azimuth step, one row is one altitude step, from +90°
- * down to −40°. That grid is what the slices paint.
+ * down to −90°. That grid is what the slices paint.
  *
  * Cylindrical is the default way to read the grid: x stays azimuth (verticals
  * stay straight) and y is tan(altitude), so a degree of sky near the horizon
@@ -14,7 +14,7 @@
 import type { TerrainQuality } from './terrainQuality'
 
 export const PANO_STRIP_TOP_DEG = 90
-export const PANO_STRIP_BOT_DEG = -40
+export const PANO_STRIP_BOT_DEG = -90
 export const PANO_STRIP_SPAN_DEG = PANO_STRIP_TOP_DEG - PANO_STRIP_BOT_DEG
 
 /** Sharp slices. Draft uses a wider step so a coarse band appears first. */
@@ -28,7 +28,7 @@ export const PANO_STRIP_SLICES_PER_FRAME_MAX = 2
 export type PanoStripProjection = 'cylindrical' | 'equirectangular'
 
 export type PanoStripTier = {
-  id: 'horizon' | 'sky' | 'ground'
+  id: 'horizon' | 'sky' | 'ground' | 'nadir'
   /** Camera pitch, degrees. */
   elevDeg: number
   /** Altitudes this tier is allowed to write. */
@@ -39,13 +39,14 @@ export type PanoStripTier = {
 }
 
 /**
- * Three pitches so no slice is stretched from the zenith to the foreground.
- * Ranges meet: ground −40..−12, horizon −12..+40, sky +40..+90.
+ * Four pitches so no slice is stretched from the zenith to the nadir.
+ * Ranges meet: nadir −90..−50, ground −50..−12, horizon −12..+40, sky +40..+90.
  */
 export const PANO_STRIP_TIERS: readonly PanoStripTier[] = [
   { id: 'horizon', elevDeg: 0, loDeg: -12, hiDeg: 40, halfVDeg: 42 },
   { id: 'sky', elevDeg: 64, loDeg: 40, hiDeg: PANO_STRIP_TOP_DEG, halfVDeg: 30 },
-  { id: 'ground', elevDeg: -38, loDeg: PANO_STRIP_BOT_DEG, hiDeg: -12, halfVDeg: 30 },
+  { id: 'ground', elevDeg: -30, loDeg: -50, hiDeg: -12, halfVDeg: 28 },
+  { id: 'nadir', elevDeg: -72, loDeg: PANO_STRIP_BOT_DEG, hiDeg: -50, halfVDeg: 28 },
 ]
 
 export type PanoStripPass = 'draft' | 'sharp'
@@ -278,10 +279,11 @@ export type StripViewSample = {
 }
 
 /**
- * Cylindrical vertical limit. tan of 90° is infinite, so this view stops
- * at 78°. The master still stores +90°. Equirectangular shows the zenith.
+ * Cylindrical vertical limits. tan of ±90° is infinite, so this view stops
+ * at ±78°. The master still stores ±90°. Equirectangular shows the poles.
  */
 export const PANO_STRIP_CYL_TOP_DEG = 78
+export const PANO_STRIP_CYL_BOT_DEG = -78
 
 /**
  * View height for a given width so one degree at the horizon is as many
@@ -289,16 +291,16 @@ export const PANO_STRIP_CYL_TOP_DEG = 78
  */
 export function cylindricalViewHeight(viewW: number): number {
   const yTop = Math.tan(PANO_STRIP_CYL_TOP_DEG * D2R)
-  const yBot = Math.tan(PANO_STRIP_BOT_DEG * D2R)
+  const yBot = Math.tan(PANO_STRIP_CYL_BOT_DEG * D2R)
   return Math.max(1, (viewW * (yTop - yBot)) / (2 * Math.PI))
 }
 
 /** 0 at the top of a cylindrical view, 1 at the bottom. */
 export function cylindricalAltitudeT(altitudeDeg: number): number {
   const yTop = Math.tan(PANO_STRIP_CYL_TOP_DEG * D2R)
-  const yBot = Math.tan(PANO_STRIP_BOT_DEG * D2R)
+  const yBot = Math.tan(PANO_STRIP_CYL_BOT_DEG * D2R)
   const y = Math.tan(
-    Math.min(PANO_STRIP_CYL_TOP_DEG, Math.max(PANO_STRIP_BOT_DEG, altitudeDeg)) *
+    Math.min(PANO_STRIP_CYL_TOP_DEG, Math.max(PANO_STRIP_CYL_BOT_DEG, altitudeDeg)) *
       D2R,
   )
   return (y - yTop) / (yBot - yTop)
@@ -313,7 +315,7 @@ export function cylindricalViewSample(
 ): StripViewSample {
   const azimuthDeg = originAzimuthDeg + (xPx / Math.max(viewW, 1) - 0.5) * 360
   const yTop = Math.tan(PANO_STRIP_CYL_TOP_DEG * D2R)
-  const yBot = Math.tan(PANO_STRIP_BOT_DEG * D2R)
+  const yBot = Math.tan(PANO_STRIP_CYL_BOT_DEG * D2R)
   const t = Math.min(1, Math.max(0, yPx / Math.max(viewH, 1)))
   const altitudeDeg = Math.atan(yTop + (yBot - yTop) * t) * R2D
   return { azimuthDeg: wrap360(azimuthDeg), altitudeDeg }

@@ -51,7 +51,7 @@ describe('pano strip view', () => {
     expect(wrapped.centerAzDeg).toBeLessThan(360)
 
     const up = panPanoStripView(view, 0, -50_000, 500)
-    expect(stripAltitudeAt(up, 500, 250)).toBeLessThan(-40)
+    expect(stripAltitudeAt(up, 500, 250)).toBeLessThan(-78)
     const down = panPanoStripView(view, 0, 50_000, 500)
     expect(stripAltitudeAt(down, 500, 250)).toBeGreaterThan(PANO_STRIP_CYL_TOP_DEG)
   })
@@ -60,7 +60,7 @@ describe('pano strip view', () => {
     const view = zoomPanoStripView(fitPanoStripView(w, h, 0), 0.001, w / 2, h / 2, w, h)
     expect(360 * view.pxPerDeg).toBeLessThan(w)
     expect(stripYForAltitude(view, h, 78)).toBeGreaterThan(0)
-    expect(stripYForAltitude(view, h, -40)).toBeLessThan(h)
+    expect(stripYForAltitude(view, h, -78)).toBeLessThan(h)
   })
 
   it('zooms around the cursor without moving that azimuth or altitude', () => {

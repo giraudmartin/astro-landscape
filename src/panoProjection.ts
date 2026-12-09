@@ -9,6 +9,7 @@ export function isStripProjection(s: unknown): s is StripProjection {
   return projections.some(p => p === s)
 }
 export function topAltitude(p: StripProjection) { return p === 'mercator' ? 80 : p === 'cylindrical' ? 78 : 90 }
+export function bottomAltitude(p: StripProjection) { return p === 'mercator' ? -80 : p === 'cylindrical' ? -78 : -90 }
 export function maxField(p: StripProjection) { return p === 'rectilinear' ? 140 : p === 'panini' ? 200 : p === 'stereographic' ? 300 : 360 }
 
 // The same scalar functions run in JS and GLSL. Translate only declarations,
@@ -27,7 +28,7 @@ export function projectSky(view: PanoStripView, width: number, height: number, a
   const scale = view.pxPerDeg / rad
   const back = stripInverse(mode, x, y, view.centerTan, true)
   return { x: width / 2 + x * scale, y: height * (0.5 + view.originShift) - y * scale,
-    visible: alt >= -40 && alt <= topAltitude(view.projection) && Math.cos(back - lon) > 0.99999 }
+    visible: alt >= bottomAltitude(view.projection) && alt <= topAltitude(view.projection) && Math.cos(back - lon) > 0.99999 }
 }
 export function skyAt(view: PanoStripView, width: number, height: number, x: number, y: number) {
   const mode = projections.indexOf(view.projection)

@@ -1,4 +1,4 @@
-import { projections, maxField, topAltitude, type StripProjection } from './panoProjection'
+import { bottomAltitude, projections, maxField, topAltitude, type StripProjection } from './panoProjection'
 import { forward, planeHeight, sphereHeight } from './panoProjectionMath'
 /**
  * On-screen window into the cylindrical strip.
@@ -9,7 +9,6 @@ import { forward, planeHeight, sphereHeight } from './panoProjectionMath'
  */
 import {
   PANO_STRIP_BOT_DEG,
-
 } from './panoStrip'
 
 const D2R = Math.PI / 180
@@ -44,7 +43,7 @@ export function wrapStripDeg(deg: number): number {
 export function cylindricalTanEnds(projection: StripProjection): { top: number; bot: number } {
   return {
     top: planeHeight(projections.indexOf(projection), topAltitude(projection) * D2R),
-    bot: planeHeight(projections.indexOf(projection), PANO_STRIP_BOT_DEG * D2R),
+    bot: planeHeight(projections.indexOf(projection), bottomAltitude(projection) * D2R),
   }
 }
 
@@ -91,7 +90,7 @@ export function stripYForAltitude(
   altitudeDeg: number,
 ): number {
   const tan = planeHeight(projections.indexOf(view.projection),
-    Math.min(topAltitude(view.projection), Math.max(PANO_STRIP_BOT_DEG, altitudeDeg)) * D2R,
+    Math.min(topAltitude(view.projection), Math.max(bottomAltitude(view.projection), altitudeDeg)) * D2R,
   )
   return viewportH * (0.5 + view.originShift) - (tan - view.centerTan) * pxPerTan(view.pxPerDeg)
 }

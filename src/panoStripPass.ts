@@ -1,4 +1,5 @@
-import { projectionGLSL, projections, topAltitude } from './panoProjection'
+import { bottomAltitude, projectionGLSL, projections, topAltitude } from './panoProjection'
+import { PANO_STRIP_BOT_DEG, PANO_STRIP_SPAN_DEG, PANO_STRIP_TOP_DEG } from './panoStrip'
 /**
  * Offscreen rectilinear slices, resampled into the strip master.
  *
@@ -118,14 +119,14 @@ void main() {
 }
 `
 
-/** Screen window. Master v = 0 is −40°, v = 1 is +90° (top of the target). */
+/** Screen window. Master v = 0 is −90°, v = 1 is +90° (top of the target). */
 const PRESENT_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D uMaster, detailMap;
 uniform vec4 detailRegion;
 uniform float uCenterAz;
 uniform float uSpan;
-uniform float mode, center, aspect, topAlt, originShift;
+uniform float mode, center, aspect, topAlt, botAlt, masterBot, masterSpan, originShift;
 varying vec2 vUv;
 ${projectionGLSL}
 void main() {
@@ -133,12 +134,12 @@ void main() {
   plane.y += originShift * uSpan / aspect;
   float az = stripInverse(mode, plane.x, plane.y, center, true);
   float altDeg = stripInverse(mode, plane.x, plane.y, center, false) * 57.295779513;
-  if ((mode < 3.0 && abs(plane.x) > 3.141592654) || altDeg < -40.0 || altDeg > topAlt) {
+  if ((mode < 3.0 && abs(plane.x) > 3.141592654) || altDeg < botAlt || altDeg > topAlt) {
     gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
     gl_FragDepth = 0.0;
     return;
   }
-  float v = (altDeg + 40.0) / 130.0;
+  float v = (altDeg - masterBot) / masterSpan;
   float u = fract((az + uCenterAz) / 6.28318530718);
   vec4 sampleColor = texture2D(uMaster, vec2(u, v));
   if (detailRegion.z > 0.0) {
@@ -205,7 +206,7 @@ export function createPanoStripPass(
 
   const sliceCam = new THREE.PerspectiveCamera(40, 1, 0.5, 450_000)
   const uniforms = {
-    gridRegion: { value: new THREE.Vector4(0,-40,360,130) },
+    gridRegion: { value: new THREE.Vector4(0, PANO_STRIP_BOT_DEG, 360, PANO_STRIP_SPAN_DEG) },
     uSlice: { value: sliceTexture },
     uSkyCoverage: { value: coverageTexture },
     uForward: { value: new THREE.Vector3() },
@@ -213,8 +214,8 @@ export function createPanoStripPass(
     uUp: { value: new THREE.Vector3() },
     uTanHalfH: { value: 1 },
     uTanHalfV: { value: 1 },
-    uLo: { value: -40 },
-    uHi: { value: 90 },
+    uLo: { value: PANO_STRIP_BOT_DEG },
+    uHi: { value: PANO_STRIP_TOP_DEG },
   }
   const material = new THREE.ShaderMaterial({
     uniforms,
@@ -246,7 +247,10 @@ export function createPanoStripPass(
     uMaster: { value: strip.texture },
     uCenterAz: { value: 0 },
     uSpan: { value: Math.PI * 2 },
-    mode: { value: 0 }, center: { value: 0 }, aspect: { value: 1 }, topAlt: { value: 80 }, originShift: { value: 0 },
+    mode: { value: 0 }, center: { value: 0 }, aspect: { value: 1 },
+    topAlt: { value: 80 }, botAlt: { value: -80 },
+    masterBot: { value: PANO_STRIP_BOT_DEG }, masterSpan: { value: PANO_STRIP_SPAN_DEG },
+    originShift: { value: 0 },
   }
   const presentMat = new THREE.ShaderMaterial({
     uniforms: presentUniforms,
@@ -330,7 +334,7 @@ export function createPanoStripPass(
           uniforms.gridRegion.value.set(slice.azimuthDeg-patchSpan/2,slice.elevDeg-patchSpan/2,patchSpan,patchSpan)
           renderer.setRenderTarget(detail)
         } else {
-          uniforms.gridRegion.value.set(0,-40,360,130)
+          uniforms.gridRegion.value.set(0, PANO_STRIP_BOT_DEG, 360, PANO_STRIP_SPAN_DEG)
           presentUniforms.detailRegion.value.z = 0
           const columnScale = job.ppd / (ppd ?? job.ppd)
           strip.scissor.set(Math.round(slice.x0 * columnScale), 0,
@@ -353,7 +357,7 @@ export function createPanoStripPass(
     refine(scene, eye, view) {
       const density = Math.min(job.ppd * 4, view.pxPerDeg * renderer.getPixelRatio())
       const pitch = view.centerTan / D2R
-      if (density <= job.ppd || pitch < -39 || pitch > 75) return
+      if (density <= job.ppd || pitch < -85 || pitch > 75) return
       // One reusable 256 KiB azimuth/altitude tile, independent of atlas size.
       const span = Math.min(20, 256 / density)
       if (!detail) {
@@ -394,6 +398,7 @@ export function createPanoStripPass(
       presentUniforms.center.value = view.centerTan
       presentUniforms.aspect.value = viewportW / viewportH
       presentUniforms.topAlt.value = topAltitude(view.projection)
+      presentUniforms.botAlt.value = bottomAltitude(view.projection)
       const prevTarget = renderer.getRenderTarget()
       const prevAuto = renderer.autoClear
       renderer.getClearColor(clear)

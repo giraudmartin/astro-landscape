@@ -1232,6 +1232,7 @@ export default function App() {
   }, [mode, spot?.lat, spot?.lon])
 
   const immersive = mode === 'ground' && spot != null
+  const [stripOpen, setStripOpen] = useState(false)
   const [mapDock, setMapDock] = useState<ImmersiveMapSettings>(() => {
     const saved = loadAppSettings().immersiveMap
     if (!shareLink?.map) return saved
@@ -1240,10 +1241,14 @@ export default function App() {
   useEffect(() => {
     patchAppSettings({ immersiveMap: mapDock })
   }, [mapDock])
+  useEffect(() => {
+    if (!immersive) setStripOpen(false)
+  }, [immersive])
   const mapDockDesktopFits = useMatchMedia(MAP_DOCK_DESKTOP_MQ)
   /** Phone, and tablets too narrow for a side dock: large → top half. */
   const mapDockPhoneBand = isPhone || !mapDockDesktopFits
-  const dockLayout: MapDockLayout | null = !immersive
+  // Strip view: hide the map dock without changing the saved preference.
+  const dockLayout: MapDockLayout | null = !immersive || stripOpen
     ? null
     : mapDock.desktopMode === 'hidden'
       ? null
@@ -1595,6 +1600,7 @@ export default function App() {
             onTimelapsePreviewPlayingChange={setTimelapsePreviewPlaying}
             onMovePadOpenChange={setImmersiveMovePadOpen}
             movePadSuppressed={dockLayout === 'half'}
+            onStripOpenChange={setStripOpen}
             flatTerrain={flatTerrain}
             terrainQuality={effectiveTerrainQuality}
             framingsOpen={framingsOpen}
@@ -1613,6 +1619,7 @@ export default function App() {
             initialView={linkSession ? linkInitialView : undefined}
             toolbarExtras={
               <>
+              {!stripOpen ? (
               <button
                 type="button"
                 className={
@@ -1627,6 +1634,7 @@ export default function App() {
               >
                 <MapDockIcon size={16} state={dockLayout ?? 'hidden'} />
               </button>
+              ) : null}
               <button
                 type="button"
                 className="celestial-dock__toggle immersive__share-btn"

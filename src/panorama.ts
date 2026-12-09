@@ -16,8 +16,10 @@ export type PanoramaPlan = {
   overlapPercent: number
   /** Draw overlap tint on the viewfinder. */
   showOverlap: boolean
-  /** Draw each photo frame outline + index. */
+  /** Draw each photo frame outline. */
   showFrames: boolean
+  /** Draw shot index badges on each frame. */
+  showNumbers: boolean
   /** Landscape projection model. */
   projectionMode: PanoramaProjectionMode
 }
@@ -29,6 +31,7 @@ export const DEFAULT_PANORAMA_PLAN: PanoramaPlan = {
   overlapPercent: 30,
   showOverlap: true,
   showFrames: true,
+  showNumbers: true,
   projectionMode: 'optical',
 }
 

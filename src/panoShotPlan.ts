@@ -39,7 +39,7 @@ export const PANO_PLAN_DEFAULT_HI_ALT_DEG = 40
 
 /** Strip the panorama band will cover. The crop cannot leave this range. */
 export const PANO_STRIP_TOP_DEG = 90
-export const PANO_STRIP_BOT_DEG = -40
+export const PANO_STRIP_BOT_DEG = -90
 
 const PITCH_LIMIT_DEG = 89
 

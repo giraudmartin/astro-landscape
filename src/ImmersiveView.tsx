@@ -335,6 +335,8 @@ type ImmersiveViewProps = {
   onMovePadOpenChange?: (open: boolean) => void
   /** Phone map half: hide the move pad and its toggle (open state kept). */
   movePadSuppressed?: boolean
+  /** Strip view: App hides the map dock (mini / large / half) while open. */
+  onStripOpenChange?: (open: boolean) => void
   /**
    * When false, the WebGL scene stays mounted (same-spot cache) but skips
    * rendering — used while the user is back on the orbit map.
@@ -428,6 +430,7 @@ export function ImmersiveView({
   onTimelapsePreviewPlayingChange,
   onMovePadOpenChange,
   movePadSuppressed = false,
+  onStripOpenChange,
   active = true,
   flatTerrain = false,
   terrainQuality: requestedTerrainQuality = DEFAULT_TERRAIN_QUALITY,
@@ -615,6 +618,9 @@ export function ImmersiveView({
     publishViewRef.current()
     requestRender()
   }, [panoMode, stripOpen])
+  useEffect(() => {
+    onStripOpenChange?.(stripOpen)
+  }, [stripOpen, onStripOpenChange])
   const [panorama, setPanorama] = useState<PanoramaPlan>(
     initialView?.panoMode ? { ...savedImmersive.panorama, enabled: true } : savedImmersive.panorama,
   )
@@ -1375,7 +1381,8 @@ export function ImmersiveView({
     onTimelapsePreviewPlayingChange?.(timelapsePreviewActive)
   }, [timelapsePreviewActive, onTimelapsePreviewPlayingChange])
 
-  const movePadShown = movePadOptIn && movePadOpen && !movePadSuppressed
+  const movePadShown =
+    movePadOptIn && movePadOpen && !movePadSuppressed && !stripOpen
   useEffect(() => {
     onMovePadOpenChange?.(movePadShown)
   }, [movePadShown, onMovePadOpenChange])
@@ -1383,6 +1390,15 @@ export function ImmersiveView({
   useEffect(() => {
     if (!active || !movePadOptIn) setMovePadOpen(false)
   }, [active, movePadOptIn])
+
+  useEffect(() => {
+    if (!stripOpen) return
+    setMovePadOpen(false)
+    keyboard.current = emptyMoveHeld()
+    pad.current = emptyMoveHeld()
+    setKeyHeld(emptyMoveHeld())
+    setPointerHeld(emptyMoveHeld())
+  }, [stripOpen])
 
   const endTimelapsePreview = () => {
     // Clear before exit() restores look — otherwise onLookChange would re-add it.
@@ -3446,7 +3462,7 @@ export function ImmersiveView({
       const elapsed = Math.min(frameMs, 100) / 1000
       let walking = false
       lastWalkFrame = walkTime
-      if (terrainUnlockedRef.current) {
+      if (terrainUnlockedRef.current && !stripWantedRef.current) {
         const keys = keyboard.current
         const buttons = pad.current
         const forward = Number(keys.up || buttons.up) - Number(keys.down || buttons.down)
@@ -4211,7 +4227,7 @@ export function ImmersiveView({
     const onKeyDown = (event: KeyboardEvent) => {
       const dir = MOVE_KEYS[event.key]
       if (!active || !dir || event.defaultPrevented) return
-      if (!terrainUnlockedRef.current) return
+      if (!terrainUnlockedRef.current || stripWantedRef.current) return
       const target = event.target
       if (
         target instanceof HTMLElement &&
@@ -4810,7 +4826,7 @@ export function ImmersiveView({
             />
           ) : null}
         </div>
-        {movePadOptIn && !movePadSuppressed ? (
+        {movePadOptIn && !movePadSuppressed && !stripOpen ? (
           <button
             type="button"
             className={
@@ -5079,7 +5095,7 @@ export function ImmersiveView({
         />
       ) : null}
 
-      <div className="move-stack">
+      {!stripOpen ? <div className="move-stack">
         <div className="eye-height">
           <div
             className="eye-height__stepper"
@@ -5228,7 +5244,7 @@ export function ImmersiveView({
             {t('immersive.move.stepBadge', { mult: moveStepMult })}
           </button>
         </div>
-      </div>
+      </div> : null}
 
       <div className="immersive__hint">
         {refiningVisible ? (
@@ -5237,6 +5253,16 @@ export function ImmersiveView({
               pct: String(Math.round(terrainProgress * 100)),
             })}
           </span>
+        ) : stripOpen ? (
+          <>
+            <span>
+              {t(isPhone ? 'immersive.hint.zoomTouch' : 'immersive.hint.zoom')}
+            </span>
+            <span>
+              {t(isPhone ? 'immersive.hint.lookTouch' : 'immersive.hint.look')}
+            </span>
+            <span>{t('immersive.hint.focal')}</span>
+          </>
         ) : (
           <>
             <span>

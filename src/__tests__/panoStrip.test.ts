@@ -24,10 +24,10 @@ import {
 import { getStageProjection, setStageProjection } from '../stelProjector'
 
 describe('pano strip master', () => {
-  it('covers +90° to −40° in three tiers that meet', () => {
+  it('covers +90° to −90° in four tiers that meet', () => {
     const los = PANO_STRIP_TIERS.map((tier) => tier.loDeg)
     const his = PANO_STRIP_TIERS.map((tier) => tier.hiDeg)
-    expect(Math.min(...los)).toBe(-40)
+    expect(Math.min(...los)).toBe(-90)
     expect(Math.max(...his)).toBe(90)
     const byLo = [...PANO_STRIP_TIERS].sort((a, b) => a.loDeg - b.loDeg)
     for (let i = 1; i < byLo.length; i += 1) {
@@ -38,10 +38,10 @@ describe('pano strip master', () => {
   it('stores one column per azimuth step and one row per altitude step', () => {
     const { width, height } = panoStripMasterSize(5)
     expect(width).toBe(1800)
-    expect(height).toBe(650)
+    expect(height).toBe(900)
     expect(masterPixel(0, 90, width, height)).toEqual({ x: 0, y: 0 })
     expect(masterPixel(180, 90, width, height).x).toBe(900)
-    expect(masterPixel(0, -40, width, height).y).toBe(height - 1)
+    expect(masterPixel(0, -90, width, height).y).toBe(height - 1)
   })
 
   it('maps every row centre back to its row, including both end caps', () => {
@@ -60,7 +60,7 @@ describe('pano strip master', () => {
     for (let az = 0; az < 360; az++) {
       const center = step * (Math.floor(az / step) + 0.5)
       const candidates = job.slices.filter(slice => slice.azimuthDeg === center)
-      for (let alt = -40; alt <= 90; alt++) {
+      for (let alt = -90; alt <= 90; alt++) {
         if (!candidates.some(slice => sliceSampleUv(az, alt, slice))) {
           throw new Error(`Uncovered direction (${az}, ${alt})`)
         }
@@ -120,8 +120,8 @@ describe('pano strip slices', () => {
       pass: 'draft',
       startAzimuthDeg: 0,
     })
-    expect(sharp.slices).toHaveLength(36)
-    expect(draft.slices).toHaveLength(18)
+    expect(sharp.slices).toHaveLength(48)
+    expect(draft.slices).toHaveLength(24)
     expect(sharp.slices[0]?.tier).toBe('horizon')
     expect(sharp.slices[0]?.azimuthDeg).toBe(15)
     expect(draft.ppd).toBeLessThanOrEqual(sharp.ppd)
@@ -189,9 +189,9 @@ describe('cylindrical view', () => {
     expect(sample.altitudeDeg).toBeCloseTo(90, 5)
     expect(sample.azimuthDeg).toBeCloseTo(40, 5)
     const foot = equirectViewSample(500, 400, 1000, 400, 40)
-    expect(foot.altitudeDeg).toBeCloseTo(-40, 5)
+    expect(foot.altitudeDeg).toBeCloseTo(-90, 5)
     const mid = equirectViewSample(500, 200, 1000, 400, 40)
-    expect(mid.altitudeDeg).toBeCloseTo(25, 5)
+    expect(mid.altitudeDeg).toBeCloseTo(0, 5)
   })
 })
 

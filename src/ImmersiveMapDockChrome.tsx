@@ -134,7 +134,8 @@ export function ImmersiveMapDockChrome({
   layout: MapDockLayout
   largeWidthFrac: number
   onLargeWidthCommit: (frac: number) => void
-  onShrink: () => void
+  /** Omitted on phone: there is no mini to shrink to. */
+  onShrink?: () => void
   onClose: () => void
   sky: DockSkyOverlay | null
 }) {
@@ -169,15 +170,17 @@ export function ImmersiveMapDockChrome({
         >
           <MapRecenterIcon size={16} />
         </button>
-        <button
-          type="button"
-          className="map-dock-toolbar__btn"
-          aria-label={t('immersive.mapDock.shrink')}
-          title={t('immersive.mapDock.shrink')}
-          onClick={onShrink}
-        >
-          <ShrinkIcon size={16} />
-        </button>
+        {onShrink ? (
+          <button
+            type="button"
+            className="map-dock-toolbar__btn"
+            aria-label={t('immersive.mapDock.shrink')}
+            title={t('immersive.mapDock.shrink')}
+            onClick={onShrink}
+          >
+            <ShrinkIcon size={16} />
+          </button>
+        ) : null}
         <button
           type="button"
           className="map-dock-toolbar__btn"

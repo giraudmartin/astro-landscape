@@ -119,6 +119,8 @@ import type { MapDockLayout } from './immersiveMapDock'
 import {
   largeDockLeftCss,
   nextDesktopMapMode,
+  nextPhoneMapMode,
+  phoneMapMode,
   withDesktopMapMode,
   type ImmersiveMapSettings,
 } from './immersiveMapSettings'
@@ -1247,12 +1249,13 @@ export default function App() {
   const mapDockDesktopFits = useMatchMedia(MAP_DOCK_DESKTOP_MQ)
   /** Phone, and tablets too narrow for a side dock: large → top half. */
   const mapDockPhoneBand = isPhone || !mapDockDesktopFits
+  const mapDockMode = isPhone ? phoneMapMode(mapDock.desktopMode) : mapDock.desktopMode
   // Strip view: hide the map dock without changing the saved preference.
   const dockLayout: MapDockLayout | null = !immersive || stripOpen
     ? null
-    : mapDock.desktopMode === 'hidden'
+    : mapDockMode === 'hidden'
       ? null
-      : mapDock.desktopMode === 'mini'
+      : mapDockMode === 'mini'
         ? 'mini'
         : mapDockPhoneBand
           ? 'half'
@@ -1264,16 +1267,21 @@ export default function App() {
     playheadUtcMs,
   )
   const cycleMapDock = useCallback(() => {
-    const next = withDesktopMapMode(mapDock, nextDesktopMapMode(mapDock.desktopMode))
+    const next = withDesktopMapMode(
+      mapDock,
+      isPhone ? nextPhoneMapMode(mapDock.desktopMode) : nextDesktopMapMode(mapDock.desktopMode),
+    )
     setMapDock(next)
     track('map_dock_change', {
       state: mapDockPhoneBand && next.desktopMode === 'large' ? 'half' : next.desktopMode,
     })
-  }, [mapDockPhoneBand, mapDock])
+  }, [isPhone, mapDockPhoneBand, mapDock])
   const mapDockButtonLabel =
-    mapDock.desktopMode === 'hidden'
-      ? t('immersive.mapDock.toMini')
-      : mapDock.desktopMode === 'mini'
+    mapDockMode === 'hidden'
+      ? isPhone
+        ? t('immersive.mapDock.toHalf')
+        : t('immersive.mapDock.toMini')
+      : mapDockMode === 'mini'
         ? mapDockPhoneBand
           ? t('immersive.mapDock.toHalf')
           : t('immersive.mapDock.toLarge')
@@ -1563,7 +1571,7 @@ export default function App() {
           onLargeWidthCommit={(frac) =>
             setMapDock((prev) => ({ ...prev, largeWidthFrac: frac }))
           }
-          onShrink={onDockShrinkRequest}
+          onShrink={isPhone ? undefined : onDockShrinkRequest}
           onClose={onDockCloseRequest}
           sky={dockSky}
         />

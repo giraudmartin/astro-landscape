@@ -15,7 +15,9 @@ import {
   clampLargeWidthFrac,
   clampMiniWidthPx,
   nextDesktopMapMode,
+  nextPhoneMapMode,
   normalizeImmersiveMap,
+  phoneMapMode,
 } from '../immersiveMapSettings'
 
 describe('horizontalFovDeg', () => {
@@ -207,5 +209,13 @@ describe('immersive map settings', () => {
     expect(nextDesktopMapMode('hidden')).toBe('mini')
     expect(nextDesktopMapMode('mini')).toBe('large')
     expect(nextDesktopMapMode('large')).toBe('hidden')
+  })
+
+  it('phone skips the mini: saved mini reads hidden, toggle is hidden ↔ large', () => {
+    expect(phoneMapMode('mini')).toBe('hidden')
+    expect(phoneMapMode('large')).toBe('large')
+    expect(nextPhoneMapMode('hidden')).toBe('large')
+    expect(nextPhoneMapMode('mini')).toBe('large')
+    expect(nextPhoneMapMode('large')).toBe('hidden')
   })
 })

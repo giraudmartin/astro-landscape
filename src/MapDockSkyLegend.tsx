@@ -96,11 +96,13 @@ export function MapDockSkyLegend({
                 ) : null}
               </div>
               <div className="mdsl-table-cell">
+                <small className="mdsl-table-cell__label">{rise}</small>
                 <b>{clockOrEmpty(riseEv?.flatLine)}</b>
                 <span aria-hidden="true">{arrow}</span>
                 <b className="is-relief">{clockOrEmpty(riseEv?.reliefLine)}</b>
               </div>
               <div className="mdsl-table-cell">
+                <small className="mdsl-table-cell__label">{set}</small>
                 <b>{clockOrEmpty(setEv?.flatLine)}</b>
                 <span aria-hidden="true">{arrow}</span>
                 <b className="is-relief">{clockOrEmpty(setEv?.reliefLine)}</b>

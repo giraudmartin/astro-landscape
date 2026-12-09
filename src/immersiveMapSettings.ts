@@ -85,6 +85,19 @@ export function nextDesktopMapMode(mode: MapDockDesktopMode): MapDockDesktopMode
   return mode === 'hidden' ? 'mini' : mode === 'mini' ? 'large' : 'hidden'
 }
 
+/**
+ * Phone has no mini (it covers half the stage): a saved `mini` reads as hidden
+ * there, without overwriting the preference used on wider screens.
+ */
+export function phoneMapMode(mode: MapDockDesktopMode): MapDockDesktopMode {
+  return mode === 'mini' ? 'hidden' : mode
+}
+
+/** Phone toolbar toggle: hidden ↔ large (rendered as the top half). */
+export function nextPhoneMapMode(mode: MapDockDesktopMode): MapDockDesktopMode {
+  return phoneMapMode(mode) === 'hidden' ? 'large' : 'hidden'
+}
+
 export function withDesktopMapMode(
   prev: ImmersiveMapSettings,
   desktopMode: MapDockDesktopMode,

@@ -699,8 +699,6 @@ export const fr = {
     toolbar: {
       sky: 'Ciel',
       framing: 'Cadrage',
-      showTools: 'Afficher les outils du ciel',
-      hideTools: 'Masquer les outils du ciel',
     },
     lock: {
       unlockTitle: 'Déverrouiller le cadrage (suit le viseur)',

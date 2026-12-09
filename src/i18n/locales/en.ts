@@ -691,8 +691,6 @@ export const en = {
     toolbar: {
       sky: 'Sky',
       framing: 'Framing',
-      showTools: 'Show sky tools',
-      hideTools: 'Hide sky tools',
     },
     lock: {
       unlockTitle: 'Unlock framing (follows the viewfinder)',

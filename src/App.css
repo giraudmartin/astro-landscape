@@ -1471,9 +1471,10 @@ html:is(.map-dock-large, .map-dock-half)
   }
 }
 
-/* Phone half-dock: the full ±45° ladder (234px) fills the bottom pane. */
-@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
-  html.map-dock-half .moon-preview-pitch-tape__window {
+/* Portrait half-dock only: map on top, short 3D pane — shrink the pitch ladder.
+   Landscape half is side-by-side (full height), so keep the normal tape. */
+@media (max-width: 720px) {
+  html.map-dock-half:not(.operate-phone-landscape) .moon-preview-pitch-tape__window {
     max-height: min(140px, 22vh);
   }
 }
@@ -1499,10 +1500,6 @@ html.operate-phone-landscape.map-dock-half .immersive-host {
   transition:
     left var(--map-dock-morph-ms, 320ms) var(--map-dock-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
     right var(--motion-panel, 220ms) var(--motion-ease-out, ease);
-}
-
-html.operate-phone-landscape.map-dock-half .moon-preview-pitch-tape__window {
-  max-height: min(110px, 42vh);
 }
 
 /* Same LED-only capsule as narrow portrait: the 3D pane is ~400px wide. */
@@ -1572,63 +1569,6 @@ html.operate-phone-landscape.map-dock-half .immersive__hint {
 /* Map already shows FOV / heading: drop the bearing tape in the tight 3D pane. */
 html.operate-phone-landscape.map-dock-half .moon-preview-bearing-tape {
   display: none !important;
-}
-
-/* Collapsed sky rail: one toggle; expanded groups stack above it. */
-html.operate-phone-landscape.map-dock-half
-  .immersive.immersive--hud-rail-collapsed
-  .moon-preview-hud-tools {
-  top: auto;
-  bottom: max(10px, env(safe-area-inset-bottom, 0px), 48px);
-  transform: none;
-  gap: 6px;
-}
-
-html.operate-phone-landscape.map-dock-half
-  body:has(.moon-timeline-dock)
-  .immersive.immersive--hud-rail-collapsed
-  .moon-preview-hud-tools {
-  bottom: calc(var(--mobile-above-dock, 70px) + 8px);
-}
-
-html.operate-phone-landscape.map-dock-half
-  .immersive.immersive--hud-rail-collapsed
-  .moon-preview-hud-tools__toggle {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(8, 10, 14, 0.82);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
-}
-
-html.operate-phone-landscape.map-dock-half
-  .immersive.immersive--hud-rail-collapsed
-  .moon-preview-hud-tools__toggle.is-active {
-  border-color: rgba(255, 255, 255, 0.28);
-  color: var(--ui-accent, #7dd3a8);
-}
-
-html.operate-phone-landscape.map-dock-half
-  .immersive.immersive--hud-rail-open
-  .moon-preview-hud-tools {
-  max-height: calc(100% - 12px);
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  --imm-hud-tool: 26px;
-}
-
-html.operate-phone-landscape.map-dock-half
-  .immersive.immersive--hud-rail-open
-  .moon-preview-hud-tool {
-  width: var(--imm-hud-tool);
-  height: var(--imm-hud-tool);
-}
-
-html.operate-phone-landscape.map-dock-half .immersive-host,
-html.operate-phone-landscape.map-dock-half .immersive {
-  overflow: hidden;
 }
 
 html.operate-phone-landscape.map-dock-half .moon-timeline-dock__collapsed {

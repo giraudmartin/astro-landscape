@@ -1629,7 +1629,6 @@ export default function App() {
             onTimelapsePreviewPlayingChange={setTimelapsePreviewPlaying}
             onMovePadOpenChange={setImmersiveMovePadOpen}
             movePadSuppressed={dockLayout === 'half'}
-            hudRailCollapsed={dockLayout === 'half' && isPhoneLandscape}
             onStripOpenChange={setStripOpen}
             flatTerrain={flatTerrain}
             terrainQuality={effectiveTerrainQuality}

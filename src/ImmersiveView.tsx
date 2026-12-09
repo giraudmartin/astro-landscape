@@ -335,11 +335,6 @@ type ImmersiveViewProps = {
   onMovePadOpenChange?: (open: boolean) => void
   /** Phone map half: hide the move pad and its toggle (open state kept). */
   movePadSuppressed?: boolean
-  /**
-   * Phone landscape + map half: hide the bearing tape and park the right HUD
-   * tools behind a single reveal toggle (3D pane is too narrow otherwise).
-   */
-  hudRailCollapsed?: boolean
   /** Strip view: App hides the map dock (mini / large / half) while open. */
   onStripOpenChange?: (open: boolean) => void
   /**
@@ -435,7 +430,6 @@ export function ImmersiveView({
   onTimelapsePreviewPlayingChange,
   onMovePadOpenChange,
   movePadSuppressed = false,
-  hudRailCollapsed = false,
   onStripOpenChange,
   active = true,
   flatTerrain = false,
@@ -740,7 +734,6 @@ export function ImmersiveView({
     return () => window.clearTimeout(timer)
   }, [qualityNoticeKey, loaderVisible])
   const [movePadOpen, setMovePadOpen] = useState(false)
-  const [hudRailOpen, setHudRailOpen] = useState(false)
   const [loaderTip, setLoaderTip] = useState('')
   const [loaderTipKey, setLoaderTipKey] = useState(0)
   const loaderTipDeckRef = useRef<string[]>([])
@@ -1397,9 +1390,6 @@ export function ImmersiveView({
   useEffect(() => {
     if (!active || !movePadOptIn) setMovePadOpen(false)
   }, [active, movePadOptIn])
-  useEffect(() => {
-    if (!hudRailCollapsed) setHudRailOpen(false)
-  }, [hudRailCollapsed])
 
   useEffect(() => {
     if (!stripOpen) return
@@ -4291,8 +4281,6 @@ export function ImmersiveView({
         reloadingRegion ? 'immersive--recentering' : '',
         movePadShown ? 'immersive--move-pad' : '',
         chromeAdapted ? 'immersive--chrome-adapted' : '',
-        hudRailCollapsed ? 'immersive--hud-rail-collapsed' : '',
-        hudRailCollapsed && hudRailOpen ? 'immersive--hud-rail-open' : '',
         timelapsePreviewActive ? 'immersive--tlapse-playing' : '',
         stripOpen ? 'immersive--strip' : '',
       ]
@@ -4483,8 +4471,6 @@ export function ImmersiveView({
         role="toolbar"
         aria-label={t('immersive.toolbar.sky')}
       >
-        {!hudRailCollapsed || hudRailOpen ? (
-          <>
         {frameMode === 'dslr' || frameMode === 'pano' ? (
           <div
             className="moon-preview-hud-tools__group"
@@ -4653,33 +4639,6 @@ export function ImmersiveView({
           </button>
 
         </div>
-          </>
-        ) : null}
-        {hudRailCollapsed ? (
-          <button
-            type="button"
-            className={
-              hudRailOpen
-                ? 'moon-preview-hud-tool moon-preview-hud-tools__toggle is-active'
-                : 'moon-preview-hud-tool moon-preview-hud-tools__toggle'
-            }
-            aria-pressed={hudRailOpen}
-            aria-expanded={hudRailOpen}
-            title={
-              hudRailOpen
-                ? t('immersive.toolbar.hideTools')
-                : t('immersive.toolbar.showTools')
-            }
-            aria-label={
-              hudRailOpen
-                ? t('immersive.toolbar.hideTools')
-                : t('immersive.toolbar.showTools')
-            }
-            onClick={() => setHudRailOpen((v) => !v)}
-          >
-            <MilkyWayIcon />
-          </button>
-        ) : null}
       </div>
 
       <div className="immersive__top-bar">

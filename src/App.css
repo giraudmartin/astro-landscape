@@ -1445,7 +1445,7 @@ html:is(.map-dock-large, .map-dock-half)
   }
 }
 
-@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
   .immersive-host {
     container-type: normal;
   }
@@ -1468,6 +1468,25 @@ html:is(.map-dock-large, .map-dock-half)
   html.map-dock-half .moon-timeline-dock,
   html.map-dock-half .moon-timeline-dock__collapsed {
     bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Phone half-dock: the full ±45° ladder (234px) fills the bottom pane. */
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+  html.map-dock-half .moon-preview-pitch-tape__window {
+    max-height: min(140px, 22vh);
+  }
+}
+
+/* Landscape + map half-dock: keep pitch in the short bottom pane. */
+@media (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+  html.map-dock-half .moon-preview-pitch-stack {
+    top: calc(max(6px, env(safe-area-inset-top, 0px)) + 40px);
+    transform: none;
+  }
+
+  html.map-dock-half .moon-preview-pitch-tape__window {
+    max-height: 48px;
   }
 }
 
@@ -6603,7 +6622,16 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   color: #e8f5ee;
 }
 
-/* Tour target wrapping Libre/Photo/Pano + Timelapse (real box for spotlight). */
+/* LED + camera summary stay one cluster. */
+.vf-capture-capsule__lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+
+/* Tour target wrapping Libre/Photo/Pano (real box for spotlight). */
 .vf-capture-capsule__tour-modes {
   display: inline-flex;
   align-items: center;
@@ -6613,6 +6641,10 @@ html[data-qa-hide-chrome='1'] .photo-frame {
 
 .vf-capture-capsule .moon-preview-dock__rec {
   margin: 0 6px 0 8px;
+}
+
+.vf-capture-capsule__lead .moon-preview-dock__rec {
+  margin: 0 2px 0 6px;
 }
 
 .vf-capture-capsule__gear,
@@ -7412,7 +7444,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   font-weight: 500;
 }
 
-@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
   .tlapse-hud {
     width: min(640px, calc(100vw - 16px));
     padding: 8px 10px;
@@ -8574,7 +8606,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   border: 0;
 }
 
-@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
   .vf-weather-panel__hours {
     gap: 3px;
   }
@@ -8628,7 +8660,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
-@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
   /* Phone capture capsule: one icon row — never wrap into Free/Photo/Pano mess. */
   .vf-capture-capsule {
     max-width: min(100%, calc(100vw - 56px));
@@ -10100,7 +10132,7 @@ html[data-qa-hide-chrome='1'] .render-diag {
   font-size: 0.66rem;
 }
 
-@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
   .immersive-dock {
     width: min(188px, calc(100vw - 20px));
   }
@@ -12136,7 +12168,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   background: rgba(255, 255, 255, 0.28);
 }
 
-@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
   :root {
     --map-ui-reserve: 0px;
     --timeline-dock-max: 100%;
@@ -12861,7 +12893,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
 
 /* —— Phone Operate terminal overrides (must win over earlier base rules) ——
    Keep in sync with OPERATE_PHONE_MQ / earlier @media (max-width: 720px). */
-@media (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
   :root {
     /* Compact phone dock + grab handle. */
     --mobile-above-dock: calc(
@@ -13333,46 +13365,54 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     bottom: calc(var(--mobile-above-dock, 162px) + 12px);
   }
 
-  /* Collapsed: LED + focal grows to fill leftover width. */
-  .vf-capture-capsule.is-compact {
-    flex: 1 1 auto;
+  /*
+   * Collapsed pill: hug LED + focal. Never grow into empty landscape space.
+   * Do not use container-type:inline-size here — size containment collapses
+   * width:max-content to min-width and permanently hides the lens.
+   */
+  .vf-capture-capsule.is-compact:not(.is-expanded) {
+    flex: 0 1 auto;
+    width: max-content;
     min-width: var(--imm-phone-bar-h);
-    max-width: none;
+    max-width: min(11.5rem, 100%);
   }
 
-  .vf-capture-capsule.is-compact .vf-capture-capsule__bar {
+  .vf-capture-capsule.is-compact .vf-capture-capsule__bar--pill {
     box-sizing: border-box;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 100%;
+    min-width: var(--imm-phone-bar-h);
     min-height: var(--imm-phone-bar-h);
     height: var(--imm-phone-bar-h);
-    padding: 0 12px;
+    margin: 0;
+    padding: 0 10px;
     gap: 8px;
     border-radius: 12px;
-    justify-content: center;
+    border: 1px solid var(--ov-stroke);
+    background: var(--vf-chrome-bg);
+    box-shadow: var(--vf-chrome-inset);
+    backdrop-filter: var(--vf-chrome-blur);
+    -webkit-backdrop-filter: var(--vf-chrome-blur);
+    color: #e8f5ee;
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+    overflow: hidden;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .vf-capture-capsule.is-compact .vf-capture-capsule__bar--pill:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: var(--ui-focus-ring-offset);
   }
 
   .vf-capture-capsule.is-compact .moon-preview-dock__rec {
     margin: 0;
     flex: 0 0 auto;
-  }
-
-  .vf-capture-capsule.is-compact .vf-capture-capsule__gear {
-    flex: 0 1 auto;
-    justify-content: center;
-    min-width: 0;
-    height: 32px;
-    min-height: 32px;
-    padding: 0;
-    gap: 6px;
-    border-radius: 0;
-    background: transparent;
-    white-space: nowrap;
-    overflow: hidden;
-  }
-
-  .vf-capture-capsule.is-compact .vf-capture-capsule__gear.is-active {
-    background: transparent;
-    border-color: transparent;
   }
 
   .vf-capture-capsule.is-compact .vf-capture-capsule__lens {
@@ -13400,9 +13440,39 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     white-space: nowrap;
   }
 
+  /*
+   * Narrow portrait: 8 tools + focal pill no longer fit — LED tile only.
+   * Landscape phones are wide enough to keep focal (see landscape block).
+   */
+  @media (max-width: 440px) {
+    .vf-capture-capsule.is-compact:not(.is-expanded) {
+      flex: 0 0 var(--imm-phone-bar-h);
+      width: var(--imm-phone-bar-h);
+    }
+
+    .vf-capture-capsule.is-compact:not(.is-expanded) .vf-capture-capsule__lens {
+      display: none;
+    }
+
+    .vf-capture-capsule.is-compact:not(.is-expanded) .vf-capture-capsule__bar--pill {
+      padding: 0;
+      gap: 0;
+    }
+
+    .vf-capture-capsule.is-compact:not(.is-expanded)
+      .vf-capture-capsule__bar--pill
+      .moon-preview-dock__rec {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+    }
+  }
+
   /* Expanded: full capture bar only (Libre/Photo/Pano) — tools gone from layout. */
   .immersive:has(.vf-capture-capsule.is-expanded) .immersive__top-bar {
     flex-wrap: nowrap;
+    justify-content: stretch;
   }
 
   /* Barre ouverte = plus d’icônes derrière / en dessous (search · move · …). */
@@ -13427,32 +13497,67 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     max-width: none;
   }
 
+  /*
+   * Expanded phone bar: three equal-height zones.
+   * lead (LED+focal) | modes (centered) | timelapse — no flex:1 hacks.
+   */
   .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__bar {
-    justify-content: flex-start;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+    width: 100%;
+    max-width: 100%;
     height: auto;
     min-height: var(--imm-phone-bar-h);
-    padding: 4px 10px;
-    gap: 6px;
+    padding: 4px 8px;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     background: var(--vf-chrome-bg);
     border-color: rgba(255, 255, 255, 0.16);
   }
 
+  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__lead {
+    gap: 6px;
+  }
+
+  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__lead .moon-preview-dock__rec {
+    margin: 0;
+  }
+
   .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__divider {
-    display: block;
-    opacity: 0.55;
+    display: none;
   }
 
   .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__gear {
     flex: 0 0 auto;
-    padding: 4px 8px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0 8px;
     gap: 6px;
   }
 
-  /* Infos déjà dans la carte → libère la place pour Free/Photo/Pano. */
+  /* Full-width bar: keep focal next to the camera icon (sensor/orient stay in the card). */
   .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__lens,
   .vf-capture-capsule.is-compact.is-panel-open .vf-capture-capsule__lens {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__lens b,
+  .vf-capture-capsule.is-compact.is-panel-open .vf-capture-capsule__lens b {
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+
+  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__detail,
+  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__dot,
+  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__orient,
+  .vf-capture-capsule.is-compact.is-panel-open .vf-capture-capsule__detail,
+  .vf-capture-capsule.is-compact.is-panel-open .vf-capture-capsule__dot,
+  .vf-capture-capsule.is-compact.is-panel-open .vf-capture-capsule__orient {
     display: none;
   }
 
@@ -13463,39 +13568,41 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     border-radius: 8px;
   }
 
+  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__tour-modes {
+    justify-self: center;
+    width: max-content;
+    max-width: 100%;
+    min-width: 0;
+  }
+
   .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__mode > span {
     display: inline;
   }
 
-  /* Timelapse label is long — icon only on phone; aria-label keeps the name. */
-  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__timelapse > span {
-    display: none;
-  }
-
   .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__mode,
-  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__timelapse,
   .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__icon-btn {
-    min-width: 0;
-    min-height: 32px;
     height: 32px;
-    padding: 4px 8px;
+    min-height: 32px;
+    min-width: 0;
+    padding: 0 8px;
     gap: 6px;
   }
 
-  /* Fill leftover bar width and center the stopwatch in that slot. */
-  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__tour-modes {
-    flex: 1 1 auto;
-    display: flex;
-    align-items: center;
-    min-width: 0;
+  /* Timelapse: fixed square, same mid-line as gear / modes. */
+  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__timelapse {
+    justify-self: end;
+    box-sizing: border-box;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    gap: 0;
+    flex: none;
   }
 
-  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__timelapse {
-    flex: 1 1 auto;
-    justify-content: center;
-    min-width: 32px;
-    padding: 4px;
-    gap: 0;
+  .vf-capture-capsule.is-compact.is-expanded .vf-capture-capsule__timelapse > span {
+    display: none;
   }
 
   /*
@@ -14198,6 +14305,105 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   .spot-save-card__cancel {
     min-height: 44px;
   }
+}
+
+/*
+ * Phone landscape overrides — MUST follow the phone Operate block above so
+ * these win the cascade. Wide + short: chrome left/right, compact timeline.
+ * Keep in sync with OPERATE_PHONE_MQ landscape clause.
+ */
+@media (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+  :root {
+    /* Controls 26 + scrub 16 + padding ≈ 50 (no handle / eph / hour labels). */
+    --mobile-above-dock: calc(
+      var(--mobile-dock-bottom, 10px) + 50px
+    );
+    --mobile-above-dock-advanced: calc(
+      var(--mobile-dock-bottom, 10px) + 140px
+    );
+  }
+
+  body:has(.moon-timeline-dock--advanced) {
+    --mobile-above-dock: var(--mobile-above-dock-advanced);
+  }
+
+  html.operate-phone-landscape {
+    --mobile-above-dock: calc(
+      var(--mobile-dock-bottom, 10px) + 50px
+    );
+    --mobile-above-dock-advanced: calc(
+      var(--mobile-dock-bottom, 10px) + 140px
+    );
+  }
+
+  .immersive {
+    --imm-phone-top: max(6px, env(safe-area-inset-top, 0px));
+    --imm-phone-gap: 5px;
+    --imm-phone-bar-h: 34px;
+  }
+
+  .immersive__top-bar {
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .immersive__top-bar__tools {
+    margin-left: auto;
+  }
+
+  .immersive:has(.vf-capture-capsule.is-expanded) .immersive__top-bar,
+  .immersive:has(.vf-capture-capsule.is-panel-open) .immersive__top-bar {
+    justify-content: stretch;
+  }
+
+  .immersive:has(.vf-capture-capsule.is-expanded) .immersive__top-bar__tools,
+  .immersive:has(.vf-capture-capsule.is-panel-open) .immersive__top-bar__tools {
+    margin-left: 0;
+  }
+
+  .moon-preview-bearing-tape {
+    top: calc(var(--imm-phone-top) + var(--imm-phone-bar-h) + 6px);
+    width: min(240px, calc(100vw - 120px));
+  }
+
+  .moon-preview-pitch-stack {
+    top: calc(var(--imm-phone-top) + var(--imm-phone-bar-h) + 6px);
+    transform: none;
+    max-height: calc(
+      100dvh - var(--imm-phone-top) - var(--imm-phone-bar-h) -
+        var(--mobile-above-dock, 120px) - 16px
+    );
+  }
+
+  .moon-preview-pitch-tape__window {
+    max-height: min(110px, 42vh);
+  }
+
+  /* Help copy: bottom-left, just above the compact dock — not mid-stage. */
+  .immersive__hint,
+  body:has(.moon-timeline-dock) .immersive__hint,
+  body:has(.moon-timeline-dock--advanced) .immersive__hint {
+    top: auto;
+    left: max(10px, env(safe-area-inset-left, 0px));
+    right: auto;
+    bottom: calc(var(--mobile-above-dock, 70px) + 4px);
+    max-width: min(320px, 42vw);
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 0.6rem;
+    line-height: 1.2;
+  }
+}
+
+/* JS mirror of OPERATE_PHONE_LANDSCAPE_MQ — keeps dock reserve short if @media misses. */
+html.operate-phone-landscape {
+  --mobile-above-dock: calc(var(--mobile-dock-bottom, 10px) + 50px);
+  --mobile-above-dock-advanced: calc(var(--mobile-dock-bottom, 10px) + 140px);
+}
+
+html.operate-phone-landscape body:has(.moon-timeline-dock--advanced) {
+  --mobile-above-dock: var(--mobile-above-dock-advanced);
 }
 
 .immersive--recentering .immersive__loader {

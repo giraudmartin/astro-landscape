@@ -25,8 +25,22 @@ export function useMatchMedia(query: string): boolean {
   return matches
 }
 
-/** Phone band — keep in sync with App.css `@media (max-width: 720px)`. */
-export const OPERATE_PHONE_MQ = '(max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px)'
+/**
+ * Short landscape phone / RDM / large-phone CSS (not portrait ≤720).
+ * Height 900 catches iPad mini landscape + Safari chrome; width 1400 stays
+ * under typical laptop full-height windows.
+ * Keep in sync with App.css / timelineCalendar.css and
+ * `html.operate-phone-landscape` / `useOperatePhoneLandscape`.
+ */
+export const OPERATE_PHONE_LANDSCAPE_MQ =
+  '(orientation: landscape) and (max-height: 900px) and (max-width: 1400px)'
+
+/**
+ * Phone band — portrait ≤720, or {@link OPERATE_PHONE_LANDSCAPE_MQ}.
+ * Landscape must not require pointer:coarse (desktop responsive / some
+ * WebViews report fine pointer and then miss every phone rule).
+ */
+export const OPERATE_PHONE_MQ = `(max-width: 720px), ${OPERATE_PHONE_LANDSCAPE_MQ}`
 
 /** Gap required between top-bar clusters before the bearing tape drops below. */
 export const IMMERSIVE_CHROME_OVERLAP_GAP_PX = 16

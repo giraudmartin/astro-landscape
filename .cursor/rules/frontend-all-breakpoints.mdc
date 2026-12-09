@@ -12,7 +12,7 @@ Any UI / front change must be checked and adapted for **every layout band** this
 
 | Band | Approx. width | JS | CSS |
 |------|---------------|----|-----|
-| Phone | ≤720px (some onboarding sheets ≤700px) | `OPERATE_PHONE_MQ` / `useMatchMedia` | `@media (max-width: 720px)` |
+| Phone | ≤720px portrait, or landscape `max-height:900` + `max-width:1400` (also `useOperatePhoneLandscape` / `html.operate-phone-landscape`) | `OPERATE_PHONE_MQ` + landscape hook | same query in `App.css` / `timelineCalendar.css` |
 | Laptop Operate | 1025–1440px | `OPERATE_LAPTOP_MQ` | `@media (max-width: 1440px) and (min-width: 1025px)` |
 | Desktop / wide | ≥1441px (and tablet 721–1024 where patterns exist) | neither phone nor laptop MQ | base styles + any existing mid-band rules |
 

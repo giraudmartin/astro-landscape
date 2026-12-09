@@ -245,6 +245,33 @@ export function ViewfinderCaptureCapsule({
       if (compact) setBarExpanded(true)
     }
 
+  const lensSummary = (
+    <span className="vf-capture-capsule__lens">
+      <b>{Math.round(focalMm)} mm</b>
+      <span className="vf-capture-capsule__dot" aria-hidden="true">
+        ·
+      </span>
+      <span className="vf-capture-capsule__detail">
+        {SENSOR_FORMAT_SHORT[sensorFormat]}
+      </span>
+      <span
+        className="vf-capture-capsule__dot vf-capture-capsule__orient"
+        aria-hidden="true"
+      >
+        ·
+      </span>
+      <span className="vf-capture-capsule__detail vf-capture-capsule__orient">
+        {orientation === 'landscape'
+          ? t('common.landscape')
+          : t('common.portrait')}
+      </span>
+    </span>
+  )
+
+  const cameraSettingsTitle = t('viewfinder.capture.cameraSettings', {
+    summary,
+  })
+
   return (
     <div
       ref={rootRef}
@@ -262,97 +289,99 @@ export function ViewfinderCaptureCapsule({
           : 'vf-capture-capsule'
       }
     >
+      {compact && !barExpanded ? (
+        <button
+          type="button"
+          className="vf-capture-capsule__bar vf-capture-capsule__bar--pill"
+          aria-expanded={false}
+          aria-haspopup="dialog"
+          aria-label={cameraSettingsTitle}
+          title={cameraSettingsTitle}
+          data-tour-anchor="vf-lens"
+          onClick={openCameraFromPill}
+        >
+          <span className="moon-preview-dock__rec" aria-hidden="true" />
+          {lensSummary}
+        </button>
+      ) : (
       <div
         className="vf-capture-capsule__bar"
         role="toolbar"
         aria-label={t('viewfinder.capture.aria')}
       >
-        <span
-          className="moon-preview-dock__rec"
-          title={t('viewfinder.capture.finder')}
-          aria-label={t('viewfinder.capture.finder')}
-        />
+        <div className="vf-capture-capsule__lead">
+          <span
+            className="moon-preview-dock__rec"
+            title={t('viewfinder.capture.finder')}
+            aria-label={t('viewfinder.capture.finder')}
+          />
 
-        <button
-          type="button"
-          className={
-            settingsPanel === 'camera'
-              ? 'vf-capture-capsule__gear is-active'
-              : 'vf-capture-capsule__gear'
-          }
-          aria-expanded={
-            compact ? barExpanded || settingsPanel === 'camera' : settingsPanel === 'camera'
-          }
-          aria-haspopup="dialog"
-          title={t('viewfinder.capture.cameraSettings', { summary })}
-          data-tour-anchor="vf-lens"
-          onClick={openCameraFromPill}
-        >
-          <CameraBodyIcon size={16} />
-          <span className="vf-capture-capsule__lens">
-            <b>{Math.round(focalMm)} mm</b>
-            <span className="vf-capture-capsule__dot" aria-hidden="true">
-              ·
-            </span>
-            <span className="vf-capture-capsule__detail">
-              {SENSOR_FORMAT_SHORT[sensorFormat]}
-            </span>
-            <span
-              className="vf-capture-capsule__dot vf-capture-capsule__orient"
-              aria-hidden="true"
-            >
-              ·
-            </span>
-            <span className="vf-capture-capsule__detail vf-capture-capsule__orient">
-              {orientation === 'landscape'
-                ? t('common.landscape')
-                : t('common.portrait')}
-            </span>
-          </span>
-        </button>
+          <button
+            type="button"
+            className={
+              settingsPanel === 'camera'
+                ? 'vf-capture-capsule__gear is-active'
+                : 'vf-capture-capsule__gear'
+            }
+            aria-expanded={
+              compact
+                ? barExpanded || settingsPanel === 'camera'
+                : settingsPanel === 'camera'
+            }
+            aria-haspopup="dialog"
+            title={cameraSettingsTitle}
+            data-tour-anchor="vf-lens"
+            onClick={openCameraFromPill}
+          >
+            <CameraBodyIcon size={16} />
+            {lensSummary}
+          </button>
+        </div>
 
         {showFullBar ? (
-          <div
-            className="vf-capture-capsule__tour-modes"
-            data-tour-anchor="vf-modes"
-            onPointerEnter={coach.onPointerEnter}
-            onPointerLeave={coach.onPointerLeave}
-          >
-            <div className="vf-capture-capsule__divider" aria-hidden="true" />
+          <>
+            <div
+              className="vf-capture-capsule__tour-modes"
+              data-tour-anchor="vf-modes"
+              onPointerEnter={coach.onPointerEnter}
+              onPointerLeave={coach.onPointerLeave}
+            >
+              <div className="vf-capture-capsule__divider" aria-hidden="true" />
 
-            <div className="vf-capture-capsule__finder">
-              <div
-                className="vf-capture-capsule__modes"
-                role="radiogroup"
-                aria-label={t('viewfinder.capture.frameAria')}
-              >
-                {VIEWFINDER_FRAME_MODES.map((mode) => {
-                  const selected = frameMode === mode
-                  const Icon = FRAME_MODE_ICONS[mode]
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      aria-label={viewfinderFrameModeTitle(mode)}
-                      title={viewfinderFrameModeTitle(mode)}
-                      className={
-                        selected
-                          ? 'vf-capture-capsule__mode is-active'
-                          : 'vf-capture-capsule__mode'
-                      }
-                      onClick={() => applyFrameMode(mode)}
-                    >
-                      <Icon size={16} />
-                      <span>{viewfinderFrameModeLabel(mode)}</span>
-                    </button>
-                  )
-                })}
+              <div className="vf-capture-capsule__finder">
+                <div
+                  className="vf-capture-capsule__modes"
+                  role="radiogroup"
+                  aria-label={t('viewfinder.capture.frameAria')}
+                >
+                  {VIEWFINDER_FRAME_MODES.map((mode) => {
+                    const selected = frameMode === mode
+                    const Icon = FRAME_MODE_ICONS[mode]
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        aria-label={viewfinderFrameModeTitle(mode)}
+                        title={viewfinderFrameModeTitle(mode)}
+                        className={
+                          selected
+                            ? 'vf-capture-capsule__mode is-active'
+                            : 'vf-capture-capsule__mode'
+                        }
+                        onClick={() => applyFrameMode(mode)}
+                      >
+                        <Icon size={16} />
+                        <span>{viewfinderFrameModeLabel(mode)}</span>
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-            </div>
 
-            <div className="vf-capture-capsule__divider" aria-hidden="true" />
+              <div className="vf-capture-capsule__divider" aria-hidden="true" />
+            </div>
 
             <button
               type="button"
@@ -370,9 +399,10 @@ export function ViewfinderCaptureCapsule({
               <TimelapseIcon size={16} />
               <span>{t('viewfinder.capture.timelapse')}</span>
             </button>
-          </div>
+          </>
         ) : null}
       </div>
+      )}
 
       <ViewfinderCameraPanel
         hideToggle

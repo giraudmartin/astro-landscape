@@ -39,6 +39,7 @@ import {
   OPERATE_PHONE_MQ,
   useMatchMedia,
 } from './useMatchMedia'
+import { useOperatePhoneLandscape } from './useOperatePhoneLandscape'
 import { WeatherCard } from './WeatherCard'
 import {
   civilDateFromUtc,
@@ -146,6 +147,7 @@ export default function App() {
   const savedMap = useMemo(() => loadAppSettings().map, [])
   const savedImmersive = useMemo(() => loadAppSettings().immersive, [])
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
+  const isPhoneLandscape = useOperatePhoneLandscape()
   const [mode, setMode] = useState<CameraMode>('orbit')
   /** Immersive without DEM — flat disc for fast sky testing. */
   const [flatTerrain, setFlatTerrain] = useState(false)
@@ -1325,6 +1327,18 @@ export default function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [immersive, dockLayout, onDockShrinkRequest, onDockCloseRequest])
+  // Phone / short-landscape bands — class mirror so dock CSS cannot miss when
+  // @media alone fails (Safari zoom / odd viewports). Geometry via
+  // useOperatePhoneLandscape (innerWidth/Height), not matchMedia only.
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('operate-phone', isPhone || isPhoneLandscape)
+    root.classList.toggle('operate-phone-landscape', isPhoneLandscape)
+    return () => {
+      root.classList.remove('operate-phone', 'operate-phone-landscape')
+    }
+  }, [isPhone, isPhoneLandscape])
+
   // Layout effect: the map dock measures its container in MapCanvas effects.
   useLayoutEffect(() => {
     const root = document.documentElement

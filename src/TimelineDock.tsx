@@ -34,6 +34,7 @@ import {
 import { skyEventFromSunAltitude } from './skyLighting'
 import { EXPAND_TIMELINE_EVENT } from './ViewfinderCaptureCapsule'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
+import { useOperatePhoneLandscape } from './useOperatePhoneLandscape'
 import { useSwipeToDismiss } from './useSwipeToDismiss'
 
 type TimelineDockProps = {
@@ -90,6 +91,8 @@ export function TimelineDock({
 }: TimelineDockProps) {
   const { locale: appLocale, t } = useLocale()
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
+  const isPhoneLandscape = useOperatePhoneLandscape()
+  const phoneDock = isPhone || isPhoneLandscape
   const [zoomIndex, setZoomIndex] = useState(
     () => loadAppSettings().timeline.zoomIndex,
   )
@@ -164,7 +167,10 @@ export function TimelineDock({
     else setCollapsed(false)
   }
 
-  const swipeCollapse = useSwipeToDismiss(collapseTimeline, isPhone)
+  const swipeCollapse = useSwipeToDismiss(
+    collapseTimeline,
+    phoneDock && !isPhoneLandscape,
+  )
 
   const calendarDays = useMemo(
     () => buildMonthCalendar(calYear, calMonth, lat, lon, elevationM),
@@ -284,6 +290,7 @@ export function TimelineDock({
           advanced
             ? 'moon-timeline-dock moon-timeline-dock--advanced'
             : 'moon-timeline-dock',
+          isPhoneLandscape ? 'moon-timeline-dock--phone-landscape' : '',
           swipeCollapse.isDragging ? 'is-dragging' : '',
           coveredByLegend ? 'is-legend-covered' : '',
         ]
@@ -293,10 +300,12 @@ export function TimelineDock({
         aria-label={t('timeline.region')}
         aria-hidden={coveredByLegend}
         style={
-          isPhone && !coveredByLegend ? swipeCollapse.sheetStyle : undefined
+          phoneDock && !isPhoneLandscape && !coveredByLegend
+            ? swipeCollapse.sheetStyle
+            : undefined
         }
       >
-        {isPhone ? (
+        {phoneDock && !isPhoneLandscape ? (
           <button
             type="button"
             className="moon-timeline-dock__handle"
@@ -346,7 +355,7 @@ export function TimelineDock({
             >
               ‹‹
             </button>
-            {!isPhone ? (
+            {!phoneDock ? (
               <button
                 type="button"
                 className="moon-timeline-dock__icon-btn"
@@ -376,10 +385,10 @@ export function TimelineDock({
                 setCalendarOpen((open) => !open)
               }}
             >
-              {formatDockDate(date, isPhone)}
+              {formatDockDate(date, phoneDock)}
             </button>
             <span className="moon-timeline-dock__time">
-              {editingClock && !isPhone ? (
+              {editingClock && !phoneDock ? (
                 <input
                   autoFocus
                   className="moon-timeline-dock__time-input"
@@ -398,7 +407,7 @@ export function TimelineDock({
                     }
                   }}
                 />
-              ) : isPhone ? (
+              ) : phoneDock ? (
                 <span
                   className="moon-timeline-dock__time-main"
                   title={
@@ -440,7 +449,7 @@ export function TimelineDock({
           </div>
 
           <div className="moon-timeline-dock__controls-right">
-            {!isPhone ? (
+            {!phoneDock ? (
               <button
                 type="button"
                 className="moon-timeline-dock__icon-btn"
@@ -478,7 +487,7 @@ export function TimelineDock({
             >
               <CalendarIcon />
             </button>
-            {!isPhone ? (
+            {!phoneDock ? (
               <button
                 type="button"
                 className="moon-timeline-dock__icon-btn"

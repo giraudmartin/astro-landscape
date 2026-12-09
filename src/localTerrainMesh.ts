@@ -2834,6 +2834,25 @@ async function buildDetailTerrainDisc(input: {
 }
 
 /**
+ * The sea is never refined, so it is built polar around the tripod: a square
+ * grid cell 1-2 km away spans tens of degrees, and stereo draws that edge as a
+ * dark chord flying above the curved horizon.
+ */
+export const SEA_AZIMUTH_SEGMENTS = 512
+const SEA_RING_COUNT = 240
+const SEA_INNER_RADIUS_M = 2
+
+/** Log-spaced ring radii: every radial edge subtends a similar angle. */
+export function seaPolarRadii(radiusM: number): Float64Array {
+  const radii = new Float64Array(SEA_RING_COUNT)
+  const ratio = Math.log(radiusM / SEA_INNER_RADIUS_M)
+  for (let k = 0; k < SEA_RING_COUNT; k++) {
+    radii[k] = SEA_INNER_RADIUS_M * Math.exp((ratio * k) / (SEA_RING_COUNT - 1))
+  }
+  return radii
+}
+
+/**
  * Curved MSL sea disc under DEM. Quads under land (DEM Â» 0) are omitted so the
  * blue mesh can't z-fight through ridges (the salt-and-pepper overlay).
  */
@@ -2850,70 +2869,63 @@ async function buildSeaMesh(input: {
 }> {
   const { baseElev, radiusM, cache } = input
   let sliceStarted = performance.now()
-  const resolution = 320
-  const vertCount = (resolution + 1) * (resolution + 1)
+  const radii = seaPolarRadii(radiusM)
+  const segs = SEA_AZIMUTH_SEGMENTS
+  // Vertex 0 sits under the tripod; ring k, segment s is 1 + k * segs + s.
+  const vertCount = 1 + radii.length * segs
   const positions = new Float32Array(vertCount * 3)
   const uvs = new Float32Array(vertCount * 2)
   const elevs = new Float32Array(vertCount)
   const indices: number[] = []
-  for (let j = 0; j <= resolution; j++) {
+  const writeVertex = (idx: number, east: number, north: number) => {
+    const dist = Math.hypot(east, north)
+    const { lat, lon } = enuToLatLon(east, north, input.lat, input.lon)
+    elevs[idx] = elevationFromCache(lat, lon, dist, cache, 0)
+    // Well below MSL so land always wins even with coarse depth at range.
+    const h =
+      (0 - baseElev) * VERTICAL_EXAGGERATION -
+      earthCurvatureDropM(dist) -
+      2.5
+    positions[idx * 3] = east
+    positions[idx * 3 + 1] = h
+    positions[idx * 3 + 2] = -north
+    uvs[idx * 2] = 0.5 + east / (2 * radiusM)
+    uvs[idx * 2 + 1] = 0.5 - north / (2 * radiusM)
+  }
+  writeVertex(0, 0, 0)
+  for (let k = 0; k < radii.length; k++) {
     if (performance.now() - sliceStarted > 5) {
       await yieldToMain()
       sliceStarted = performance.now()
     }
-    for (let i = 0; i <= resolution; i++) {
-      const u = i / resolution
-      const v = j / resolution
-      const east = -radiusM + u * radiusM * 2
-      const north = -radiusM + v * radiusM * 2
-      const dist = Math.hypot(east, north)
-      const { lat, lon } = enuToLatLon(east, north, input.lat, input.lon)
-      const elev = elevationFromCache(lat, lon, dist, cache, 0)
-      const idx = j * (resolution + 1) + i
-      elevs[idx] = elev
-      // Well below MSL so land always wins even with coarse depth at range.
-      const h =
-        (0 - baseElev) * VERTICAL_EXAGGERATION -
-        earthCurvatureDropM(dist) -
-        2.5
-      positions[idx * 3] = east
-      positions[idx * 3 + 1] = h
-      positions[idx * 3 + 2] = -north
-      uvs[idx * 2] = u
-      uvs[idx * 2 + 1] = 1 - v
+    const r = radii[k]!
+    for (let s = 0; s < segs; s++) {
+      const phi = (s / segs) * Math.PI * 2
+      writeVertex(1 + k * segs + s, r * Math.cos(phi), r * Math.sin(phi))
     }
   }
-  const rMax2 = radiusM * radiusM * 1.02 * 1.02
-  // Keep a sea quad only if at least one corner is open water (= ~3 m ASL).
+  // Keep a sea cell only if at least one corner is open water (= ~3 m ASL).
   const LAND_CUT_M = 3
-  for (let j = 0; j < resolution; j++) {
+  const ringVert = (k: number, s: number) => 1 + k * segs + (s % segs)
+  for (let s = 0; s < segs; s++) {
+    const b = ringVert(0, s)
+    const c = ringVert(0, s + 1)
+    if (Math.min(elevs[0]!, elevs[b]!, elevs[c]!) > LAND_CUT_M) continue
+    indices.push(0, b, c)
+  }
+  for (let k = 0; k + 1 < radii.length; k++) {
     if (performance.now() - sliceStarted > 5) {
       await yieldToMain()
       sliceStarted = performance.now()
     }
-    for (let i = 0; i < resolution; i++) {
-      const a = j * (resolution + 1) + i
-      const b = a + 1
-      const c = a + (resolution + 1)
-      const d = c + 1
-      const ax = positions[a * 3]!
-      const az = positions[a * 3 + 2]!
-      const bx = positions[b * 3]!
-      const bz = positions[b * 3 + 2]!
-      const cx = positions[c * 3]!
-      const cz = positions[c * 3 + 2]!
-      const dx = positions[d * 3]!
-      const dz = positions[d * 3 + 2]!
-      const minR2 = Math.min(
-        ax * ax + az * az,
-        bx * bx + bz * bz,
-        cx * cx + cz * cz,
-        dx * dx + dz * dz,
-      )
-      if (minR2 > rMax2) continue
+    for (let s = 0; s < segs; s++) {
+      const a = ringVert(k, s)
+      const b = ringVert(k, s + 1)
+      const c = ringVert(k + 1, s)
+      const d = ringVert(k + 1, s + 1)
       const minElev = Math.min(elevs[a]!, elevs[b]!, elevs[c]!, elevs[d]!)
       if (minElev > LAND_CUT_M) continue
-      indices.push(a, b, c, b, d, c)
+      indices.push(a, c, d, a, d, b)
     }
   }
   const geometry = new THREE.BufferGeometry()

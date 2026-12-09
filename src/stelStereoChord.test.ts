@@ -6,6 +6,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   EDGE_PHASES_DEG,
+  FAR_TERRAIN_RADIUS_M,
+  SEA_AZIMUTH_SEGMENTS,
+  seaPolarRadii,
   terrainEdgeNeedsSplit,
 } from './localTerrainMesh'
 import { TRIPOD_HEIGHT_M } from './presets'
@@ -154,4 +157,27 @@ describe('terrain densify marks chord-prone edges wide', () => {
     ).toBe(false)
   })
 
+})
+
+describe('sea underlay never chords across the horizon', () => {
+  // Unrefined mesh: every edge must already be narrow from the tripod.
+  const MAX_EDGE_DEG = 1.5
+
+  it('azimuth step stays narrow', () => {
+    expect(360 / SEA_AZIMUTH_SEGMENTS).toBeLessThan(MAX_EDGE_DEG)
+  })
+
+  it('radial step stays narrow at every eye height', () => {
+    const radii = seaPolarRadii(FAR_TERRAIN_RADIUS_M)
+    expect(radii[radii.length - 1]).toBeCloseTo(FAR_TERRAIN_RADIUS_M, 0)
+    for (const drop of [3, 30, 300, 3000]) {
+      let worst = 0
+      for (let k = 1; k < radii.length; k++) {
+        const a = Math.atan2(drop, radii[k - 1]!)
+        const b = Math.atan2(drop, radii[k]!)
+        worst = Math.max(worst, ((a - b) * 180) / Math.PI)
+      }
+      expect(worst).toBeLessThan(MAX_EDGE_DEG)
+    }
+  })
 })

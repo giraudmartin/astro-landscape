@@ -14559,6 +14559,43 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     bottom: calc(var(--mobile-above-dock) + 4px);
     max-width: min(160px, 28vw);
   }
+
+  /*
+   * Map orbit right stack: portrait tokens (42px + 18px gap) overflow short
+   * landscape heights. Mild compact + side gutter beside the centered dock.
+   * Never overflow:auto on the stack — it traps position:fixed zoom (--aside)
+   * in the rail and leaves a gray pill ghost behind the lower FABs.
+   */
+  :root {
+    --map-control-size: 36px;
+    --map-control-icon: 17px;
+    --map-control-stack-gap: 9px;
+  }
+
+  .map-controls-stack {
+    top: max(8px, env(safe-area-inset-top, 0px));
+    bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Dial already shows north — drop the N chip to free height without crush. */
+  .map-compass__north {
+    display: none;
+  }
+
+  .map-quick-actions-cluster {
+    gap: 8px;
+  }
+
+  /* Always park +/− left-center in landscape so the right rail stays clean. */
+  .map-zoom-controls {
+    position: fixed;
+    left: max(14px, env(safe-area-inset-left, 0px));
+    right: auto;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+    z-index: 31;
+  }
 }
 
 .immersive--recentering .immersive__loader {

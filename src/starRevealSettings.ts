@@ -42,7 +42,7 @@ export function clampStarBrightness(value: number): number {
 /** Halo / bloom on bright stars (0 = pinpricks only, 1 = soft max / default). */
 export const STAR_GLOW_MIN = 0
 export const STAR_GLOW_MAX = 1
-export const STAR_GLOW_DEFAULT = 0.75
+export const STAR_GLOW_DEFAULT = 0.35
 
 export function clampStarGlow(value: number): number {
   if (!Number.isFinite(value)) return STAR_GLOW_DEFAULT

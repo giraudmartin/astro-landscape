@@ -70,14 +70,47 @@ export function celestialStarHalo(mag: number): number {
   return THREE.MathUtils.clamp((5.0 - m) / 5.5, 0.05, 1.0)
 }
 
+/** Match stage default: tele→default keep old sizing; only past this shrink. */
+const STAR_ZOOM_WIDE_FOV_DEG = 72
+
 /**
  * Stellarium-style FOV adaptation: stars grow brighter/larger as FOV shrinks
  * (halos stay readable when zoomed on Orion, etc.).
- * Reference ~40° → 1; telephoto 8° → ~3.2; wide 60° → ~0.85.
+ * Reference ~40° → 1; telephoto 8° → ~3.2; ≤72° (default) → ≥0.85 floor.
+ * Past default (heavy dezoom / stereo up to 270°): keep shrinking so bright
+ * soft blooms don't dominate small mobile viewports.
  */
 export function starZoomBoostForFov(fovYDeg: number): number {
-  const fov = THREE.MathUtils.clamp(fovYDeg, 8, 70)
-  return THREE.MathUtils.clamp(40 / fov, 0.85, 3.4)
+  const fov = THREE.MathUtils.clamp(
+    Number.isFinite(fovYDeg) ? fovYDeg : 40,
+    8,
+    270,
+  )
+  if (fov <= STAR_ZOOM_WIDE_FOV_DEG) {
+    // Same as historical clamp(fov, 8, 70) path — default 72° stays at 0.85.
+    return THREE.MathUtils.clamp(40 / Math.min(fov, 70), 0.85, 3.4)
+  }
+  // Continuous at 72° (0.85); ~0.34 at 180°, ~0.23 at 270°.
+  return THREE.MathUtils.clamp(
+    0.85 * (STAR_ZOOM_WIDE_FOV_DEG / fov),
+    0.2,
+    0.85,
+  )
+}
+
+/**
+ * Soft-halo strength vs stage FOV. Default / tele untouched; only heavy
+ * dezoom pulls bloom down so pinpricks stay, milky orbs shrink.
+ */
+export function starGlowMulForFov(fovYDeg: number): number {
+  const fov = THREE.MathUtils.clamp(
+    Number.isFinite(fovYDeg) ? fovYDeg : 40,
+    8,
+    270,
+  )
+  if (fov <= STAR_ZOOM_WIDE_FOV_DEG) return 1
+  // 72→1, 144→0.5, 240→0.3 (floor).
+  return THREE.MathUtils.clamp(STAR_ZOOM_WIDE_FOV_DEG / fov, 0.3, 1)
 }
 
 export type CelestialVectorLayerHandle = {
@@ -631,6 +664,7 @@ export function createCelestialVectorLayers(
   let starBrightness = 1
   let starGlow = 1
   let skyComp = 1
+  let viewFovDeg = 40
 
   const applyStarOpacity = () => {
     const trailing = starsWanted && trailArcRad > 1e-5
@@ -639,7 +673,7 @@ export function createCelestialVectorLayers(
     starMat.uniforms.uOpacity.value = trailing ? gain * 0.35 : gain
     trailMat.uniforms.uOpacity.value = gain
     starMat.uniforms.uSkyComp.value = skyComp
-    starMat.uniforms.uGlow.value = starGlow
+    starMat.uniforms.uGlow.value = starGlow * starGlowMulForFov(viewFovDeg)
   }
 
   const syncTrailVisibility = () => {
@@ -692,10 +726,13 @@ export function createCelestialVectorLayers(
       applyStarOpacity()
     },
     setView: (fovYDeg, reveal) => {
-      const mag = starMagLimitForFov(fovYDeg, reveal)
+      viewFovDeg = Number.isFinite(fovYDeg) ? fovYDeg : 40
+      const mag = starMagLimitForFov(viewFovDeg, reveal)
       starMat.uniforms.uMagLimit.value = mag
-      starMat.uniforms.uZoomBoost.value = starZoomBoostForFov(fovYDeg)
+      starMat.uniforms.uZoomBoost.value = starZoomBoostForFov(viewFovDeg)
       trailMat.uniforms.uMagLimit.value = mag
+      // Glow mul depends on FOV — refresh uGlow without waiting for slider.
+      applyStarOpacity()
     },
     setStarTrailArcRad: (arcRad) => {
       trailArcRad =

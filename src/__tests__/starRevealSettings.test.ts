@@ -1,9 +1,44 @@
 import { describe, expect, it } from 'vitest'
 import {
+  starGlowMulForFov,
+  starZoomBoostForFov,
+} from '../celestialVectors'
+import {
   STAR_MAG_TELE_DEFAULT,
   STAR_MAG_WIDE_DEFAULT,
   starMagLimitForFov,
 } from '../starRevealSettings'
+
+describe('starZoomBoostForFov', () => {
+  it('keeps tele / default sizing unchanged at and below 72°', () => {
+    expect(starZoomBoostForFov(40)).toBeCloseTo(1, 5)
+    expect(starZoomBoostForFov(8)).toBeCloseTo(3.4, 5)
+    expect(starZoomBoostForFov(70)).toBeCloseTo(0.85, 5)
+    expect(starZoomBoostForFov(72)).toBeCloseTo(0.85, 5)
+    expect(starZoomBoostForFov(60)).toBeCloseTo(0.85, 5)
+  })
+
+  it('keeps shrinking past default FOV so heavy dezoom does not keep fat sprites', () => {
+    const atDefault = starZoomBoostForFov(72)
+    const at140 = starZoomBoostForFov(140)
+    const at270 = starZoomBoostForFov(270)
+    expect(at140).toBeLessThan(atDefault)
+    expect(at270).toBeLessThan(at140)
+    expect(at270).toBeGreaterThanOrEqual(0.2)
+  })
+})
+
+describe('starGlowMulForFov', () => {
+  it('leaves glow alone at default / tele FOV', () => {
+    expect(starGlowMulForFov(40)).toBe(1)
+    expect(starGlowMulForFov(72)).toBe(1)
+  })
+
+  it('pulls bloom down only when heavily dezoomed', () => {
+    expect(starGlowMulForFov(160)).toBeLessThan(0.55)
+    expect(starGlowMulForFov(270)).toBeCloseTo(0.3, 5)
+  })
+})
 
 describe('starMagLimitForFov', () => {
   it('uses density as the primary mag limit at wide FOV', () => {

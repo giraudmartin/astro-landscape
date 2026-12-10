@@ -6,6 +6,7 @@ import type {
   StyleSpecification,
 } from 'maplibre-gl'
 import type { BasemapMode } from './basemapMode'
+import { IMAGERY_BASE_LAYER_ID } from './globeImageryBase'
 import { getPlHeatmapEnabledForMap } from './lightPollution/plMapOverlay'
 import { LIGHT_POLLUTION_LAYER_ID } from './lightPollution/tiles'
 
@@ -393,6 +394,13 @@ export async function applyBasemapMode(
   const satOn = mode === 'satellite' || mode === 'hybrid'
   if (map.getLayer('imagery')) {
     map.setLayoutProperty('imagery', 'visibility', satOn ? 'visible' : 'none')
+  }
+  if (map.getLayer(IMAGERY_BASE_LAYER_ID)) {
+    map.setLayoutProperty(
+      IMAGERY_BASE_LAYER_ID,
+      'visibility',
+      satOn ? 'visible' : 'none',
+    )
   }
   // Relief stays on for every mode (shaded satellite + shaded plan).
   if (map.getLayer('hillshade')) {

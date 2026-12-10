@@ -4,6 +4,7 @@ import {
   invalidateGlobeSunCache,
   removeCelestialBodyMarkers,
 } from './globeSun'
+import { IMAGERY_BASE_LAYER_ID } from './globeImageryBase'
 import {
   LIGHT_POLLUTION_LAYER_ID,
   LIGHT_POLLUTION_SOURCE_ID,
@@ -141,7 +142,13 @@ export function applyMapSky(
   // Prefer layer presence over isStyleLoaded(): DEM/PL sources often keep
   // style.loaded() false while the map is interactive — that used to skip
   // night dim entirely and leave noon ortho at spot zoom.
-  if (!map.getLayer('imagery') && !map.isStyleLoaded()) return
+  if (
+    !map.getLayer('imagery') &&
+    !map.getLayer(IMAGERY_BASE_LAYER_ID) &&
+    !map.isStyleLoaded()
+  ) {
+    return
+  }
 
   const ground = options ? groundViewAmount(options.zoom) : 1
   const globe = 1 - ground
@@ -198,22 +205,22 @@ export function applyMapSky(
     // Older styles without sky support
   }
 
-  if (map.getLayer('imagery')) {
+  if (map.getLayer('imagery') || map.getLayer(IMAGERY_BASE_LAYER_ID)) {
     // Globe: soft day exposure so Sahara isn't chalk; night still from terminator.
     // Ground: tint/dim noon ortho — never crush to void (mid-zoom must stay readable).
     const alt = options?.sunAltitudeDeg ?? 90
     const dim = mapImageryNightDim(localNight, alt, ground)
     const paint = mapImageryNightPaint(dim, ground)
     const twilight = ground * palette.twilightStrength
-    map.setPaintProperty('imagery', 'raster-brightness-min', paint.brightnessMin)
-    map.setPaintProperty('imagery', 'raster-brightness-max', paint.brightnessMax)
-    map.setPaintProperty('imagery', 'raster-saturation', paint.saturation - 1)
-    map.setPaintProperty(
-      'imagery',
-      'raster-hue-rotate',
-      paint.hueRotate + twilight * 8,
-    )
-    map.setPaintProperty('imagery', 'raster-opacity', paint.opacity)
+    const hue = paint.hueRotate + twilight * 8
+    for (const layerId of ['imagery', IMAGERY_BASE_LAYER_ID] as const) {
+      if (!map.getLayer(layerId)) continue
+      map.setPaintProperty(layerId, 'raster-brightness-min', paint.brightnessMin)
+      map.setPaintProperty(layerId, 'raster-brightness-max', paint.brightnessMax)
+      map.setPaintProperty(layerId, 'raster-saturation', paint.saturation - 1)
+      map.setPaintProperty(layerId, 'raster-hue-rotate', hue)
+      map.setPaintProperty(layerId, 'raster-opacity', paint.opacity)
+    }
   }
 
   // Coloured heatmap toggle replaces Black Marble sparks when on.

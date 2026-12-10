@@ -22,6 +22,12 @@ import {
   ensureEsriSafeImageryProtocol,
   ESRI_SAFE_IMAGERY_URL,
 } from './esriSafeImagery'
+import {
+  ensureGlobeImageryBaseProtocol,
+  IMAGERY_BASE_LAYER_ID,
+  IMAGERY_BASE_SOURCE_ID,
+  IMAGERY_BASE_TILE_URL,
+} from './globeImageryBase'
 import { ensureMapterhornSafeDemProtocol } from './mapterhornSafeDem'
 import {
   applyMapSky,
@@ -223,6 +229,13 @@ function buildStyle(): StyleSpecification {
     // Globe at low zoom → mercator when close (MapLibre built-in transition).
     projection: { type: 'globe' },
     sources: {
+      // Solid z0 under Esri — fills holes while imagery tiles are still loading.
+      [IMAGERY_BASE_SOURCE_ID]: {
+        type: 'raster',
+        tiles: [IMAGERY_BASE_TILE_URL],
+        tileSize: 256,
+        maxzoom: 0,
+      },
       imagery: {
         type: 'raster',
         tiles: [ESRI_SAFE_IMAGERY_URL],
@@ -257,6 +270,16 @@ function buildStyle(): StyleSpecification {
         type: 'background',
         // Deep space behind the globe disc.
         paint: { 'background-color': '#1a1c22' },
+      },
+      {
+        id: IMAGERY_BASE_LAYER_ID,
+        type: 'raster',
+        source: IMAGERY_BASE_SOURCE_ID,
+        paint: {
+          'raster-opacity': 1,
+          'raster-fade-duration': 0,
+          'raster-resampling': 'nearest',
+        },
       },
       {
         id: 'imagery',
@@ -568,6 +591,7 @@ export function MapCanvas({
     if (!container) return
 
     ensureEsriSafeImageryProtocol()
+    ensureGlobeImageryBaseProtocol()
     ensureMapterhornSafeDemProtocol()
     ensureNightShadeProtocol()
     ensureLightPollutionProtocol()

@@ -25,6 +25,7 @@ import {
   type ImmersiveViewSnapshot,
 } from './immersiveViewBridge'
 import { TERRAIN_EXAGGERATION } from './globeConstants'
+import { IMAGERY_BASE_LAYER_ID } from './globeImageryBase'
 import { GLOBE_MILKY_WAY_LAYER_ID } from './globeMilkyWay'
 import { NIGHT_SHADE_LAYER_ID } from './nightShadeProtocol'
 import { LIGHT_POLLUTION_LAYER_ID } from './lightPollution/tiles'
@@ -145,6 +146,11 @@ const SNAPSHOT_PAINT: Array<[layer: string, prop: PaintProp]> = [
   ['imagery', 'raster-hue-rotate'],
   ['imagery', 'raster-opacity'],
   ['imagery', 'raster-contrast'],
+  [IMAGERY_BASE_LAYER_ID, 'raster-brightness-min'],
+  [IMAGERY_BASE_LAYER_ID, 'raster-brightness-max'],
+  [IMAGERY_BASE_LAYER_ID, 'raster-saturation'],
+  [IMAGERY_BASE_LAYER_ID, 'raster-hue-rotate'],
+  [IMAGERY_BASE_LAYER_ID, 'raster-opacity'],
   ['hillshade', 'hillshade-exaggeration'],
   ['hillshade', 'hillshade-illumination-direction'],
   ['hillshade', 'hillshade-illumination-anchor'],
@@ -1292,6 +1298,11 @@ export function attachImmersiveMapDock(
     setPaint('imagery', 'raster-saturation', 0)
     setPaint('imagery', 'raster-hue-rotate', 0)
     setPaint('imagery', 'raster-opacity', 1)
+    setPaint(IMAGERY_BASE_LAYER_ID, 'raster-brightness-min', 0)
+    setPaint(IMAGERY_BASE_LAYER_ID, 'raster-brightness-max', 1)
+    setPaint(IMAGERY_BASE_LAYER_ID, 'raster-saturation', 0)
+    setPaint(IMAGERY_BASE_LAYER_ID, 'raster-hue-rotate', 0)
+    setPaint(IMAGERY_BASE_LAYER_ID, 'raster-opacity', 1)
     setVisibility(NIGHT_SHADE_LAYER_ID, 'none')
     setVisibility(GLOBE_MILKY_WAY_LAYER_ID, 'none')
     setVisibility(LIGHT_POLLUTION_LAYER_ID, 'none')

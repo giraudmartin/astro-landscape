@@ -21,6 +21,7 @@ import {
   GLOBE_SPACE_STAR_MAX,
   type GlobeSpaceSettings,
 } from './globeSpaceSettings'
+import { IMAGERY_BASE_LAYER_ID } from './globeImageryBase'
 import { HYG_BRIGHT_STARS } from './hygBrightStars'
 
 export const GLOBE_MILKY_WAY_LAYER_ID = 'astro-globe-milky-way'
@@ -352,8 +353,14 @@ export function createGlobeMilkyWayLayer(
 export function ensureGlobeMilkyWayLayer(map: MaplibreMap): void {
   if (map.getLayer(GLOBE_MILKY_WAY_LAYER_ID)) return
   const layer = createGlobeMilkyWayLayer()
-  if (map.getLayer('imagery')) {
-    map.addLayer(layer, 'imagery')
+  // Before the opaque Earth base (and Esri), so stars stay behind the disc.
+  const before = map.getLayer(IMAGERY_BASE_LAYER_ID)
+    ? IMAGERY_BASE_LAYER_ID
+    : map.getLayer('imagery')
+      ? 'imagery'
+      : undefined
+  if (before) {
+    map.addLayer(layer, before)
   } else {
     map.addLayer(layer)
   }

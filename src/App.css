@@ -6608,6 +6608,8 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   color: #e8f5ee;
   box-shadow: none;
   cursor: pointer;
+  /* Hold + second finger on stage must not become a browser pinch. */
+  touch-action: none;
 }
 
 @media (hover: hover) {

@@ -3084,33 +3084,51 @@ export function ImmersiveView({
     /**
      * Native touch pinch — more reliable than PointerEvents multi-touch on
      * mobile Safari / Chrome Android (capture + 2nd finger often never arrives).
+     *
+     * Only fingers that *started* on the canvas host count. `event.touches` is
+     * document-wide, so a held move-pad arrow + a look finger on the stage
+     * used to look like a 2-finger pinch and zoom instead of steering.
      */
+    const hostTouchIds = new Set<number>()
+    const hostPinchPoints = (
+      touches: TouchList,
+    ): Array<{ x: number; y: number }> => {
+      const pts: Array<{ x: number; y: number }> = []
+      for (let i = 0; i < touches.length; i++) {
+        const touch = touches.item(i)!
+        if (!hostTouchIds.has(touch.identifier)) continue
+        pts.push({ x: touch.clientX, y: touch.clientY })
+      }
+      return pts
+    }
     const onTouchStart = (event: TouchEvent) => {
       if (timelapsePreviewLookLockedRef.current) return
-      if (event.touches.length >= 2) {
-        event.preventDefault()
-        const a = event.touches[0]!
-        const b = event.touches[1]!
-        beginPinchFromPoints(
-          { x: a.clientX, y: a.clientY },
-          { x: b.clientX, y: b.clientY },
-        )
+      for (let i = 0; i < event.changedTouches.length; i++) {
+        const touch = event.changedTouches.item(i)!
+        const target = touch.target
+        if (target instanceof Node && host.contains(target)) {
+          hostTouchIds.add(touch.identifier)
+        }
       }
+      if (hostTouchIds.size < 2) return
+      const pts = hostPinchPoints(event.touches)
+      if (pts.length < 2) return
+      event.preventDefault()
+      beginPinchFromPoints(pts[0]!, pts[1]!)
     }
     const onTouchMove = (event: TouchEvent) => {
       if (timelapsePreviewLookLockedRef.current) return
-      if (event.touches.length >= 2 && pinchStartDist > 0) {
-        event.preventDefault()
-        const a = event.touches[0]!
-        const b = event.touches[1]!
-        applyPinchFromPoints(
-          { x: a.clientX, y: a.clientY },
-          { x: b.clientX, y: b.clientY },
-        )
-      }
+      if (hostTouchIds.size < 2 || pinchStartDist <= 0) return
+      const pts = hostPinchPoints(event.touches)
+      if (pts.length < 2) return
+      event.preventDefault()
+      applyPinchFromPoints(pts[0]!, pts[1]!)
     }
     const onTouchEnd = (event: TouchEvent) => {
-      if (event.touches.length < 2) {
+      for (let i = 0; i < event.changedTouches.length; i++) {
+        hostTouchIds.delete(event.changedTouches.item(i)!.identifier)
+      }
+      if (hostTouchIds.size < 2) {
         pinchStartDist = 0
       }
     }

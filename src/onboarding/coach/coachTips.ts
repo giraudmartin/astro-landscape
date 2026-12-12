@@ -1,6 +1,7 @@
 /**
- * Contextual coach cards (map and immersive). Each tip fires on its own, the
- * first time the user approaches the feature, never as part of a linear tour.
+ * Contextual coach cards (map and immersive). Each tip fires on its own the
+ * first time the user approaches the feature; once painted on screen it is
+ * marked seen and never returns (until Settings → Replay guidance).
  */
 
 export type CoachTipId =

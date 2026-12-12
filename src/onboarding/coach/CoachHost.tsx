@@ -171,6 +171,7 @@ export type CoachHostProps = {
 /**
  * Non-blocking coach cards (map and immersive). One card at a time, never a
  * scrim, never an automatic action: triggers call `requestCoachTip(id)`.
+ * Show-once: the first successful layout writes the tip as seen.
  */
 export function CoachHost({ scope }: CoachHostProps) {
   const t = useT()
@@ -182,12 +183,15 @@ export function CoachHost({ scope }: CoachHostProps) {
   const queueRef = useRef<Queued[]>([])
   const scopeRef = useRef(scope)
   const cardRef = useRef<HTMLDivElement | null>(null)
+  /** True once this show got a real layout (tip was on screen). */
+  const paintedRef = useRef(false)
 
   activeRef.current = active
   scopeRef.current = scope
 
   const show = useCallback((id: CoachTipId) => {
     activeRef.current = id
+    paintedRef.current = false
     setLayout(null)
     setActive(id)
     track('onboarding_coach_shown', { id })
@@ -218,7 +222,10 @@ export function CoachHost({ scope }: CoachHostProps) {
     [showNextQueued],
   )
 
-  /** Hide without consuming: the tip shows again on its next trigger. */
+  /**
+   * Drop the card. Seen state is already written on first paint, so a later
+   * park (scope change, band change, replay reset) will not re-show it.
+   */
   const park = useCallback(() => {
     queueRef.current = []
     activeRef.current = null
@@ -310,6 +317,11 @@ export function CoachHost({ scope }: CoachHostProps) {
             side: def.side,
             gap: def.gap,
           })
+      // First successful paint: tip was shown → never again (show-once).
+      if (!paintedRef.current) {
+        paintedRef.current = true
+        markCoachTipSeen(active)
+      }
       setLayout((prev) => (sameLayout(prev, next) ? prev : next))
       raf = window.requestAnimationFrame(tick)
     }

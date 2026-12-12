@@ -3,10 +3,8 @@ import { useRef, useState, type RefObject } from 'react'
 import { useT } from './i18n'
 import { ViewfinderFloatPanel } from './ViewfinderFloatPanel'
 import { getApproxTerrainDownloadMb } from './terrainDownloadEstimate'
-import {
-  availableTerrainQualities,
-  type TerrainQuality,
-} from './terrainQuality'
+import { type TerrainQuality } from './terrainQuality'
+import { availableTerrainQualities } from './deviceGuard'
 
 type ViewfinderQualityControlProps = {
   quality: TerrainQuality

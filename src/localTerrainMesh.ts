@@ -1,3 +1,4 @@
+import { phoneSupportsHighTerrain } from './deviceGuard'
 import * as THREE from 'three'
 import { computeVertexNormalsExact } from './vertexNormals'
 import {
@@ -3319,7 +3320,9 @@ async function buildLocalTerrain(
 ): Promise<LocalTerrainHandle> {
   const radiusM = input.radiusM ?? NEAR_TERRAIN_RADIUS_M
   const requestedResolution = input.resolution ?? qualityPreset.nearResolution
-  const resolution = input.mobileTerrain ? Math.min(requestedResolution, 640) : requestedResolution
+  const limitDetail = input.mobileTerrain &&
+    !(qualityPreset.id === 'high' && phoneSupportsHighTerrain())
+  const resolution = limitDetail ? Math.min(requestedResolution, 640) : requestedResolution
   const cache = new Map<string, DemTile | null>()
   let sliceStarted = performance.now()
   const yieldRow = async () => {
@@ -3884,7 +3887,7 @@ async function buildLocalTerrain(
     performance.mark('terrain:dem-sharp')
     input.onUpgrade?.(handle)
   }
-  const maxAtlasSize = input.mobileTerrain ? 2048 : 4096
+  const maxAtlasSize = limitDetail ? 2048 : 4096
   const sharpenImagery = async () => {
     if (qualityPreset.loadUltraNear) {
       const ultraMap = await buildForegroundImageryTexture(input.lat, input.lon, ULTRA_NEAR_RADIUS_M, maxAtlasSize)
@@ -3979,12 +3982,12 @@ async function buildLocalTerrain(
         cache,
         radiusM: MID_DETAIL_RADIUS_M,
         innerRadiusM: MID_DETAIL_INNER_M,
-        resolution: Math.min(qualityPreset.detailMid.resolution, input.mobileTerrain ? 384 : Infinity),
+        resolution: Math.min(qualityPreset.detailMid.resolution, limitDetail ? 384 : Infinity),
         imageryZooms: qualityPreset.detailMid.imageryZooms,
         atlasSize: Math.min(qualityPreset.detailMid.atlasSize, maxAtlasSize),
         name: 'mid',
         renderOrder: 2,
-        buildTexture: !input.mobileTerrain && qualityPreset.useHighDetailBake
+        buildTexture: !limitDetail && qualityPreset.useHighDetailBake
           ? buildMidDetailImageryTexture
           : undefined,
       })
@@ -4013,12 +4016,12 @@ async function buildLocalTerrain(
         cache,
         radiusM: WIDE_DETAIL_RADIUS_M,
         innerRadiusM: WIDE_DETAIL_INNER_M,
-        resolution: Math.min(qualityPreset.detailWide.resolution, input.mobileTerrain ? 384 : Infinity),
+        resolution: Math.min(qualityPreset.detailWide.resolution, limitDetail ? 384 : Infinity),
         imageryZooms: qualityPreset.detailWide.imageryZooms,
         atlasSize: Math.min(qualityPreset.detailWide.atlasSize, maxAtlasSize),
         name: 'wide',
         renderOrder: 1,
-        buildTexture: !input.mobileTerrain && qualityPreset.useHighDetailBake
+        buildTexture: !limitDetail && qualityPreset.useHighDetailBake
           ? buildWideDetailImageryTexture
           : undefined,
       })

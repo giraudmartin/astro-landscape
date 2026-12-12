@@ -51,11 +51,11 @@ import { TerrainQualityDialog } from './TerrainQualityDialog'
 import {
   DEFAULT_TERRAIN_QUALITY,
   emitTerrainQualityChange,
-  resolveEffectiveTerrainQuality,
   shouldPromptTerrainQuality,
   TERRAIN_QUALITY_CHANGE_EVENT,
   type TerrainQuality,
 } from './terrainQuality'
+import { resolveEffectiveTerrainQuality } from './deviceGuard'
 import {
   loadMapRailWidthPx,
   saveMapRailWidthPx,

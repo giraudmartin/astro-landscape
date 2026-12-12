@@ -8,9 +8,9 @@ import {
   getTerrainQualityPreset,
   isSlowNetworkConnection,
   normalizeTerrainQuality,
-  resolveEffectiveTerrainQuality,
   shouldPromptTerrainQuality,
 } from '../terrainQuality'
+import { resolveEffectiveTerrainQuality } from '../deviceGuard'
 
 describe('normalizeTerrainQuality', () => {
   it('keeps known ids and falls back to high', () => {

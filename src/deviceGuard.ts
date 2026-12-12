@@ -6,6 +6,7 @@
  */
 
 import {
+  DEFAULT_PHONE_TERRAIN_QUALITY,
   TERRAIN_QUALITY_CHANGE_EVENT,
   TERRAIN_QUALITY_IDS,
   type TerrainQuality,
@@ -259,6 +260,38 @@ export function probeGpu(): GpuProbe | null {
   return gpuProbe
 }
 
+function deviceMemoryGb(): number | undefined {
+  return typeof navigator === 'undefined'
+    ? undefined
+    : (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+}
+
+/** Phones opt in to full terrain only with a confirmed hardware budget. */
+export function supportsHighTerrain(gpu: GpuProbe | null, memoryGb: number | undefined): boolean {
+  return gpu !== null && !gpu.software && gpu.maxTextureSize >= 4096 &&
+    memoryGb != null && Number.isFinite(memoryGb) && memoryGb > 0 &&
+    memoryCapQuality(memoryGb, gpu.maxTextureSize) === null
+}
+
+export function phoneSupportsHighTerrain(): boolean {
+  return supportsHighTerrain(probeGpu(), deviceMemoryGb())
+}
+
+export function availableTerrainQualities(isPhone: boolean): readonly TerrainQuality[] {
+  return !isPhone || phoneSupportsHighTerrain() ? TERRAIN_QUALITY_IDS : TERRAIN_QUALITY_IDS.slice(1)
+}
+
+export function resolveEffectiveTerrainQuality(opts: {
+  quality: TerrainQuality
+  chosen: boolean
+  isPhone: boolean
+}): TerrainQuality {
+  if (opts.isPhone && (!opts.chosen || !availableTerrainQualities(true).includes(opts.quality))) {
+    return DEFAULT_PHONE_TERRAIN_QUALITY
+  }
+  return opts.quality
+}
+
 /** Off under automation (QA / perf baselines) unless forced for guard QA. */
 export function deviceGuardEnabled(storage: StorageLike | null = defaultStorage()): boolean {
   if (typeof navigator === 'undefined' || !navigator.webdriver) return true
@@ -288,10 +321,9 @@ export function sessionTerrainQuality(requested: TerrainQuality): SessionQuality
     pageInit = true
     consumeCrashMarker(now)
   }
-  const deviceMemoryGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
   return resolveSessionQuality(requested, {
     gpu: probeGpu(),
-    deviceMemoryGb,
+    deviceMemoryGb: deviceMemoryGb(),
     caps: readQualityCaps(),
     now,
   })

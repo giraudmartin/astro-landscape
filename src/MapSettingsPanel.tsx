@@ -23,11 +23,8 @@ import { APP_PRIVACY_POINTS } from './privacy'
 import { formatMegabytes } from './networkBytesMeter'
 import { getApproxTerrainDownloadMb } from './terrainDownloadEstimate'
 import { clearTileStore, getTileStoreUsage } from './tileStore'
-import {
-  emitTerrainQualityChange,
-  availableTerrainQualities,
-  resolveEffectiveTerrainQuality,
-} from './terrainQuality'
+import { emitTerrainQualityChange } from './terrainQuality'
+import { availableTerrainQualities, resolveEffectiveTerrainQuality } from './deviceGuard'
 
 type SettingsSection =
   | 'language'

@@ -2,10 +2,8 @@ import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 import { useId } from 'react'
 import { useT } from './i18n'
 import { getApproxTerrainDownloadMb } from './terrainDownloadEstimate'
-import {
-  availableTerrainQualities,
-  type TerrainQuality,
-} from './terrainQuality'
+import { type TerrainQuality } from './terrainQuality'
+import { availableTerrainQualities } from './deviceGuard'
 
 type TerrainQualityDialogProps = {
   open: boolean

@@ -12,6 +12,7 @@ import {
   readQualityCaps,
   recordContextLost,
   resolveSessionQuality,
+  supportsHighTerrain,
 } from '../deviceGuard'
 
 function memoryStorage() {
@@ -27,6 +28,15 @@ function memoryStorage() {
 const hardware = { software: false, maxTextureSize: 16384, renderer: 'ANGLE (NVIDIA)' }
 
 describe('device guard', () => {
+  it('requires confirmed memory and hardware texture support for high on phones', () => {
+    expect(supportsHighTerrain({ ...hardware, maxTextureSize: 4096 }, 8)).toBe(true)
+    expect(supportsHighTerrain(hardware, 4)).toBe(false)
+    expect(supportsHighTerrain(hardware, undefined)).toBe(false)
+    expect(supportsHighTerrain(null, 8)).toBe(false)
+    expect(supportsHighTerrain({ ...hardware, software: true }, 8)).toBe(false)
+    expect(supportsHighTerrain({ ...hardware, maxTextureSize: 2048 }, 8)).toBe(false)
+  })
+
   it('recognises software rasterizers', () => {
     expect(isSoftwareRendererName('Google SwiftShader')).toBe(true)
     expect(isSoftwareRendererName('llvmpipe (LLVM 15.0.7, 256 bits)')).toBe(true)

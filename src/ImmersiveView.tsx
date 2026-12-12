@@ -2430,13 +2430,9 @@ export function ImmersiveView({
       p.release()
     }
 
-    /** Far teleport waiting on its own region preload (desktop). */
-    let teleportPreload: RegionPreload | null = null
-    let teleportPollTimer = 0
-    let teleportStartedAt = 0
     const updateWalkingRegion = () => {
       const { x, z } = camera.position
-      if (preparing || teleportPreload || !activeTerrain?.ready) return
+      if (preparing || !activeTerrain?.ready) return
       const dist = Math.hypot(x, z)
       if (regionPreloadEnabled) {
         if (dist < REGION_PRELOAD_START_M - 300) {
@@ -2572,86 +2568,12 @@ export function ImmersiveView({
       })
     }
 
-    const cancelTeleport = () => {
-      window.clearInterval(teleportPollTimer)
-      teleportPollTimer = 0
-      const p = teleportPreload
-      teleportPreload = null
-      if (p && regionPreload === p) dropRegionPreload()
-    }
     const placeEye = (x: number, z: number) => {
       camera.position.x = x
       camera.position.z = z
       snapEyeToGround()
       syncEyeUniform()
       applyCamera()
-    }
-    const pollTeleport = () => {
-      const p = teleportPreload
-      if (!p || disposed) {
-        cancelTeleport()
-        return
-      }
-      if (regionPreload !== p) {
-        // Preload failed: fall back to the classic reload at the target.
-        const { x, z } = p.center
-        cancelTeleport()
-        if (!preparing && activeTerrain) {
-          camera.position.x = x
-          camera.position.z = z
-          reloadRegionHere(eyeGroundElevMsl)
-        }
-        scheduleViewPublish()
-        return
-      }
-      const waited = performance.now() - teleportStartedAt
-      if (!p.terrain || (!p.warm && waited < 6_000)) return
-      window.clearInterval(teleportPollTimer)
-      teleportPollTimer = 0
-      teleportPreload = null
-      camera.position.x = p.center.x
-      camera.position.z = p.center.z
-      swapToRegionPreload(p, p.terrain)
-      placeEye(camera.position.x, camera.position.z)
-      scheduleViewPublish()
-    }
-    const teleportTo = (lat: number, lon: number): TeleportOutcome => {
-      if (disposed || preparing || !activeTerrain?.ready) return 'ignored'
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'ignored'
-      const dLon = ((((lon - origin.lon) % 360) + 540) % 360) - 180
-      const x = dLon * 111320 * Math.cos((origin.lat * Math.PI) / 180)
-      const z = -(Math.max(-85, Math.min(85, lat)) - origin.lat) * 111320
-      cancelTeleport()
-      if (Math.hypot(x, z) < TRAVEL_RELOAD_RADIUS_M) {
-        placeEye(x, z)
-        updateWalkingRegion()
-        const site = siteAt(camera.position.x, camera.position.z)
-        const nextTravel = {
-          lat: site.lat,
-          lon: site.lon,
-          elevation: eyeGroundElevMsl,
-        }
-        liveSiteRef.current = nextTravel
-        setTravelSite(nextTravel)
-        scheduleViewPublish()
-        return 'moved'
-      }
-      if (regionPreloadEnabled) {
-        dropRegionPreload()
-        startRegionPreload(x, z)
-        teleportPreload = regionPreload
-        teleportStartedAt = performance.now()
-        teleportPollTimer = window.setInterval(pollTeleport, 120)
-        scheduleViewPublish()
-        return 'loading'
-      }
-      dropRegionPreload()
-      const elevation = groundElevMslAt?.(x, -z) ?? eyeGroundElevMsl
-      camera.position.x = x
-      camera.position.z = z
-      reloadRegionHere(elevation)
-      scheduleViewPublish()
-      return 'loading'
     }
 
     let horizonCache: { key: string; profile: Promise<Float32Array | null> } | null = null
@@ -2727,7 +2649,7 @@ export function ImmersiveView({
         regionLat: origin.lat,
         regionLon: origin.lon,
         nearRadiusM: NEAR_TERRAIN_RADIUS_M,
-        teleportPending: teleportPreload != null || preparing,
+        teleportPending: preparing,
       }
       const key = [
         snap.lat.toFixed(6),
@@ -2765,6 +2687,47 @@ export function ImmersiveView({
     publishViewRef.current = () => {
       lastPublishKey = ''
       scheduleViewPublish()
+    }
+    /**
+     * Map-dock place (right-click / long-press). Near: walk the eye.
+     * Far: jump the dock tripod immediately and reload behind the immersive
+     * loader. Silent region preload stays for walking only — a user click
+     * must not look idle for several seconds with only a map pill.
+     */
+    const teleportTo = (lat: number, lon: number): TeleportOutcome => {
+      if (disposed || preparing || !activeTerrain?.ready) return 'ignored'
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'ignored'
+      const dLon = ((((lon - origin.lon) % 360) + 540) % 360) - 180
+      const x = dLon * 111320 * Math.cos((origin.lat * Math.PI) / 180)
+      const z = -(Math.max(-85, Math.min(85, lat)) - origin.lat) * 111320
+      if (Math.hypot(x, z) < TRAVEL_RELOAD_RADIUS_M) {
+        placeEye(x, z)
+        updateWalkingRegion()
+        const site = siteAt(camera.position.x, camera.position.z)
+        const nextTravel = {
+          lat: site.lat,
+          lon: site.lon,
+          elevation: eyeGroundElevMsl,
+        }
+        liveSiteRef.current = nextTravel
+        setTravelSite(nextTravel)
+        lastPublishKey = ''
+        publishViewNow()
+        return 'moved'
+      }
+      dropRegionPreload()
+      const elevation = groundElevMslAt?.(x, -z) ?? eyeGroundElevMsl
+      camera.position.x = x
+      camera.position.z = z
+      // Optimistic site so the dock tripod + observers move before DEM settle.
+      const nextTravel = { lat, lon, elevation }
+      liveSiteRef.current = nextTravel
+      setTravelSite(nextTravel)
+      reloadRegionHere(elevation)
+      // Publish now (not throttled): map pin must jump on the same click.
+      lastPublishKey = ''
+      publishViewNow()
+      return 'loading'
     }
     registerImmersiveCommands({
       setYaw: (nextYaw) => {
@@ -3889,7 +3852,6 @@ export function ImmersiveView({
 
     return () => {
       disposed = true
-      cancelTeleport()
       window.clearTimeout(publishTimer)
       publishViewRef.current = () => {}
       registerImmersiveCommands(null)

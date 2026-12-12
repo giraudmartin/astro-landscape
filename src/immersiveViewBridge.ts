@@ -29,7 +29,7 @@ export type ImmersiveViewSnapshot = {
   regionLon: number
   /** Radius of the detailed (near) terrain around the region origin (m). */
   nearRadiusM: number
-  /** True while a far teleport waits for the target terrain. */
+  /** True while a far place reloads terrain behind the immersive loader. */
   teleportPending: boolean
 }
 

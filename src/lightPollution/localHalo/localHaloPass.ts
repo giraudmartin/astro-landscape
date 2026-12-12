@@ -13,7 +13,7 @@
  */
 
 /** Bump when the composite shader changes so ImmersiveView remounts the pass. */
-export const LOCAL_HALO_PASS_REV = 59
+export const LOCAL_HALO_PASS_REV = 60
 import * as THREE from 'three'
 import { EARTH_RADIUS_M } from '../../globeConstants'
 import { stelModeUniform } from '../../stelProjector'
@@ -136,14 +136,23 @@ uniform float uRefAltKm;
 
 uniform float uPower;
 /** 1 when local-halo toggle is on — gates AIR glow only (not cloud city fill). */
+#ifdef CLOUDS_WITHOUT_HALO
+#define uHaloAir 0.0
+#else
 uniform float uHaloAir;
+#endif
 uniform float uVertical;
 uniform float uHaze;
 uniform float uBlocking;
 uniform vec3 uTint;
+#ifdef CLOUDS_WITHOUT_HALO
+#define uReference 0.0
+#define uCloudOn 1.0
+#else
 uniform float uReference;
 
 uniform float uCloudOn;
+#endif
 uniform float uCloudTime;
 
 uniform vec3 uSkyLight, uSunDir, uMoonDir;
@@ -215,10 +224,16 @@ vec2 geoFromProto(vec2 xz) {
   return vec2(uGeoOrigin.x + xz.x * uGeoScale.x, uGeoOrigin.y - xz.y * uGeoScale.y);
 }
 
+// The noise volume has one mip level. No screen-space derivatives are needed
+// for any of the density or lighting probes inside the divergent march.
+vec4 cloudNoise(vec3 q) {
+  return textureLod(uNoise, q, 0.0);
+}
+
 float noiseField(vec3 q) {
-  return texture(uNoise, q).r * 0.62
-    + texture(uNoise, q * 2.07 + vec3(0.17, 0.41, 0.31)).r * 0.26
-    + texture(uNoise, q * 4.13 + vec3(0.53, 0.23, 0.67)).r * 0.12;
+  return cloudNoise(q).r * 0.62
+    + cloudNoise(q * 2.07 + vec3(0.17, 0.41, 0.31)).r * 0.26
+    + cloudNoise(q * 4.13 + vec3(0.53, 0.23, 0.67)).r * 0.12;
 }
 
 // Prototype cloudLayer — p in km, y = MSL km. layers = (alt, thick, cover, density).
@@ -226,6 +241,7 @@ float cloudLayer(vec3 p, int k) {
   vec4 layer = uLayers[k];
   float h = (p.y - layer.x) / max(layer.y, 1e-4);
   if (h <= 0.0 || h >= 1.0 || layer.z <= 0.0 || layer.w <= 0.0) return 0.0;
+  if (uReference < 0.5 && ((k == 0 && h <= 0.05) || (k == 1 && h <= 0.04))) return 0.0;
   vec3 q = p * vec3(0.023, 0.055, 0.023) + vec3(float(k) * 0.31, float(k) * 0.17, float(k) * 0.43);
   if (k == 1) q *= vec3(1.5, 0.8, 1.5);
   if (k == 2) q *= vec3(0.35, 1.7, 3.2);
@@ -235,17 +251,17 @@ float cloudLayer(vec3 p, int k) {
     float rangeKm = length(p.xz - (uEye.xz - uCenter) * 0.001);
     vec2 xy = p.xz + wind / 0.023;
     // Broad variations break up the deck into groups with their own orientation.
-    vec2 warp = vec2(texture(uNoise, vec3(xy * 0.0027, 0.27)).r,
-                     texture(uNoise, vec3(xy * 0.0039, 0.71)).r) - 0.5;
+    vec2 warp = vec2(cloudNoise(vec3(xy * 0.0027, 0.27)).r,
+                     cloudNoise(vec3(xy * 0.0039, 0.71)).r) - 0.5;
     vec2 local = vec2(dot(vec2(0.95, 0.31), xy), dot(vec2(-0.31, 0.95), xy));
-    float envelope = texture(uNoise, vec3(xy * 0.006 + warp * 0.07, 0.38)).r;
+    float envelope = cloudNoise(vec3(xy * 0.006 + warp * 0.07, 0.38)).r;
     // Soften 5 km envelope swings at horizon distance so grazing banks don't
     // compress into alternating light/dark horizontal ribbons.
     float envFar = smoothstep(32.0, 115.0, rangeKm);
     envelope = mix(envelope, 0.5 + (envelope - 0.5) * 0.35, envFar);
     float threshold = mix(0.78, 0.18, layer.z);
     if (k == 1) {
-      if (h <= 0.04) return 0.0; // Even the lowest possible bank base is above this sample.
+
       float fineLod = 1.0 - smoothstep(20.0, 75.0, rangeKm);
       float lobeLod = 1.0 - smoothstep(45.0, 150.0, rangeKm);
       float coreLod = 1.0 - smoothstep(90.0, 240.0, rangeKm);
@@ -255,11 +271,11 @@ float cloudLayer(vec3 p, int k) {
       vec3 bankPos = vec3(0.86, 0.48, 0.17) * footprint.x
                    + vec3(-0.39, 0.83, -0.40) * footprint.y;
       float core = coreLod > 0.0
-        ? mix(0.5, texture(uNoise, bankPos + vec3(0.0, 0.0, 0.42 + h * 0.09)).g, coreLod)
+        ? mix(0.5, cloudNoise(bankPos + vec3(0.0, 0.0, 0.42 + h * 0.09)).g, coreLod)
         : 0.5;
       vec3 lobePos = bankPos.yzx * 2.65 + vec3(0.19, 0.37, 0.31 + h * 0.16);
       float lobes = lobeLod > 0.0
-        ? mix(core, texture(uNoise, lobePos).g, lobeLod)
+        ? mix(core, cloudNoise(lobePos).g, lobeLod)
         : core;
       float surface = 0.44 * core + 0.23 * envelope + 0.33 * lobes;
       // Strong updrafts fill the slab vertically; their flanks taper sooner.
@@ -268,11 +284,11 @@ float cloudLayer(vec3 p, int k) {
       surface -= 0.21 * pow(h / crownHeight, 2.0);
       surface += 0.13 * updraft * smoothstep(0.15, 0.6, h);
       if (fineLod > 0.0) {
-        vec2 detail = texture(uNoise, lobePos * 2.3).rg;
+        vec2 detail = cloudNoise(lobePos * 2.3).rg;
         surface += fineLod * (0.12 * (detail.g - 0.5) + 0.035 * (detail.r - 0.5));
       }
       // Moist regions sustain a lower base; drier gaps lift and fray the bank.
-      float humidity = texture(uNoise, vec3(xy * 0.0013 + warp * 0.018, 0.63)).r;
+      float humidity = cloudNoise(vec3(xy * 0.0013 + warp * 0.018, 0.63)).r;
       float dry = 1.0 - smoothstep(0.25, 0.72, humidity);
       float base = 0.04 + 0.22 * dry + 0.14 * (1.0 - lobes) * (1.0 - core);
       // Cluster neighbouring cumulus in humid patches and open wider clearings between them.
@@ -288,10 +304,10 @@ float cloudLayer(vec3 p, int k) {
       float cellLod = 1.0 - smoothstep(28.0, 100.0, rangeKm);
       vec3 cellPos = vec3((xy + warp * 2.2) * 0.14, h * 0.14);
       float turret = cellLod > 0.0
-        ? mix(0.5, texture(uNoise, cellPos).g, cellLod)
+        ? mix(0.5, cloudNoise(cellPos).g, cellLod)
         : 0.5;
       float smallLobes = fineLod > 0.0
-        ? mix(turret, texture(uNoise, cellPos * 2.13 + vec3(0.19, 0.33, 0.51)).g, fineLod)
+        ? mix(turret, cloudNoise(cellPos * 2.13 + vec3(0.19, 0.33, 0.51)).g, fineLod)
         : turret;
       float billows = 0.72 * turret + 0.28 * smallLobes;
       float mass = 0.50 * envelope + 0.50 * billows;
@@ -301,7 +317,7 @@ float cloudLayer(vec3 p, int k) {
         * (1.0 - smoothstep(cloudTop - 0.19, cloudTop, h));
       if (profile == 0.0 || mass <= threshold - 0.09) return 0.0;
       float erosion = fineLod > 0.0
-        ? mix(0.5, texture(uNoise, cellPos * 1.7 + vec3(0.27)).r, fineLod)
+        ? mix(0.5, cloudNoise(cellPos * 1.7 + vec3(0.27)).r, fineLod)
         : 0.5;
       return smoothstep(threshold - 0.09, threshold + 0.14, mass - 0.09 * erosion)
         * profile * layer.w;
@@ -321,12 +337,12 @@ float cloudLayer(vec3 p, int k) {
     float source = noiseField(vec3(flow * vec2(0.011, 0.024), 0.57));
     if (source <= 0.26) return 0.0; // Both heads and veil are zero.
     float heads = smoothstep(0.52, 0.76, source);
-    float curl = texture(uNoise, vec3(oblique * 0.014, 0.72)).r - 0.5;
+    float curl = cloudNoise(vec3(oblique * 0.014, 0.72)).r - 0.5;
     vec2 fibrePos = vec2(flow.x, flow.y + 1.7 * curl + fall * warp.x);
     float coarse = noiseField(vec3(fibrePos * vec2(0.0057, 0.047), 0.21));
     float fineLod = 1.0 - smoothstep(45.0, 140.0, rangeKm);
     float fine = fineLod > 0.0
-      ? mix(coarse, texture(uNoise, vec3(fibrePos * vec2(0.012, 0.12), 0.46)).r, fineLod)
+      ? mix(coarse, cloudNoise(vec3(fibrePos * vec2(0.012, 0.12), 0.46)).r, fineLod)
       : coarse;
     float wisps = smoothstep(0.37, 0.72, coarse * 0.73 + fine * 0.27);
     float veil = smoothstep(0.26, 0.62, source);
@@ -370,21 +386,20 @@ float diffuseCloudLight(vec3 p) {
     cloudLightTap(p + dz, reach) + cloudLightTap(p - dz, reach));
 }
 
+vec2 layerOcclusion(vec3 p, int k) {
+  vec4 l = uLayers[k];
+  // Below-cloud occlusion only modulates city light.
+  if (l.z <= 0.0 || l.w <= 0.0 ||
+      (p.y >= l.x + l.y && uPower * uHaloAir == 0.0 && uSkyLp == 0.0)) return vec2(0.0);
+  float mid = l.x + l.y * 0.45;
+  float local = cloudLayer(vec3(p.x, mid, p.z), k);
+  return vec2(local * clamp(l.x + l.y - p.y, 0.0, l.y) * 1.4,
+              local * clamp(p.y - l.x, 0.0, l.y) * 0.65);
+}
+
 vec2 columnOcclusion(vec3 p) {
-  float above = 0.0;
-  float below = 0.0;
-  for (int k = 0; k < 3; k++) {
-    vec4 l = uLayers[k];
-    // Below-cloud occlusion only modulates city light. Without city light,
-    // a slab entirely below this sample cannot affect either light source.
-    if (l.z <= 0.0 || l.w <= 0.0 ||
-        (p.y >= l.x + l.y && uPower * uHaloAir == 0.0 && uSkyLp == 0.0)) continue;
-    float mid = l.x + l.y * 0.45;
-    float local = cloudLayer(vec3(p.x, mid, p.z), k);
-    above += local * clamp(l.x + l.y - p.y, 0.0, l.y) * 1.4;
-    below += local * clamp(p.y - l.x, 0.0, l.y) * 0.65;
-  }
-  return exp(-vec2(above, below));
+  // Literal indices let the compiler discard the other layers' noise models.
+  return exp(-(layerOcclusion(p, 0) + layerOcclusion(p, 1) + layerOcclusion(p, 2)));
 }
 
 float depthAt(ivec2 px, ivec2 hi) {
@@ -916,6 +931,16 @@ export function createLocalHaloPass(): LocalHaloPass {
     ...shaderOptions,
     defines: { NIGHT_CLOUDS: 1 },
   })
+  // Most daytime views and sites without a local light field only march clouds.
+  // Compile out the halo box, ground-light probes and reference noise model.
+  const cloudsOnly = new THREE.ShaderMaterial({
+    ...shaderOptions,
+    defines: { CLOUDS_WITHOUT_HALO: 1 },
+  })
+  const cloudsOnlyNight = new THREE.ShaderMaterial({
+    ...shaderOptions,
+    defines: { CLOUDS_WITHOUT_HALO: 1, NIGHT_CLOUDS: 1 },
+  })
   const movingClouds = new THREE.ShaderMaterial({
     ...shaderOptions,
     defines: { WRITE_VOLUME: 1 },
@@ -1145,7 +1170,9 @@ export function createLocalHaloPass(): LocalHaloPass {
       renderer.setRenderTarget(null)
       quad.material = resolveVolume
     } else if (!cloudsOn) quad.material = haloMaterial
-    else if (uniforms.uDayFactor.value === 0) quad.material = nightMaterial
+    else if (!clouds?.reference && uniforms.uHaloAir.value === 0) {
+      quad.material = uniforms.uDayFactor.value === 0 ? cloudsOnlyNight : cloudsOnly
+    } else if (uniforms.uDayFactor.value === 0) quad.material = nightMaterial
     else quad.material = material
     renderer.render(postScene, postCamera)
     return quad.material === resolveVolume ? 2 : 1
@@ -1168,6 +1195,8 @@ export function createLocalHaloPass(): LocalHaloPass {
       material.dispose()
       haloMaterial.dispose()
       nightMaterial.dispose()
+      cloudsOnly.dispose()
+      cloudsOnlyNight.dispose()
       movingClouds.dispose()
       movingHalo.dispose()
       resolveVolume.dispose()

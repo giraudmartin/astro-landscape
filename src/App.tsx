@@ -256,6 +256,7 @@ export default function App() {
   const [basemapMode, setBasemapMode] = useState<BasemapMode>(
     savedMap.basemapMode,
   )
+  const [basemapApplying, setBasemapApplying] = useState(false)
   const [plHeatmapEnabled, setPlHeatmapEnabled] = useState(
     savedMap.plHeatmapEnabled,
   )
@@ -1533,6 +1534,7 @@ export default function App() {
             setBasemapMode(next)
             track('basemap_change', { mode: next })
           }}
+          onBasemapApplyingChange={setBasemapApplying}
           onPlHeatmapEnabledChange={(next) => {
             setPlHeatmapEnabled(next)
             track('pl_heatmap_toggle', { enabled: next })
@@ -1595,6 +1597,12 @@ export default function App() {
           onShrink={isPhone ? undefined : onDockShrinkRequest}
           onClose={onDockCloseRequest}
           sky={dockSky}
+          basemapMode={basemapMode}
+          basemapApplying={basemapApplying}
+          onBasemapModeChange={(next) => {
+            setBasemapMode(next)
+            track('basemap_change', { mode: next })
+          }}
         />
       ) : null}
       {mountImmersive && spot != null ? (

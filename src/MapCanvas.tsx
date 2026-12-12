@@ -166,6 +166,8 @@ type MapCanvasProps = {
   onSpotChange: (spot: SpotState) => void
   onThreeDimensionalChange: (next: boolean) => void
   onBasemapModeChange: (next: BasemapMode) => void
+  /** Dock chrome (and any host UI) needs the in-flight basemap switch flag. */
+  onBasemapApplyingChange?: (applying: boolean) => void
   onPlHeatmapEnabledChange: (next: boolean) => void
   onPlHeatmapOpacityChange: (next: number) => void
   onAddressSearchOpenChange: (open: boolean) => void
@@ -385,6 +387,7 @@ export function MapCanvas({
   onSpotChange,
   onThreeDimensionalChange,
   onBasemapModeChange,
+  onBasemapApplyingChange,
   onPlHeatmapEnabledChange,
   onPlHeatmapOpacityChange,
   onAddressSearchOpenChange,
@@ -1385,6 +1388,12 @@ export function MapCanvas({
   // Show the small PL spinner immediately when restored on at launch.
   const [plHeatmapLoading, setPlHeatmapLoading] = useState(plHeatmapEnabled)
   const basemapApplySeqRef = useRef(0)
+  const onBasemapApplyingChangeRef = useRef(onBasemapApplyingChange)
+  onBasemapApplyingChangeRef.current = onBasemapApplyingChange
+
+  useEffect(() => {
+    onBasemapApplyingChangeRef.current?.(basemapApplying)
+  }, [basemapApplying])
 
   useEffect(() => {
     const api = apiRef.current

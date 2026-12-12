@@ -1,4 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+  basemapModeLabel,
+  nextBasemapMode,
+  type BasemapMode,
+} from './basemapMode'
 import { useT } from './i18n'
 import { subscribeImmersiveView } from './immersiveViewBridge'
 import type { DockSkyOverlay, MapDockLayout } from './immersiveMapDock'
@@ -121,7 +126,7 @@ function useTeleportPending(): boolean {
 
 /**
  * Chrome for the docked map. The mini is bare (click expands; keyboard on the map
- * host expands it). Large / half get the hint pill plus reduce and close.
+ * host expands it). Large / half get recenter, basemap cycle, reduce, and close.
  */
 export function ImmersiveMapDockChrome({
   layout,
@@ -130,6 +135,9 @@ export function ImmersiveMapDockChrome({
   onShrink,
   onClose,
   sky,
+  basemapMode,
+  basemapApplying,
+  onBasemapModeChange,
 }: {
   layout: MapDockLayout
   largeWidthFrac: number
@@ -138,6 +146,10 @@ export function ImmersiveMapDockChrome({
   onShrink?: () => void
   onClose: () => void
   sky: DockSkyOverlay | null
+  basemapMode: BasemapMode
+  /** True while MapLibre is still applying the last basemap switch. */
+  basemapApplying: boolean
+  onBasemapModeChange: (next: BasemapMode) => void
 }) {
   const t = useT()
   const teleportPending = useTeleportPending()
@@ -148,6 +160,10 @@ export function ImmersiveMapDockChrome({
   }, [layout])
 
   if (layout === 'mini') return null
+
+  const planActive = basemapMode !== 'satellite'
+  const basemapLabel = basemapModeLabel(basemapMode)
+
   return (
     <>
       {layout === 'large' ? (
@@ -169,6 +185,46 @@ export function ImmersiveMapDockChrome({
           onClick={() => requestMapDockRecenter()}
         >
           <MapRecenterIcon size={16} />
+        </button>
+        <button
+          type="button"
+          className={
+            planActive
+              ? 'map-dock-toolbar__btn map-dock-toolbar__btn--active'
+              : 'map-dock-toolbar__btn'
+          }
+          data-basemap-mode={basemapMode}
+          data-applying={basemapApplying ? 'true' : undefined}
+          aria-pressed={planActive}
+          aria-busy={basemapApplying}
+          disabled={basemapApplying}
+          aria-label={
+            basemapApplying
+              ? t('map.basemap.switching', { label: basemapLabel })
+              : t('map.basemap.clickToChange', { label: basemapLabel })
+          }
+          title={
+            basemapApplying
+              ? t('map.basemap.loading', { label: basemapLabel })
+              : t('map.basemap.cycleTitle', { label: basemapLabel })
+          }
+          onClick={() => onBasemapModeChange(nextBasemapMode(basemapMode))}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width={16}
+            height={16}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m12 3 8 4.5-8 4.5L4 7.5 12 3Z" />
+            <path d="m4 12 8 4.5 8-4.5" />
+            <path d="m4 16.5 8 4.5 8-4.5" />
+          </svg>
         </button>
         {onShrink ? (
           <button

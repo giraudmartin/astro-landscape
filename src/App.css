@@ -1713,7 +1713,8 @@ html.is-rail-resizing .map-dock-separator::before {
 .map-dock-status--large {
   top: calc(var(--vf-chrome-top, 12px) + 4px);
   left: 8px;
-  width: calc(var(--map-dock-left, 40vw) - 16px - 3 * var(--vf-chrome-control-h) - 26px);
+  /* Recenter + basemap + shrink + close (phone omits shrink — pill stays a bit narrower). */
+  width: calc(var(--map-dock-left, 40vw) - 16px - 4 * var(--vf-chrome-control-h) - 32px);
 }
 
 .map-dock-status--half {
@@ -1793,6 +1794,27 @@ html.is-rail-resizing .map-dock-separator::before {
 .map-dock-toolbar__btn:focus-visible {
   outline: 2px solid var(--ui-focus-ring);
   outline-offset: var(--ui-focus-ring-offset);
+}
+
+.map-dock-toolbar__btn--active {
+  color: var(--map-control-primary);
+}
+
+.map-dock-toolbar__btn[data-applying='true'],
+.map-dock-toolbar__btn[data-applying='true']:hover,
+.map-dock-toolbar__btn[data-applying='true']:disabled {
+  color: var(--map-control-primary);
+  cursor: wait;
+  opacity: 1;
+}
+
+.map-dock-toolbar__btn[data-applying='true'] svg {
+  animation: map-basemap-applying 900ms ease-in-out infinite;
+}
+
+.map-dock-toolbar__btn:disabled:not([data-applying='true']) {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .map-dock-status__pill--busy {

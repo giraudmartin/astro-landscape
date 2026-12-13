@@ -726,7 +726,6 @@ export const fr = {
       panini: 'Panini',
       stereographic: 'Stéréographique',
       projection: 'Projection',
-      suggest: 'Voir tout le cadrage en équirectangulaire',
       resolution: 'Le zoom dépasse la résolution du panorama.',
       view: 'Vue du panorama',
       threeD: '3D',

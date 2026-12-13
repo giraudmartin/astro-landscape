@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { shareStateFromView } from '../shareLinkSync'
 import {
   buildShareSearch,
   formatShareUtc,
@@ -7,6 +8,19 @@ import {
 } from '../shareLink'
 
 describe('parseShareLink', () => {
+  it('keeps the requested projection in the URL while loading in free view', () => {
+    const state = shareStateFromView({
+      lat: 45, lon: 6, regionLat: 45, regionLon: 6, nearRadiusM: 5000,
+      groundElevM: 1000, eyeHeightM: 1.7, teleportPending: false,
+      yawDeg: 210, pitchDeg: 0, stageVfovDeg: 72, hfovDeg: 100, focalMm: 35,
+      projection: 'stereographic', panoMode: true, stripProjection: 'panini',
+      stripRequested: true, cylindrical: false,
+    }, Date.UTC(2026, 4, 7), 'hidden')
+    expect(parseShareLink(buildShareSearch(state))).toMatchObject({
+      panoMode: true, strip: true, stripProjection: 'panini',
+    })
+  })
+
   it('returns null without a valid `at`', () => {
     expect(parseShareLink('')).toBeNull()
     expect(parseShareLink('?az=120')).toBeNull()

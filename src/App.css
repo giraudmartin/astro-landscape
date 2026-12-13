@@ -10190,6 +10190,36 @@ html[data-qa-hide-chrome='1'] .render-diag {
   accent-color: var(--ov-accent);
 }
 
+.vf-pano-projection {
+  margin-bottom: 8px;
+}
+
+.vf-pano-projection .moon-preview-select-trigger,
+.vf-pano-projection .moon-preview-select-option {
+  font-size: 0.8rem;
+}
+
+.vf-pano-projection .moon-preview-select-trigger {
+  padding-inline: 12px;
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.vf-pano-projection .moon-preview-select-trigger svg {
+  color: rgba(232, 245, 238, 0.8);
+}
+
+.vf-pano-projection .moon-preview-select-trigger:hover,
+.vf-pano-projection .moon-preview-select-trigger[aria-expanded='true'] {
+  background: var(--ov-accent-soft);
+  border-color: var(--ov-accent-border);
+}
+
+.vf-pano-projection .moon-preview-select-trigger[aria-expanded='true'] svg {
+  color: var(--ov-accent);
+  transform: rotate(180deg);
+}
+
 .vf-pano-select {
   width: 100%;
   height: 28px;

@@ -33,7 +33,6 @@ import {
 type ViewfinderPanoramaPanelProps = {
   stripProjection: StripProjection
   onStripProjection: (p: StripProjection) => void
-  suggestEquirect: boolean
   stripOpen: boolean
   onStripChange: (open: boolean) => void
   plan: PanoramaPlan
@@ -69,7 +68,7 @@ type ViewfinderPanoramaPanelProps = {
  * (« Panorama »), dock toggle kept for non-capsule hosts.
  */
 export function ViewfinderPanoramaPanel({
-  stripProjection, onStripProjection, suggestEquirect,
+  stripProjection, onStripProjection,
   stripOpen,
   onStripChange,
   plan,
@@ -285,19 +284,34 @@ export function ViewfinderPanoramaPanel({
           {t('immersive.panoStrip.strip')}
         </span>
       </button>
-      {stripOpen && <div className="moon-preview-select-wrap">
-        <button type="button" className="moon-preview-select-trigger" aria-expanded={projectionMenu}
-          aria-haspopup="listbox" onClick={() => setProjectionMenu(!projectionMenu)}>
-          {t(`immersive.panoStrip.${stripProjection}`)} ▾
+      <div
+        className="moon-preview-select-wrap vf-pano-projection"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setProjectionMenu(false)
+        }}
+      >
+        <button
+          type="button"
+          className="moon-preview-select-trigger"
+          aria-expanded={projectionMenu}
+          aria-haspopup="listbox"
+          onClick={() => setProjectionMenu(value => !value)}
+        >
+          <span>{t(`immersive.panoStrip.${stripProjection}`)}</span>
+          <ChevronDownIcon size={16} />
         </button>
         {projectionMenu && <div className="moon-preview-select-menu moon-preview-select-menu--down" role="listbox"
           aria-label={t('immersive.panoStrip.projection')}>
           {projections.map(p => <button key={p} type="button" role="option" aria-selected={p === stripProjection}
             className={p === stripProjection ? 'moon-preview-select-option moon-preview-select-option--active' : 'moon-preview-select-option'}
-            onClick={() => { onStripProjection(p); setProjectionMenu(false) }}>{t(`immersive.panoStrip.${p}`)}</button>)}
+            onClick={() => {
+              onStripProjection(p)
+              // Choosing a projection from 3D switches to the strip view.
+              if (!stripOpen) onStripChange(true)
+              setProjectionMenu(false)
+            }}>{t(`immersive.panoStrip.${p}`)}</button>)}
         </div>}
-      </div>}
-      {stripOpen && suggestEquirect && <button type="button" onClick={() => onStripProjection('equirectangular')}>{t('immersive.panoStrip.suggest')}</button>}
+      </div>
       <div className="vf-pano-pop__summary">
         <div className="vf-pano-pop__summary-main">
           <span className="vf-camera-pop__big">

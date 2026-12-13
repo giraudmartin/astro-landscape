@@ -9,6 +9,8 @@ import type { StageProjection } from './stelProjector'
 export type ImmersiveViewSnapshot = {
   stripProjection?: import('./panoProjection').StripProjection
   panoMode?: boolean
+  /** Shared projection choice, including while the terrain is still loading. */
+  stripRequested?: boolean
   /** Current eye position (region origin + walk / teleport offset). */
   lat: number
   lon: number

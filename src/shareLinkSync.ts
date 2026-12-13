@@ -46,7 +46,7 @@ export function shareStateFromView(
     stageVfovDeg: view.stageVfovDeg,
     stripProjection: view.stripProjection,
     panoMode: view.panoMode,
-    strip: view.panoMode && view.cylindrical,
+    strip: view.panoMode && (view.stripRequested ?? view.cylindrical),
     projection: shareProjection(view.projection),
     utcMs,
     focalMm: view.focalMm,

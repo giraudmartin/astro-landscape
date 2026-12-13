@@ -718,7 +718,6 @@ export const en = {
       panini: 'Panini',
       stereographic: 'Stereographic',
       projection: 'Projection',
-      suggest: 'Show the full crop in equirectangular',
       resolution: 'Zoom exceeds the panorama resolution.',
       view: 'Panorama view',
       threeD: '3D',

@@ -63,7 +63,6 @@ type ViewfinderCaptureCapsuleProps = {
   onFrameModeChange: (mode: ViewfinderFrameMode) => void
   stripProjection: StripProjection
   onStripProjection: (p: StripProjection) => void
-  suggestEquirect: boolean
   stripOpen: boolean
   onStripChange: (open: boolean) => void
   onPanoramaChange: (next: PanoramaPlan) => void
@@ -82,7 +81,7 @@ type ViewfinderCaptureCapsuleProps = {
  * LED · camera summary · Libre/Photo/Pano · Timelapse.
  */
 export function ViewfinderCaptureCapsule({
-  stripProjection, onStripProjection, suggestEquirect,
+  stripProjection, onStripProjection,
   stripOpen,
   onStripChange,
   focalMm,
@@ -421,7 +420,6 @@ export function ViewfinderCaptureCapsule({
       <ViewfinderPanoramaPanel
         hideToggle
         stripProjection={stripProjection} onStripProjection={onStripProjection}
-        suggestEquirect={suggestEquirect}
         stripOpen={stripOpen}
         onStripChange={onStripChange}
         open={frameMode === 'pano' && settingsPanel === 'pano'}

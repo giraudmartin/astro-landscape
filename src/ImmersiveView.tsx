@@ -1,4 +1,4 @@
-import { isStripProjection, projections, skyAt, topAltitude, type StripProjection } from './panoProjection'
+import { isStripProjection, projections, skyAt, type StripProjection } from './panoProjection'
 import { sphereHeight } from './panoProjectionMath'
 import { panoStripPixelsPerDegree } from './panoStrip'
 import { sampleMoonSkyAt } from "./skySamples"
@@ -606,18 +606,25 @@ export function ImmersiveView({
   const [sensorFormat, setSensorFormat] = useState<SensorFormat>(
     savedImmersive.sensorFormat,
   )
-  const [frameMode, setFrameMode] = useState<ViewfinderFrameMode>(
+  const [requestedFrameMode, setFrameMode] = useState<ViewfinderFrameMode>(
     initialView?.panoMode ? 'pano' : savedImmersive.frameMode,
   )
-  const panoMode = frameMode === 'pano'
+  // Keep the requested framing in settings and the URL. A strip captures the
+  // scene into an atlas, so wait for the first terrain mesh and loader exit.
+  const [terrainUnlocked, setTerrainUnlocked] = useState(false)
+  const [loaderVisible, setLoaderVisible] = useState(true)
+  const frameMode = terrainUnlocked && !loaderVisible ? requestedFrameMode : 'off'
+  const panoMode = requestedFrameMode === 'pano'
   const panoModeRef = useRef(panoMode)
-  const stripOpen = active && panoMode && preferStrip
+  const stripRequestedRef = useRef(panoMode && preferStrip)
+  const stripOpen = active && frameMode === 'pano' && preferStrip
   useLayoutEffect(() => {
     panoModeRef.current = panoMode
+    stripRequestedRef.current = panoMode && preferStrip
     stripWantedRef.current = stripOpen
     publishViewRef.current()
     requestRender()
-  }, [panoMode, stripOpen])
+  }, [panoMode, preferStrip, stripOpen])
   useEffect(() => {
     onStripOpenChange?.(stripOpen)
   }, [stripOpen, onStripOpenChange])
@@ -634,7 +641,7 @@ export function ImmersiveView({
    */
   const [cadrageSaveMode, setCadrageSaveMode] =
     useState<FramingCaptureMode | null>(() =>
-      frameMode === 'pano'
+      requestedFrameMode === 'pano'
         ? 'pano'
         : savedImmersive.frameMode === 'dslr'
           ? 'dslr'
@@ -704,7 +711,6 @@ export function ImmersiveView({
   const [terrainProgress, setTerrainProgress] = useState(0)
   const [terrainReady, setTerrainReady] = useState(false)
   /** First DEM+preview mesh mounted — user may look / walk; upgrades continue. */
-  const [terrainUnlocked, setTerrainUnlocked] = useState(false)
   const terrainUnlockedRef = useRef(false)
   const [sceneFailure, setSceneFailure] = useState<'graphicsLost' | 'loadFailed' | null>(null)
   const [sceneAttempt, setSceneAttempt] = useState(0)
@@ -727,7 +733,6 @@ export function ImmersiveView({
   const [dismissedQualityNotice, setDismissedQualityNotice] = useState('')
   const qualityNoticeVisible = qualityNoticeKey !== '' && qualityNoticeKey !== dismissedQualityNotice
   const [reloadingRegion, setReloadingRegion] = useState(false)
-  const [loaderVisible, setLoaderVisible] = useState(true)
   useEffect(() => {
     if (!qualityNoticeKey || loaderVisible) return
     const timer = window.setTimeout(() => setDismissedQualityNotice(qualityNoticeKey), 12_000)
@@ -1035,7 +1040,7 @@ export function ImmersiveView({
         orientation,
         frameRollDeg,
         sensorFormat,
-        frameMode,
+        frameMode: requestedFrameMode,
         panorama,
         timelapse,
         projection: 'stereographic',
@@ -1088,7 +1093,7 @@ export function ImmersiveView({
     orientation,
     frameRollDeg,
     sensorFormat,
-    frameMode,
+    requestedFrameMode,
     panorama,
     timelapse,
     eyeHeightM,
@@ -1339,10 +1344,10 @@ export function ImmersiveView({
   const applyPanorama = (next: PanoramaPlan) => {
     setPanorama(next)
     if (next.enabled) {
-      if (frameMode !== 'pano') setFrameMode('pano')
+      if (requestedFrameMode !== 'pano') setFrameMode('pano')
       return
     }
-    if (frameMode === 'pano') setFrameMode('dslr')
+    if (requestedFrameMode === 'pano') setFrameMode('dslr')
   }
 
   const timelapsePreview = useTimelapsePreview({
@@ -2638,6 +2643,7 @@ export function ImmersiveView({
         groundElevM: eyeGroundElevMsl,
         eyeHeightM: eyeHeightRef.current,
         panoMode: panoModeRef.current,
+        stripRequested: stripRequestedRef.current,
         cylindrical: Boolean(strip),
         yawDeg: yaw,
         pitchDeg: pitch,
@@ -2662,6 +2668,7 @@ export function ImmersiveView({
         snap.hfovDeg.toFixed(1),
         snap.stripProjection,
         snap.panoMode,
+        snap.stripRequested,
         snap.cylindrical,
         snap.projection,
         snap.focalMm,
@@ -4627,7 +4634,6 @@ export function ImmersiveView({
           onStripChange={setPreferStrip}
           stripProjection={stripProjection}
           onStripProjection={chooseStripProjection}
-          suggestEquirect={cropTop > topAltitude(stripProjection) && topAltitude(stripProjection) < 90}
 
           compact={chromeCompact}
           focalMm={focalMm}

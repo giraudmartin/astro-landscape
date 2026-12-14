@@ -33,6 +33,7 @@ scripts/_restore_*
 scripts/diag-*.json
 scripts/sample-*.json
 scripts/bench-render-passes.mjs
+scripts/qa-pixel.mjs
 
 # Offline sky source rasters (local bake inputs)
 raw-sky/

@@ -292,7 +292,7 @@ export function CelestialTargetCard({
 
   if (!isPhone) return card
   if (typeof document === 'undefined') return null
-  const host = document.querySelector('.immersive')
-  if (!host) return card
-  return createPortal(card, host)
+  // Body, not `.immersive`: that host is z-index 5, so the sheet stayed under
+  // the map-dock info button (z-index 10) on the phone half map.
+  return createPortal(card, document.body)
 }

@@ -766,6 +766,10 @@ export const fr = {
       aimHandle: 'Orienter la vue',
       hint: 'Clic droit pour placer le trépied · glisser le cône pour viser',
       hintTouch: 'Appui long pour placer le trépied · glisser le cône pour viser',
+      dragTripod: 'Glisser pour déplacer le trépied',
+      dropTripod: 'Relâcher pour placer',
+      dropFar: 'Relief à recharger',
+      cancelDrop: 'Déplacement annulé',
       teleportLoading: 'Chargement du relief au point choisi',
       confirmFarTitle: 'Aller hors du relief détaillé ?',
       confirmFarMsg:
@@ -1189,7 +1193,9 @@ export const fr = {
     },
     target: {
       aria: 'Objet sélectionné',
-      close: 'Fermer la fiche',
+      close: 'Retirer la cible',
+      minimize: 'Réduire la fiche',
+      restore: 'Réafficher la fiche de la cible',
       mag: 'Magnitude',
       constellation: 'Constellation',
       azimuth: 'Azimut',

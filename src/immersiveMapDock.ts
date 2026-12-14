@@ -16,7 +16,7 @@ import {
   type MapTouchEvent,
 } from 'maplibre-gl'
 import type { Feature, FeatureCollection, GeoJSON, LineString, Polygon } from 'geojson'
-import { t } from './i18n'
+import { getActiveLocale, t } from './i18n'
 import {
   getImmersiveCommands,
   getImmersiveView,
@@ -47,6 +47,8 @@ export type DockRaySpec = {
 }
 
 export type DockSkyOverlay = {
+  previewAt?: (lat: number, lon: number) => Pick<DockSkyOverlay, 'rays' | 'target'>
+  target?: { name: string; azimuthDeg: number; altitudeDeg: number }
   rays: readonly DockRaySpec[]
   /** Caption on the detailed-terrain circle. */
   terrainLabel: string
@@ -54,13 +56,13 @@ export type DockSkyOverlay = {
 
 export type ImmersiveMapDockOptions = {
   onExpandRequest: () => void
-  /** Click / tap on the interactive map: App decides (confirm when far). */
+  /** Shared by right-click, long press and tripod drop. App confirms distant moves. */
   onPlaceRequest: (lat: number, lon: number, distanceFromRegionM: number) => void
 }
 
 export type ImmersiveMapDockHandle = {
   setLayout: (layout: MapDockLayout) => void
-  /** Rise / set and live body directions (large / half only). */
+  /** Selected target in all layouts, plus ephemeris rays in large / half. */
   setSkyOverlay: (overlay: DockSkyOverlay | null) => void
   /** Jump the docked map back onto the tripod. */
   recenterOnTripod: () => void
@@ -305,6 +307,133 @@ export function distanceM(
     Math.cos((((aLat + bLat) / 2) * Math.PI) / 180)
   const dy = (bLat - aLat) * M_PER_DEG_LAT
   return Math.hypot(dx, dy)
+}
+
+/** Preview on the map only. Commit the 3D observer once, on a valid drop. */
+function createTripodHandle(
+  map: MapLibreMap,
+  getView: () => ImmersiveViewSnapshot | null,
+  place: ImmersiveMapDockOptions['onPlaceRequest'],
+  previewPosition: (point: { lat: number; lon: number } | null) => void,
+) {
+  const el = document.createElement('div')
+  el.className = 'map-dock-marker map-tripod-handle'
+  const marker = new Marker({ element: el })
+  const container = map.getCanvasContainer()
+  const preview = document.createElement('div')
+  preview.className = 'map-tripod-preview'
+  const label = document.createElement('span')
+  preview.append(label)
+  let frame = 0
+  let start: { id: number; x: number; y: number } | null = null
+  let dragged = false
+
+  const cancel = () => {
+    if (!start) return
+    start = null
+    cancelAnimationFrame(frame)
+    frame = 0
+    previewPosition(null)
+    preview.remove()
+    el.classList.remove('is-moving')
+    window.removeEventListener('keydown', onKey, true)
+    window.removeEventListener('blur', cancel)
+    // Let pointerup release capture. Releasing on Escape would send the
+    // synthetic click to the mini-map and expand it after cancellation.
+  }
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return
+    event.stopPropagation()
+    event.preventDefault()
+    dragged = true
+    cancel()
+  }
+  const update = (event: PointerEvent) => {
+    const view = getView()
+    if (!start || !view || view.teleportPending) return
+    const dx = event.clientX - start.x
+    const dy = event.clientY - start.y
+    const length = Math.hypot(dx, dy)
+    if (!dragged && length < 5) return
+    dragged = true
+    if (!preview.isConnected) container.append(preview)
+    const origin = map.project([view.lon, view.lat])
+    // Preserve the grab offset so a finger near the edge doesn't shift the pin.
+    const x = origin.x + dx
+    const y = origin.y + dy
+    const w = map.getContainer().clientWidth
+    const h = map.getContainer().clientHeight
+    const overMap = container.contains(document.elementFromPoint(event.clientX, event.clientY))
+    const valid = overMap && x >= 0 && x < w && y >= 0 && y < h && length >= 5
+    const { lat, lng } = map.unproject([x, y]).wrap()
+    const regionM = distanceM(view.regionLat, view.regionLon, lat, lng)
+    const far = regionM > view.nearRadiusM
+    const meters = distanceM(view.lat, view.lon, lat, lng)
+    const distance = meters < 1000
+      ? Math.round(meters) + ' m'
+      : (meters / 1000).toLocaleString(getActiveLocale(), { maximumFractionDigits: 2 }) + ' km'
+    preview.classList.toggle('is-far', far)
+    preview.classList.toggle('is-invalid', !valid)
+    const labelWidth = Math.min(188, w - 12)
+    label.style.width = labelWidth + 'px'
+    // Keep the distance readout away from the alignment lines at the pin.
+    label.style.left = (w - labelWidth) / 2 + 'px'
+    label.style.top = (y < 110 ? h - 38 : 32) + 'px'
+    label.textContent = valid
+      ? distance + ' · ' + t(far ? 'immersive.mapDock.dropFar' : 'immersive.mapDock.dropTripod')
+      : t('immersive.mapDock.cancelDrop')
+    if (valid) return { lat, lng, regionM }
+  }
+
+  // Keep the gesture out of MapLibre's pan and cone handlers.
+  el.onmousedown = el.ontouchstart = (event: Event) => event.stopPropagation()
+  el.oncontextmenu = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  el.onclick = (event) => {
+    if (dragged) event.stopPropagation() // A plain tap still expands the mini.
+  }
+  el.onpointerenter = () => {
+    el.dataset.hint = t('immersive.mapDock.dragTripod')
+  }
+  el.onpointerdown = (event) => {
+    if (!event.isPrimary || event.button !== 0 || getView()?.teleportPending) return
+    map.stop()
+    dragged = false
+    start = { id: event.pointerId, x: event.clientX, y: event.clientY }
+    el.setPointerCapture(event.pointerId)
+    el.classList.add('is-moving')
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('blur', cancel)
+  }
+  el.onpointermove = (event) => {
+    if (event.pointerId !== start?.id) return
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      const drop = update(event)
+      previewPosition(drop ? { lat: drop.lat, lon: drop.lng } : null)
+    })
+  }
+  el.onpointerup = (event) => {
+    if (event.pointerId !== start?.id) return
+    const drop = update(event)
+    cancel()
+    if (drop) place(drop.lat, drop.lng, drop.regionM)
+  }
+  el.onlostpointercapture = el.onpointercancel = cancel
+  return {
+    sync(view: ImmersiveViewSnapshot) {
+      marker.setLngLat([view.lon, view.lat])
+      if (!el.isConnected) marker.addTo(map)
+    },
+    cancel,
+    remove() {
+      cancel()
+      marker.remove()
+    },
+  }
 }
 
 /** Piecewise opacity for prototype 02 · Dégradé doux (`t` in 0..1 along radius). */
@@ -627,6 +756,18 @@ export function attachImmersiveMapDock(
   let active = false
   let destroyed = false
   let lastView: ImmersiveViewSnapshot | null = null
+  let dragPoint: { lat: number; lon: number } | null = null
+  let dragSky: Pick<DockSkyOverlay, 'rays' | 'target'> | undefined
+  const refreshDragSky = () => {
+    dragSky = dragPoint ? sky?.previewAt?.(dragPoint.lat, dragPoint.lon) : undefined
+  }
+  const overlayView = () => lastView && dragPoint ? { ...lastView, ...dragPoint } : lastView
+  const tripodHandle = createTripodHandle(map, () => lastView, opts.onPlaceRequest, (point) => {
+    if (!point && !dragPoint) return
+    dragPoint = point
+    refreshDragSky()
+    if (!destroyed) drawOverlays()
+  })
   let sky: DockSkyOverlay | null = null
   let coneDrag: { pointerId: number | 'mouse' | 'touch' } | null = null
   let suppressClickUntil = 0
@@ -984,7 +1125,7 @@ export function attachImmersiveMapDock(
   const coneRadiusM = (lat: number) => rayRadiusPx() * metersPerPixel(lat, map.getZoom())
 
   const drawOverlays = (force = false) => {
-    const view = lastView
+    const view = overlayView()
     if (!active || !view) return
     const radius = coneRadiusM(view.lat)
     const spanDeg = view.cylindrical ? view.hfovDeg : groundViewSpanDeg(
@@ -1018,6 +1159,7 @@ export function attachImmersiveMapDock(
     const tripodKey = `${view.lat.toFixed(6)}|${view.lon.toFixed(6)}`
     if (force || tripodKey !== lastTripodKey) {
       lastTripodKey = tripodKey
+      tripodHandle.sync(view)
       setSourceData(SRC_TRIPOD, {
         type: 'Feature',
         properties: {},
@@ -1161,11 +1303,46 @@ export function attachImmersiveMapDock(
     layoutTerrainLabel()
   }
 
+  let targetMarker: Marker | null = null
+  let targetKey = ''
+  const clearTarget = () => {
+    targetMarker?.remove()
+    targetMarker = null
+    targetKey = ''
+  }
+
+  const drawTarget = (view: ImmersiveViewSnapshot | null, target: DockSkyOverlay['target']) => {
+    if (!view || !target) return clearTarget()
+    const length = Math.round(rayRadiusPx() * (layout === 'mini' ? 0.85 : 1.15))
+    const key = [view.lon, view.lat, length, target.name, target.azimuthDeg, target.altitudeDeg < 0, !!dragPoint].join('|')
+    if (key === targetKey) return
+    targetKey = key
+    if (!targetMarker) {
+      const el = document.createElement('div')
+      el.className = 'map-dock-marker map-dock-target'
+      el.append(document.createElement('span'))
+      targetMarker = new Marker({ element: el, anchor: 'bottom' })
+        .setLngLat([view.lon, view.lat])
+        .addTo(map)
+    } else {
+      targetMarker.setLngLat([view.lon, view.lat])
+    }
+    const el = targetMarker.getElement()
+    el.style.height = length + 'px'
+    el.style.setProperty('--azimuth', target.azimuthDeg + 'deg')
+    el.classList.toggle('is-below', target.altitudeDeg < 0)
+    el.classList.toggle('is-aligning', !!dragPoint)
+    el.querySelector('span')!.dataset.name = target.name
+    el.setAttribute('aria-label', target.name + ' ' + target.azimuthDeg.toFixed(1) + '°')
+  }
+
   let lastRaysKey = ''
   const drawRays = (force = false) => {
     if (!active) return
-    const view = lastView
-    if (!view || !sky || layout === 'mini') {
+    const view = overlayView()
+    const directions = dragSky ?? sky
+    drawTarget(view, directions?.target)
+    if (!view || !sky || !directions || (layout === 'mini' && !dragPoint)) {
       if (lastRaysKey !== '') setSourceData(SRC_RAYS, EMPTY)
       lastRaysKey = ''
       clearTerrainLabel()
@@ -1179,7 +1356,8 @@ export function attachImmersiveMapDock(
       view.regionLat,
       view.regionLon,
       view.nearRadiusM,
-      sky.rays.map((r) => r.id).join(','),
+      !!dragPoint,
+      directions.rays.map((r) => r.id).join(','),
       sky.terrainLabel,
     ].join('|')
     if (!force && key === lastRaysKey) {
@@ -1188,8 +1366,15 @@ export function attachImmersiveMapDock(
     }
     lastRaysKey = key
     const features: Feature<LineString>[] = []
-    for (const ray of sky.rays) {
-      const tip = offsetLngLat(view.lat, view.lon, ray.azimuthDeg, radius * RAY_REACH[ray.reach])
+    // A peak may be well beyond the normal ray length. Extend the guides
+    // in screen space on this north-up Mercator map while aligning.
+    const origin = map.project([view.lon, view.lat])
+    const reach = Math.hypot(map.getContainer().clientWidth, map.getContainer().clientHeight)
+    for (const ray of directions.rays) {
+      const angle = ray.azimuthDeg * Math.PI / 180
+      const tip = dragPoint
+        ? map.unproject([origin.x + Math.sin(angle) * reach, origin.y - Math.cos(angle) * reach]).toArray()
+        : offsetLngLat(view.lat, view.lon, ray.azimuthDeg, radius * RAY_REACH[ray.reach])
       features.push({
         type: 'Feature',
         properties: {
@@ -1209,7 +1394,7 @@ export function attachImmersiveMapDock(
    * visible; the mini stays centered.
    */
   const follow = (view: ImmersiveViewSnapshot, moved: boolean) => {
-    if (!moved || coneDrag) return
+    if (!moved || coneDrag || dragPoint) return
     const c = map.getContainer()
     const w = c.clientWidth
     const h = c.clientHeight
@@ -1323,6 +1508,7 @@ export function attachImmersiveMapDock(
     // Stay covered while restoring globe (host may still be `.is-docked`).
     setDockLoading(true)
     clearTerrainLabel()
+    clearTarget()
     lastRaysKey = ''
     removeOverlayLayers()
     clearFreeZone()
@@ -1476,7 +1662,7 @@ export function attachImmersiveMapDock(
   const onClick = () => {
     if (!active) return
     if (performance.now() < suppressClickUntil) return
-    // Mini: left-click expands. Place is always right-click / long-press.
+    // A plain click still expands the mini.
     if (layout === 'mini') {
       opts.onExpandRequest()
     }
@@ -1598,6 +1784,7 @@ export function attachImmersiveMapDock(
     recenterOnTripod,
     setLayout: (next) => {
       if (next === layout) return
+      tripodHandle.cancel()
       const from = layout
       layout = next
       if (!active) return
@@ -1633,8 +1820,10 @@ export function attachImmersiveMapDock(
       }
     },
     setSkyOverlay: (next) => {
+      const raysChanged = sky?.rays !== next?.rays || sky?.terrainLabel !== next?.terrainLabel
       sky = next
-      drawRays(true)
+      refreshDragSky()
+      drawRays(raysChanged)
     },
     destroy: () => {
       destroyed = true
@@ -1644,6 +1833,7 @@ export function attachImmersiveMapDock(
       cancelReveal = null
       cancelReady()
       unsubscribe()
+      tripodHandle.remove()
       endConeDrag()
       if (yawRaf) window.cancelAnimationFrame(yawRaf)
       clearLongPress()
@@ -1657,6 +1847,7 @@ export function attachImmersiveMapDock(
       map.off('move', onMove)
       map.off('styledata', onStyleData)
       clearTerrainLabel()
+      clearTarget()
       canvas.removeEventListener('pointerdown', onCanvasPointerDown)
       canvas.removeEventListener('pointermove', onCanvasPointerMove)
       canvas.removeEventListener('pointerup', onCanvasPointerUp)

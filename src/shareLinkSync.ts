@@ -36,6 +36,7 @@ export function shareStateFromView(
   view: ImmersiveViewSnapshot,
   utcMs: number,
   map: ShareMapMode,
+  targetId?: string,
 ): ShareLinkState {
   return {
     lat: view.lat,
@@ -51,6 +52,7 @@ export function shareStateFromView(
     utcMs,
     focalMm: view.focalMm,
     map,
+    targetId,
   }
 }
 
@@ -68,6 +70,7 @@ export function useShareLinkUrlSync(opts: {
   enabled: boolean
   utcMs: number
   map: ShareMapMode
+  targetId?: string
 }): void {
   const latest = useRef(opts)
   useEffect(() => {
@@ -88,7 +91,8 @@ export function useShareLinkUrlSync(opts: {
       timerRef.current = 0
       const view = getImmersiveView()
       if (!view || !latest.current.enabled) return
-      const state = shareStateFromView(view, latest.current.utcMs, latest.current.map)
+      const { utcMs, map, targetId } = latest.current
+      const state = shareStateFromView(view, utcMs, map, targetId)
       replaceSearch(buildShareSearch(state, window.location.search))
     }
     const schedule = () => {
@@ -108,17 +112,17 @@ export function useShareLinkUrlSync(opts: {
 
   useEffect(() => {
     scheduleRef.current()
-  }, [opts.utcMs, opts.map])
+  }, [opts.utcMs, opts.map, opts.targetId])
 }
 
 export type ShareResult = 'shared' | 'copied' | 'cancelled' | 'failed'
 
 /** Absolute URL of the current immersive view, or null outside immersive. */
-export function currentShareUrl(utcMs: number, map: ShareMapMode): string | null {
+export function currentShareUrl(utcMs: number, map: ShareMapMode, targetId?: string): string | null {
   const view = getImmersiveView()
   if (!view) return null
   const search = buildShareSearch(
-    shareStateFromView(view, utcMs, map),
+    shareStateFromView(view, utcMs, map, targetId),
     window.location.search,
   )
   return `${window.location.origin}${window.location.pathname}${search}`

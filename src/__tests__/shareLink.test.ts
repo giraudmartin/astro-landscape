@@ -8,6 +8,17 @@ import {
 } from '../shareLink'
 
 describe('parseShareLink', () => {
+  it('shares the catalogue ID and drops it when the target is cleared', () => {
+    const site = { lat: 45, lon: 6 }
+    for (const targetId of ['dso:NGC0224', 'body:moon', 'gc:sgr-a', 'hyg:1.123456:-2.345678']) {
+      const url = buildShareSearch({ ...site, targetId }, '?debug=1&target=hip:1')
+      expect(parseShareLink(url)?.targetId).toBe(targetId)
+      expect(buildShareSearch(site, url)).not.toContain('target=')
+      expect(stripShareSearch(url)).toBe('?debug=1')
+    }
+    expect(parseShareLink('?at=45,6&target=invalid')).toEqual(site)
+  })
+
   it('keeps the requested projection in the URL while loading in free view', () => {
     const state = shareStateFromView({
       lat: 45, lon: 6, regionLat: 45, regionLon: 6, nearRadiusM: 5000,

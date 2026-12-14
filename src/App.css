@@ -356,6 +356,121 @@ body:has(.immersive--tlapse-playing) .map-host.is-docked--mini {
   display: none;
 }
 
+.map-tripod-handle {
+  width: 30px;
+  height: 30px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  border-radius: 50%;
+  z-index: 2;
+}
+
+@media (pointer: coarse) {
+  .map-tripod-handle { width: 44px; height: 44px; }
+}
+
+.map-tripod-handle:hover,
+.map-tripod-handle.is-moving {
+  box-shadow: inset 0 0 0 2px var(--ui-accent), 0 0 0 1px #101318aa;
+  background: #7de6b525;
+}
+
+.map-tripod-handle.is-moving { cursor: grabbing; }
+
+.map-tripod-preview {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  color: var(--ui-accent);
+}
+
+.map-tripod-preview.is-far { color: #ffce75; }
+.map-tripod-preview.is-invalid { color: #ffaaa6; }
+
+.map-tripod-preview > span,
+.map-tripod-handle::after {
+  position: absolute;
+  box-sizing: border-box;
+  width: 188px;
+  max-width: 100vw;
+  padding: 6px;
+  border-radius: 9px;
+  text-align: center;
+  font: 600 11px/1.35 system-ui, sans-serif;
+  background: #101318f2;
+  box-shadow: 0 2px 8px #0005;
+  transform: translateY(-50%);
+}
+
+@media (hover: hover) {
+  .map-tripod-handle:hover:not(.is-moving)::after {
+    content: attr(data-hint);
+    color: white;
+    pointer-events: none;
+    top: -22px;
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+}
+
+.map-dock-target {
+  pointer-events: none;
+  color: var(--curve-target);
+  z-index: 1;
+}
+
+.map-dock-target.is-aligning::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  bottom: 0;
+  height: 150vmax;
+  border-left: 2px dashed currentColor;
+  transform-origin: center bottom;
+  transform: rotate(var(--azimuth));
+  filter: drop-shadow(0 1px 1px #101318);
+}
+
+.map-dock-target > span {
+  position: absolute;
+  inset: 0 0 0 -1.5px;
+  width: 3px;
+  transform-origin: bottom center;
+  transform: rotate(var(--azimuth));
+  filter: drop-shadow(0 1px 2px #100815);
+}
+
+.map-dock-target > span::before {
+  content: '';
+  position: absolute;
+  inset: 0 -7px 10px;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 17px, 59% 13px, 59% 100%, 41% 100%, 41% 13px, 0 17px);
+}
+
+.map-dock-target.is-below > span::before {
+  opacity: 0.6;
+}
+
+.map-dock-target > span::after {
+  content: attr(data-name);
+  position: absolute;
+  left: 50%;
+  top: -18px;
+  transform: translate(-50%, -50%) rotate(calc(-1 * var(--azimuth)));
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #101018ed;
+  font: 700 12px/1.3 system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+.is-docked--mini .map-dock-target > span::after {
+  display: none;
+}
+
 /* Caption on the detailed-terrain circle — same glass as map dock toolbar. */
 .map-dock-terrain-label {
   margin: 10px;
@@ -11306,6 +11421,12 @@ button.ov-capsule:hover {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+}
+
+.celestial-target__titles {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .celestial-target__type {

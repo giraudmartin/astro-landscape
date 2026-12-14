@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { track } from './analytics/umami'
-import { type CelestialObject } from './celestialObjects'
+import { loadCelestialCatalog, SOLAR_SYSTEM_OBJECTS, type CelestialObject } from './celestialObjects'
 import {
   ImmersiveView,
   type ImmersiveFramingApi,
@@ -456,8 +456,23 @@ export default function App() {
     prevTimelineLonRef.current = timelineLon
     setDate(civilDateFromUtc(playheadUtcMsRef.current, timelineLon))
   }, [timelineLon])
-  const [selectedCelestial, setSelectedCelestial] =
-    useState<CelestialObject | null>(null)
+  // Keep the shared ID in the URL while the lazy catalogue is loading.
+  const [selection, setSelectedCelestial] = useState<CelestialObject | string | null>(() => {
+    const id = shareLink?.targetId
+    return id ? SOLAR_SYSTEM_OBJECTS.find((object) => object.id === id) ?? id : null
+  })
+  const selectedCelestial = typeof selection === 'string' ? null : selection
+  const targetId = typeof selection === 'string' ? selection : selection?.id
+  useEffect(() => {
+    if (typeof selection !== 'string') return
+    const resolve = (object: CelestialObject | null) => {
+      setSelectedCelestial((current) => current === selection ? object : current)
+    }
+    void loadCelestialCatalog().then(
+      (objects) => resolve(objects.find((object) => object.id === selection) ?? null),
+      () => resolve(null),
+    )
+  }, [selection])
   const [immersiveLook, setImmersiveLook] = useState<{
     bearingDeg: number
     pitchDeg: number
@@ -1267,8 +1282,9 @@ export default function App() {
   const mapShareMode: ShareMapMode =
     dockLayout === 'half' ? 'large' : (dockLayout ?? 'hidden')
   const dockSky = useDockSkyOverlay(
-    dockLayout === 'large' || dockLayout === 'half',
+    dockLayout,
     playheadUtcMs,
+    selectedCelestial,
   )
   const cycleMapDock = useCallback(() => {
     const next = withDesktopMapMode(
@@ -1371,10 +1387,11 @@ export default function App() {
     enabled: immersive,
     utcMs: playheadUtcMs,
     map: mapShareMode,
+    targetId,
   })
   const { message: toastMessage, show: showToast, clear: clearToast } = useAppToast()
   const shareCurrentView = useCallback(async () => {
-    const url = currentShareUrl(playheadUtcMsRef.current, mapShareMode)
+    const url = currentShareUrl(playheadUtcMsRef.current, mapShareMode, targetId)
     if (!url) return
     const result = await shareOrCopyUrl(url, {
       preferNativeShare: isPhone,
@@ -1383,7 +1400,7 @@ export default function App() {
     if (result === 'copied') showToast(t('immersive.share.copied'))
     else if (result === 'failed') showToast(t('immersive.share.failed'), 'error')
     track('share_link', { result })
-  }, [isPhone, t, showToast, mapShareMode])
+  }, [isPhone, t, showToast, mapShareMode, targetId])
   const wasImmersiveRef = useRef(false)
   useEffect(() => {
     if (immersive && !wasImmersiveRef.current) track('immersive_enter')

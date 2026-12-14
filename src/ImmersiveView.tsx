@@ -693,6 +693,9 @@ export function ImmersiveView({
   const skyUtcLiveRef = useRef(skyUtcMs)
   skyUtcLiveRef.current = skyUtcMs
   const [celestialSearchOpen, setCelestialSearchOpen] = useState(false)
+  const [targetMinimized, setTargetMinimized] = useState(false)
+  const restoreTarget = targetMinimized && selectedCelestial != null
+  const searchLabel = restoreTarget ? t('celestial.target.restore') : t('immersive.searchCelestial')
   /** Keep the view aimed at the selected target while the timeline moves. */
   const [targetLocked, setTargetLocked] = useState(false)
   const targetLockedRef = useRef(false)
@@ -4791,15 +4794,13 @@ export function ImmersiveView({
             }
             data-celestial-search-toggle=""
             aria-pressed={celestialSearchOpen}
-            aria-expanded={celestialSearchOpen}
-            aria-label={t('immersive.searchCelestial')}
-            title={t('immersive.searchCelestial')}
+            aria-expanded={celestialSearchOpen || (!!selectedCelestial && !targetMinimized)}
+            aria-label={searchLabel}
+            title={searchLabel}
             onClick={() => {
-              setCelestialSearchOpen((v) => {
-                const next = !v
-                if (next) openImmersiveScenePanel(null)
-                return next
-              })
+              if (!celestialSearchOpen) openImmersiveScenePanel(null)
+              if (restoreTarget) setTargetMinimized(false)
+              else setCelestialSearchOpen(!celestialSearchOpen)
             }}
           >
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
@@ -4826,7 +4827,7 @@ export function ImmersiveView({
             selectedId={selectedCelestial?.id ?? null}
             onSelect={onSelectCelestial}
           />
-          {selectedCelestial ? (
+          {selectedCelestial && !targetMinimized && !celestialSearchOpen ? (
             <CelestialTargetCard
               object={selectedCelestial}
               date={date}
@@ -4836,6 +4837,7 @@ export function ImmersiveView({
               elevationM={observerElevation}
               canCenter
               targetLocked={targetLocked}
+              onMinimize={() => setTargetMinimized(true)}
               onClose={() => onSelectCelestial(null)}
               onToggleTargetLock={() => {
                 if (targetLocked) {

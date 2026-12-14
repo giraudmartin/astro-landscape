@@ -8,7 +8,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { civilClockFromUtc, civilDateFromUtc } from './celestial'
 import { useT } from './i18n'
-import type { DockRaySpec, DockSkyOverlay } from './immersiveMapDock'
+import { celestialObjectDisplayName, objectHorizontalAt, type CelestialObject } from './celestialObjects'
+import type { DockRaySpec, DockSkyOverlay, MapDockLayout } from './immersiveMapDock'
 import {
   flatCrossings,
   reliefCrossingUtcMs,
@@ -67,13 +68,19 @@ function siteKey(site: ObserverSite, date: string): string {
   return `${date}|${site.lat.toFixed(5)}|${site.lon.toFixed(5)}|${Math.round(site.elevationM)}`
 }
 
-export function useDockSkyOverlay(enabled: boolean, utcMs: number): DockSkyOverlay | null {
+export function useDockSkyOverlay(
+  layout: MapDockLayout | null,
+  utcMs: number,
+  selected: CelestialObject | null,
+): DockSkyOverlay | null {
   const t = useT()
+  const expanded = layout === 'large' || layout === 'half'
+  const enabled = layout != null
   const site = useSyncExternalStore(
     enabled ? subscribeImmersiveView : noSubscribe,
     enabled ? readSite : noSite,
   )
-  const date = site ? civilDateFromUtc(utcMs, site.lon) : null
+  const date = expanded && site ? civilDateFromUtc(utcMs, site.lon) : null
   const key = site && date ? siteKey(site, date) : ''
   const crossings = useMemo(
     () => (site && date ? flatCrossings(date, site) : []),
@@ -115,8 +122,8 @@ export function useDockSkyOverlay(enabled: boolean, utcMs: number): DockSkyOverl
 
   const liveMinute = Math.floor(utcMs / 60_000)
 
-  return useMemo(() => {
-    if (!site) return null
+  const sky = useMemo(() => {
+    if (!site || !expanded) return null
     const clock = (ms: number) => civilClockFromUtc(ms, site.lon).slice(0, 5)
     const bodyName = (body: DockSkyBody) => t(`immersive.mapDock.body.${body}`)
     const currentRelief = relief?.key === key ? relief : null
@@ -171,5 +178,48 @@ export function useDockSkyOverlay(enabled: boolean, utcMs: number): DockSkyOverl
       })
     }
     return { rays, terrainLabel: t('immersive.mapDock.detailLimit') }
-  }, [site, crossings, relief, key, liveMinute, t])
+  }, [site, expanded, crossings, relief, key, liveMinute, t])
+
+  const targetTime = selected ? utcMs : liveMinute * 60_000
+  return useMemo(() => {
+    if (!site) return null
+    const targetAt = ({ lat, lon, elevationM }: ObserverSite) => {
+      if (!selected) return
+      const pos = objectHorizontalAt(selected, lat, lon, elevationM, targetTime)
+      if (pos && Number.isFinite(pos.azimuthDeg)) {
+        return { ...pos, name: celestialObjectDisplayName(selected) }
+      }
+    }
+    return {
+      rays: sky?.rays ?? [],
+      terrainLabel: sky?.terrainLabel ?? '',
+      target: targetAt(site),
+      // Only directions during drag. The loaded DEM profile still belongs
+      // to the original site, so relief times must wait for the actual move.
+      previewAt(lat: number, lon: number) {
+        const point = { lat, lon, elevationM: site.elevationM }
+        const day = civilDateFromUtc(targetTime, lon)
+        const rays: DockRaySpec[] = flatCrossings(day, point).map((crossing) => ({
+          id: crossingId(crossing),
+          azimuthDeg: crossing.azimuthDeg,
+          reach: 'event',
+          color: BODY_COLOR[crossing.body],
+          label: [],
+        }))
+        for (const body of LIVE_BODIES) {
+          const pos = skyPositionAt(body, point, liveMinute * 60_000)
+          rays.push({
+            id: body + '-now',
+            azimuthDeg: pos.azimuthDeg,
+            reach: 'live',
+            color: BODY_COLOR[body],
+            dashed: true,
+            faded: pos.altitudeDeg < 0,
+            label: [],
+          })
+        }
+        return { rays, target: targetAt(point) }
+      },
+    }
+  }, [site, sky, selected, targetTime, liveMinute])
 }

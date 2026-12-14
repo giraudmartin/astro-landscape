@@ -758,6 +758,10 @@ export const en = {
       aimHandle: 'Aim the view',
       hint: 'Right-click to place the tripod · drag the cone to aim',
       hintTouch: 'Long-press to place the tripod · drag the cone to aim',
+      dragTripod: 'Drag to move the tripod',
+      dropTripod: 'Release to place',
+      dropFar: 'Terrain reload required',
+      cancelDrop: 'Move cancelled',
       teleportLoading: 'Loading terrain at the chosen point',
       confirmFarTitle: 'Leave the detailed terrain?',
       confirmFarMsg:
@@ -1177,7 +1181,9 @@ export const en = {
     },
     target: {
       aria: 'Selected object',
-      close: 'Close card',
+      close: 'Clear target',
+      minimize: 'Minimize card',
+      restore: 'Show target card',
       mag: 'Magnitude',
       constellation: 'Constellation',
       azimuth: 'Azimuth',

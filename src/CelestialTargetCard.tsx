@@ -22,6 +22,7 @@ type CelestialTargetCardProps = {
   onToggleTargetLock: () => void
   onCenter: () => void
   onClose: () => void
+  onMinimize: () => void
 }
 
 function formatDeg(value: number, digits = 1): string {
@@ -101,6 +102,7 @@ export function CelestialTargetCard({
   onToggleTargetLock,
   onCenter,
   onClose,
+  onMinimize,
 }: CelestialTargetCardProps) {
   const t = useT()
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
@@ -135,7 +137,19 @@ export function CelestialTargetCard({
         <button
           type="button"
           className="celestial-target__close"
+          aria-label={t('celestial.target.minimize')}
+          title={t('celestial.target.minimize')}
+          onClick={onMinimize}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d="M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="celestial-target__close"
           aria-label={t('celestial.target.close')}
+          title={t('celestial.target.close')}
           onClick={onClose}
         >
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">

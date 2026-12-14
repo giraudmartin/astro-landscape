@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type MutableRefObject,
   type ReactNode,
 } from 'react'
@@ -129,7 +130,10 @@ import type { PanoStripView } from './panoStripView'
 import type { ConstellationAltAz } from './constellationHtmlLabels'
 import { createCelestialTargetSkyMarker } from './celestialTargetSkyMarker'
 import { createLandscapeOverlay } from './landscapeOverlay'
-import { getLandscapeTarget, subscribeLandscapeTarget, unlockLandscape } from './landscapeTarget'
+import { getLandscapeTarget, setLandscapeTarget, subscribeLandscapeTarget, unlockLandscape } from './landscapeTarget'
+import { LandscapeMenu } from './LandscapeMenu'
+import { AlignmentFinder } from './AlignmentFinder'
+import { sampleAlignmentHorizon, type AlignmentSite } from './alignmentSearch'
 import {
   compositionGuideLabel,
   nextCompositionGuideMode,
@@ -697,6 +701,8 @@ export function ImmersiveView({
   skyUtcLiveRef.current = skyUtcMs
   const [celestialSearchOpen, setCelestialSearchOpen] = useState(false)
   const [targetMinimized, setTargetMinimized] = useState(false)
+  const landmark = useSyncExternalStore(subscribeLandscapeTarget, getLandscapeTarget)
+  const [finding, setFinding] = useState(false)
   const restoreTarget = targetMinimized && selectedCelestial != null
   const searchLabel = restoreTarget ? t('celestial.target.restore') : t('immersive.searchCelestial')
   /** Keep the view aimed at the selected target while the timeline moves. */
@@ -1183,6 +1189,7 @@ export function ImmersiveView({
   })
 
   const apiRef = useRef<{
+    alignmentSite: (tolerance: number, signal: AbortSignal) => Promise<AlignmentSite | null>
     setLook: (yaw: number, pitch: number, rollDeg?: number) => void
     setSkyUtc: (utcMs: number) => void
     setStageFov: (vfovDeg: number) => void
@@ -2761,9 +2768,13 @@ export function ImmersiveView({
      * Far: jump the dock tripod immediately and reload behind the immersive
      * loader. Silent region preload stays for walking only — a user click
      * must not look idle for several seconds with only a map pill.
+     *
+     * Gate on `activeTerrain` only (not `.ready`): the preview is already
+     * explorable and the dock is live; requiring full refine made "Go there"
+     * no-op (dialog closed, pin stuck) until far rings finished.
      */
     const teleportTo = (lat: number, lon: number): TeleportOutcome => {
-      if (disposed || preparing || !activeTerrain?.ready) return 'ignored'
+      if (disposed || preparing || !activeTerrain) return 'ignored'
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'ignored'
       const dLon = ((((lon - origin.lon) % 360) + 540) % 360) - 180
       const x = dLon * 111320 * Math.cos((origin.lat * Math.PI) / 180)
@@ -3168,6 +3179,30 @@ export function ImmersiveView({
     }
 
     apiRef.current = {
+      alignmentSite: async (tolerance, signal) => {
+        const d = landscape.direction()
+        const sample = groundYAt
+        if (!d || !sample || preparing || !activeTerrain?.ready) return null
+        const eye = camera.position.clone()
+        const foreground = sampleAlignmentHorizon(sample, eye, d.az, d.meters, d.meters)
+        const horizons: number[] = []
+        const steps = 2 * Math.ceil(tolerance / 0.05)
+        let lastYield = performance.now()
+        for (let i = 0; i <= steps; i++) {
+          if (performance.now() - lastYield > 6) {
+            await new Promise(resolve => setTimeout(resolve, 0))
+            lastYield = performance.now()
+          }
+          if (signal.aborted || disposed || groundYAt !== sample || !eye.equals(camera.position)) return null
+          const az = d.az + (2 * i / steps - 1) * tolerance
+          horizons.push(sampleAlignmentHorizon(sample, eye, az, d.meters, FAR_TERRAIN_RADIUS_M))
+        }
+        return {
+          ...siteAt(eye.x, eye.z), elevationM: eyeGroundElevMsl + eyeHeightRef.current,
+          az: d.az, alt: d.alt, meters: d.meters, horizons,
+          foregroundBlocked: foreground > d.alt + 0.01,
+        }
+      },
       setLook: (nextYaw, nextPitch, nextRoll = 0) => {
         yaw = ((nextYaw % 360) + 360) % 360
         pitch = Math.max(LOOK_PITCH_MIN, Math.min(LOOK_PITCH_MAX, nextPitch))
@@ -3485,14 +3520,14 @@ export function ImmersiveView({
       }
       const viewW = host.clientWidth
       const viewH = host.clientHeight
+      const eyeSite = siteAt(camera.position.x, camera.position.z)
       if (stripView) {
         targetSkyMarker.updateStrip({
           view: stripView,
           canvasWidth: viewW,
           canvasHeight: viewH,
-          lat: origin.lat,
-          lon: origin.lon,
-          elevationM: sceneGroundElevM,
+          ...eyeSite,
+          elevationM: eyeGroundElevMsl + eyeHeightRef.current,
           utcMs: utc,
         })
         return
@@ -3503,9 +3538,8 @@ export function ImmersiveView({
         stageVfovDeg: stage,
         canvasWidth: viewW,
         canvasHeight: viewH,
-        lat: origin.lat,
-        lon: origin.lon,
-        elevationM: sceneGroundElevM,
+        ...eyeSite,
+        elevationM: eyeGroundElevMsl + eyeHeightRef.current,
         utcMs: utc,
         terrainOccluded: (sampleOrigin, dir, maxDist) => {
           if (!groundYAt) return false
@@ -4392,6 +4426,8 @@ export function ImmersiveView({
   const haloPending = !flatTerrain && localHalo.enabled && haloProgress !== null
   const domeLoading = terrainUnlocked && !loaderVisible && !sceneFailure &&
     (haloPending || (profileLoading && lightPollutionAmount > 0))
+  const openFinder = selectedCelestial && landmark && onSkyUtcChange && !timelapsePreviewActive
+    ? () => setFinding(true) : undefined
 
   return (
     <div
@@ -4408,6 +4444,23 @@ export function ImmersiveView({
         .filter(Boolean)
         .join(' ')}
     >
+      {active && <LandscapeMenu onFind={openFinder} />}
+      {active && openFinder && selectedCelestial && landmark && (
+        <AlignmentFinder
+          key={[selectedCelestial.id, landmark.lat, landmark.lon, observerLat, observerLon, eyeHeightM].join('|')}
+          open={finding} object={selectedCelestial} utcMs={skyUtcMs} lon={observerLon}
+          flat={flatTerrain}
+          getSite={(tolerance, signal) => apiRef.current?.alignmentSite(tolerance, signal) ?? Promise.resolve(null)}
+          onClose={() => setFinding(false)}
+          onPreview={(utc) => {
+            setFinding(false)
+            setTargetMinimized(true)
+            setCelestialSearchOpen(false)
+            setLandscapeTarget({ ...landmark, locked: true })
+            onSkyUtcChange?.(utc)
+          }}
+        />
+      )}
       <div
         className={
           previewRotQuarter === 0
@@ -4868,6 +4921,7 @@ export function ImmersiveView({
               canCenter
               targetLocked={targetLocked}
               onMinimize={() => setTargetMinimized(true)}
+              onFind={openFinder}
               onClose={() => onSelectCelestial(null)}
               onToggleTargetLock={() => {
                 if (targetLocked) {

@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from './i18n'
-import { CompactCloseIcon, FrameLockIcon } from './psIcons'
+import { CalendarIcon, CompactCloseIcon, FrameLockIcon } from './psIcons'
 import { useMatchMedia } from './useMatchMedia'
 import { useSwipeToDismiss } from './useSwipeToDismiss'
 import {
   getLandscapeTarget, landscapeMenus, setLandscapeTarget, type LandscapeMenuRequest,
 } from './landscapeTarget'
 
-export function LandscapeMenu() {
+export function LandscapeMenu({ onFind }: { onFind?: () => void }) {
   const t = useT()
   const ref = useRef<HTMLDialogElement>(null)
   const [menu, setMenu] = useState<LandscapeMenuRequest | null>(null)
@@ -91,6 +91,7 @@ export function LandscapeMenu() {
           <rect x="5" y="3" width="13" height="8" rx="2" /><circle cx="12" cy="7" r="2" />
           <path d="M12 11v10m0-10-7 10m7-10 7 10" />
         </svg>, t('landscape.move'), moveTripod)}
+      {menu.existing && onFind && action(<CalendarIcon />, t('alignment.title'), onFind)}
       {current && menu.existing && action(<FrameLockIcon size={18} open={current.locked} />,
         t(current.locked ? 'landscape.unlock' : 'landscape.lock'),
         () => setLandscapeTarget({ ...current, locked: !current.locked }), 'is-primary')}

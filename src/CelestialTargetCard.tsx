@@ -8,6 +8,7 @@ import {
   type CelestialObject,
 } from './celestialObjects'
 import { useT } from './i18n'
+import { CalendarIcon } from './psIcons'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 
 type CelestialTargetCardProps = {
@@ -23,6 +24,7 @@ type CelestialTargetCardProps = {
   onCenter: () => void
   onClose: () => void
   onMinimize: () => void
+  onFind?: () => void
 }
 
 function formatDeg(value: number, digits = 1): string {
@@ -103,6 +105,7 @@ export function CelestialTargetCard({
   onCenter,
   onClose,
   onMinimize,
+  onFind,
 }: CelestialTargetCardProps) {
   const t = useT()
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
@@ -277,6 +280,9 @@ export function CelestialTargetCard({
           {t('celestial.target.center')}
         </button>
       </div>
+      {onFind && <button type="button" className="alignment-open" onClick={onFind}>
+        <CalendarIcon />{t('alignment.title')}
+      </button>}
     </aside>
   )
 

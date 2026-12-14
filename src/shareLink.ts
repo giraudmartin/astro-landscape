@@ -197,7 +197,13 @@ export function buildShareSearch(
   if (state.projection != null && state.projection !== SHARE_DEFAULT_PROJECTION) {
     params.set('proj', state.projection)
   }
-  if (state.utcMs != null) params.set('t', formatShareUtc(state.utcMs))
+  if (state.utcMs != null) {
+    // A sub-minute shift can put the object outside the alignment tolerance.
+    const time = state.landmark && state.targetId && state.utcMs % 60_000
+      ? new Date(state.utcMs).toISOString().slice(0, 19) + 'Z'
+      : formatShareUtc(state.utcMs)
+    params.set('t', time)
+  }
   if (state.targetId) params.set('target', state.targetId)
   if (state.landmark) {
     params.set('landmark', [state.landmark.lat, state.landmark.lon].map(n => trimNumber(n, 6)).join(','))

@@ -4,6 +4,23 @@
  * Placeholders use `{name}` (see ../translate.ts).
  */
 export const fr = {
+  alignment: {
+    title: 'Trouver un alignement',
+    from: 'À partir du', range: 'Période', days: 'jours', custom: 'Personnalisée', until: 'Jusqu’au',
+    light: 'Lumière', any: 'Toutes les heures', night: 'Nuit astronomique (Soleil ≤ −18°)',
+    dark: 'Soleil sous −6°', blue: 'Heure bleue (−8° à −4°)',
+    horizontal: 'Azimut ± (°)', offset: 'Au-dessus (°)', vertical: 'Hauteur ± (°)',
+    note: 'Hauteur du centre de l’astre par rapport au point visé. Le relief est pris en compte, sans météo ni luminosité de la Lune.',
+    flat: 'Terrain plat actif. Les montagnes ne sont pas prises en compte.',
+    search: 'Rechercher les passages', results: 'Passages', local: 'Heure locale', sun: 'Soleil',
+    preview: 'Sélectionne un passage pour régler l’heure et verrouiller la vue sur le point terrestre.',
+    more: 'Afficher la suite',
+    empty: 'Aucun passage visible. Essaie une autre hauteur, une tolérance plus large ou une autre période.',
+    terrain: 'Relief indisponible. Attends la fin du chargement ou choisis un point dans le relief chargé.',
+    blocked: 'Le relief masque le point terrestre depuis ce trépied. Déplace le trépied ou vise une crête visible.',
+    dates: 'Choisis une période de 1 à 366 jours.',
+    failed: 'Le calcul a échoué. Relance la recherche.',
+  },
   landscape: {
     title: 'Cible terrestre',
     point: 'Point sur le terrain',
@@ -111,6 +128,7 @@ export const fr = {
       viirs: 'Bortle / zenith SQM (VIIRS)',
       blackMarble: 'Pollution lumineuse (Black Marble)',
       milkyWay: 'Voie lactée',
+      esoM33: 'Galaxie du Triangle (M33) · ESO',
       mapterhorn: 'Relief (Mapterhorn)',
       esri: 'Imagerie satellite',
       osm: 'Plan / recherche d’adresses',

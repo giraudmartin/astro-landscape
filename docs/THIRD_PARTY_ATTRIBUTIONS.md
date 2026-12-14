@@ -44,6 +44,12 @@ Celestial catalog build notes: `public/catalogs/ATTRIBUTION.md`.
 - **Enhancement**: Additional nebulae composited from Martin Giraud photographs onto the NASA linear HDR master.
 - **Terms**: NASA Earth science data — attribute NASA; do **not** imply NASA endorsement.
 
+## Triangulum Galaxy (M33) · ESO
+
+[VST snaps a very detailed view of the Triangulum Galaxy (eso1424a)](https://www.eso.org/public/images/eso1424a/) by ESO is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The 32K layers use the ESO publication TIFF, reprojected from its embedded astrometry to the NASA J2000 equirectangular frame and converted to linear RGB. The reduced-star layer also attenuates point sources and feathers the edges. When publishing the composite, keep the full credit “ESO” visibly associated with M33 and link to the source and licence per the [ESO usage guidelines](https://www.eso.org/public/outreach/copyright/).
+
 ## Mapterhorn
 
 - Terrain DEM tiles — see [Mapterhorn attribution](https://mapterhorn.com/attribution).

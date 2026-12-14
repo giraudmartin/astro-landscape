@@ -82,7 +82,11 @@ export function ConfirmCard({
                     : 'spot-save-card__delete spot-save-card__delete--solid'
                 }
                 autoFocus
-                onClick={onConfirm}
+                onClick={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  onConfirm()
+                }}
               >
                 {confirmLabel ?? t('common.delete')}
               </button>

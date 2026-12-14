@@ -2,6 +2,23 @@ import type { Messages } from './types'
 
 /** English message catalog — same key tree as `fr.ts`. */
 export const en = {
+  alignment: {
+    title: 'Find an alignment',
+    from: 'Start date', range: 'Period', days: 'days', custom: 'Custom', until: 'End date',
+    light: 'Light', any: 'Any time', night: 'Astronomical night (Sun ≤ −18°)',
+    dark: 'Sun below −6°', blue: 'Blue hour (−8° to −4°)',
+    horizontal: 'Azimuth ± (°)', offset: 'Above point (°)', vertical: 'Height ± (°)',
+    note: 'Height of the object’s centre above the landscape target. Terrain is included. Weather and moonlight are not considered.',
+    flat: 'Flat terrain is active. Mountains are excluded.',
+    search: 'Search for passes', results: 'Passes', local: 'Local time', sun: 'Sun',
+    preview: 'Select a pass to set the time and lock the view on the landscape target.',
+    more: 'Show more',
+    empty: 'No visible passes. Try a different height, wider tolerance or another period.',
+    terrain: 'Terrain unavailable. Wait for loading to finish or select a point within the loaded terrain.',
+    blocked: 'Terrain hides the landscape target from this tripod. Move the tripod or choose a visible ridge.',
+    dates: 'Choose a period of 1 to 366 days.',
+    failed: 'Calculation failed. Try searching again.',
+  },
   landscape: {
     title: 'Landscape target',
     point: 'Terrain point',
@@ -109,6 +126,7 @@ export const en = {
       viirs: 'Bortle / zenith SQM (VIIRS)',
       blackMarble: 'Light pollution (Black Marble)',
       milkyWay: 'Milky Way',
+      esoM33: 'Triangulum Galaxy (M33) · ESO',
       mapterhorn: 'Terrain (Mapterhorn)',
       esri: 'Satellite imagery',
       osm: 'Basemap / address search',

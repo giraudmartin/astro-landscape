@@ -104,7 +104,6 @@ import {
 } from './qaTestHooks'
 import { useLocale } from './i18n'
 import { useDockSkyOverlay } from './useDockSkyOverlay'
-import { LandscapeMenu } from './LandscapeMenu'
 import { setLandscapeTarget } from './landscapeTarget'
 import { AppToast } from './AppToast'
 import { useAppToast } from './useAppToast'
@@ -441,8 +440,7 @@ export default function App() {
   )
   /** Wall-clock UTC (minute floor) — never a fixed 18:00, or globe/map disagree with “now”. */
   const [playheadUtcMs, setPlayheadUtcMs] = useState(() => {
-    const now = shareLink?.utcMs ?? Date.now()
-    return Math.floor(now / 60_000) * 60_000
+    return shareLink?.utcMs ?? Math.floor(Date.now() / 60_000) * 60_000
   })
   const [scrubbingMapTime, setScrubbingMapTime] = useState(false)
   const [mapPreviewTime, setMapPreviewTime] = useState(playheadUtcMs)
@@ -2034,7 +2032,6 @@ export default function App() {
         onCancel={onTerrainQualityCancel}
       />
 
-      {immersive && <LandscapeMenu />}
       {teleportConfirm && immersive ? (
         <ConfirmCard
           title={t('immersive.mapDock.confirmFarTitle')}
@@ -2047,8 +2044,13 @@ export default function App() {
           tone="primary"
           onConfirm={() => {
             const target = teleportConfirm
-            setTeleportConfirm(null)
-            getImmersiveCommands()?.teleportTo(target.lat, target.lon)
+            if (!target) return
+            const outcome = getImmersiveCommands()?.teleportTo(target.lat, target.lon)
+            // Only dismiss when the scene accepted the jump. Closing on
+            // `ignored` left the pin stuck with no loader (user had to retry).
+            if (outcome === 'moved' || outcome === 'loading') {
+              setTeleportConfirm(null)
+            }
           }}
           onClose={() => setTeleportConfirm(null)}
         />

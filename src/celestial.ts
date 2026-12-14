@@ -9,6 +9,8 @@ import {
   SearchRiseSet,
 } from 'astronomy-engine'
 import { t } from './i18n'
+import { sunAltitudeDegAt } from './solarPosition'
+export { sunAltitudeDegAt, sunPositionAt } from './solarPosition'
 
 export type LightingBand = 'night' | 'day' | 'near_sunset' | 'near_sunrise'
 
@@ -109,28 +111,6 @@ export function shiftIsoDate(isoDate: string, deltaDays: number): string | null 
     Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + deltaDays),
   )
   return next.toISOString().slice(0, 10)
-}
-
-export function sunAltitudeDegAt(
-  lat: number,
-  lon: number,
-  elevationM: number,
-  utcMs: number,
-): number {
-  return sunPositionAt(lat, lon, elevationM, utcMs).altitudeDeg
-}
-
-export function sunPositionAt(
-  lat: number,
-  lon: number,
-  elevationM: number,
-  utcMs: number,
-): { altitudeDeg: number; azimuthDeg: number } {
-  const observer = new Observer(lat, lon, elevationM / 1000)
-  const at = new Date(utcMs)
-  const eq = Equator(Body.Sun, at, observer, true, true)
-  const horiz = Horizon(at, observer, eq.ra, eq.dec)
-  return { altitudeDeg: horiz.altitude, azimuthDeg: horiz.azimuth }
 }
 
 function isMorningCivil(utcMs: number, lon: number): boolean {

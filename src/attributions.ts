@@ -9,6 +9,7 @@ export type AttributionEntry = {
   /** Licence / credit line — kept in the original (English) legal wording. */
   credit: string
   url?: string
+  license?: { name: string; url: string }
 }
 
 export const APP_ATTRIBUTIONS: readonly AttributionEntry[] = [
@@ -53,6 +54,14 @@ export const APP_ATTRIBUTIONS: readonly AttributionEntry[] = [
     credit:
       'Immersive Milky Way backdrop based on NASA SVS #4851 (All-Sky Milky Way Mosaic / Gaia + MSS). Enhanced with additional nebulae from Martin Giraud photographs. NASA Earth science data — attribute NASA; do not imply NASA endorsement.',
     url: 'https://svs.gsfc.nasa.gov/4851/',
+  },
+  {
+    id: 'eso-m33',
+    nameKey: 'settings.attr.esoM33',
+    credit:
+      'ESO. VST snaps a very detailed view of the Triangulum Galaxy (eso1424a). Reprojected to the J2000 sky map and converted to linear RGB. The reduced-star version also attenuates point sources and softens the edges.',
+    url: 'https://www.eso.org/public/images/eso1424a/',
+    license: { name: 'CC BY 4.0', url: 'https://creativecommons.org/licenses/by/4.0/' },
   },
   {
     id: 'mapterhorn',

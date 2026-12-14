@@ -13,6 +13,8 @@ describe('parseShareLink', () => {
     const landmark = { lat: -39.296123, lon: 174.06412 }
     const url = buildShareSearch({ ...site, landmark })
     expect(parseShareLink(url)).toEqual({ ...site, landmark })
+    const utcMs = Date.UTC(2026, 9, 17, 11, 23, 53)
+    expect(parseShareLink(buildShareSearch({ ...site, landmark, utcMs }))?.utcMs).toBe(utcMs)
     expect(parseShareLink(buildShareSearch(site, url))).toEqual(site)
     expect(parseShareLink('?at=45,6&landmark=91,20')?.landmark).toBeUndefined()
     expect(stripShareSearch(url)).toBe('')

@@ -527,6 +527,11 @@ export function MapSettingsPanel() {
                                   {entry.url.replace(/^https?:\/\//, '')}
                                 </a>
                               ) : null}
+                              {entry.license && (
+                                <a href={entry.license.url} target="_blank" rel="noreferrer noopener">
+                                  {entry.license.name}
+                                </a>
+                              )}
                             </div>
                           </details>
                         ))}

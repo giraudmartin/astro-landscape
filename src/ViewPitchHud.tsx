@@ -58,7 +58,11 @@ export const ViewPitchHud = memo(function ViewPitchHud(props: ViewPitchHudProps)
       <div className="moon-preview-pitch-tape__window" style={{ height: windowH }}>
         <div className="moon-preview-pitch-tape__track" style={{ top: '50%' }}>
           {ticks.map(({ value, top, kind }) => (
-            <span key={value} className={'moon-preview-pitch-tape__mark is-' + kind} style={{ top }}>
+            <span
+              key={value}
+              className={`moon-preview-pitch-tape__mark is-${kind}${kind !== 'minor' && !Number.isInteger(value) ? ' is-fractional' : ''}`}
+              style={{ top }}
+            >
               <i />
               {kind !== 'minor' && <em>{value > 0 ? '+' : ''}{value}</em>}
             </span>

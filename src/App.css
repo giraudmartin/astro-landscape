@@ -9760,7 +9760,7 @@ html[data-qa-hide-chrome='1'] .render-diag {
 
 .moon-preview-pitch-tape__window {
   position: relative;
-  width: 50px;
+  width: 28px;
   overflow: hidden;
   border: 1px solid rgba(232, 234, 237, 0.22);
   border-radius: 8px;
@@ -9778,10 +9778,11 @@ html[data-qa-hide-chrome='1'] .render-diag {
 .moon-preview-pitch-tape__mark {
   position: absolute;
   left: 2px;
+  right: 1px;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   transform: translateY(-50%);
   color: #94a3b8;
   font-size: 0.58rem;
@@ -9800,6 +9801,16 @@ html[data-qa-hide-chrome='1'] .render-diag {
   font-style: normal;
   font-size: 0.58rem;
   font-variant-numeric: tabular-nums;
+}
+
+/* At high zoom a signed decimal needs the full width of the tape. */
+.moon-preview-pitch-tape__mark.is-fractional i {
+  display: none;
+}
+
+.moon-preview-pitch-tape__mark.is-fractional em {
+  transform: scaleX(0.74);
+  transform-origin: left;
 }
 
 .moon-preview-pitch-tape__mark.is-minor i {

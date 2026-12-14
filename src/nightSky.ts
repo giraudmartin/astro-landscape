@@ -6,7 +6,7 @@ import {
   createConstellationHtmlLabels,
   type ConstellationAltAz,
 } from './constellationHtmlLabels'
-import { createHorizonAzimuthGrid } from './horizonAzimuthGrid'
+import { createSkyGrid } from './skyGrid'
 import { requestRender } from './renderInvalidation'
 import {
   createNasaSkyTileLayer,
@@ -185,8 +185,8 @@ export function createNightSky(opts?: {
   root.add(celestialLayers)
 
   // Horizon-fixed (does NOT rotate with J2000 celestial layers).
-  const azimuthGrid = createHorizonAzimuthGrid()
-  root.add(azimuthGrid.root)
+  const azimuthGrid = createSkyGrid(CELESTIAL_SKY_DISTANCE_M * 0.988, false)
+  root.add(azimuthGrid.lines)
 
   const vectorLayers = createCelestialVectorLayers(CELESTIAL_SKY_DISTANCE_M)
   // After atmosphere (renderOrder 10). Celestial radius is beyond all DEM
@@ -352,7 +352,7 @@ export function createNightSky(opts?: {
   return {
     root,
     vectors: vectorLayers,
-    horizonLines: azimuthGrid.lines,
+    horizonLines: [azimuthGrid.lines],
     celestialRotation: celestialLayers.quaternion,
     constellationAltAz: () => htmlLabels?.readAltAz(celestialLayers) ?? [],
     update: ({
@@ -443,7 +443,7 @@ export function createNightSky(opts?: {
       vectorLayers.setStarsVisible(nightOn)
       const constellationsOn = nightOn && showConstellations
       vectorLayers.setConstellationsVisible(constellationsOn)
-      vectorLayers.setGridVisible(nightOn && showCelestialGrid)
+      vectorLayers.setGridVisible(showCelestialGrid)
 
       if (htmlLabels) {
         const showLabels = projectLabels && constellationsOn
@@ -463,10 +463,14 @@ export function createNightSky(opts?: {
         }
       }
 
-      // Local alt/az grid: useful day & night; dim a bit under bright sky.
-      const azOn = showAzimuthGrid
-      azimuthGrid.setVisible(azOn)
-      azimuthGrid.setOpacity(azOn ? 0.55 + deepNight * 0.45 : 0)
+      azimuthGrid.lines.visible = showAzimuthGrid
+      const gridView = {
+        camera, fov: stageFov, host: opts?.labelHost, strip: !projectLabels,
+        width: viewSize?.width || 1024, height: viewSize?.height || 768,
+        occupied: [], occluded: terrainOccluded,
+      }
+      vectorLayers.updateGrid(gridView)
+      azimuthGrid.update(gridView)
 
       milkyWayAmountUniform.value = showMilkyWay ? 1 : 0
       if (milkyManifest) remountMilkyFolder(MILKY_WAY_TILE_LAYER)

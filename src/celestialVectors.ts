@@ -1,3 +1,4 @@
+import { createSkyGrid } from './skyGrid'
 import * as THREE from 'three'
 import {
   STEL_FRAGMENT_GLSL,
@@ -116,6 +117,7 @@ export function starGlowMulForFov(fovYDeg: number): number {
 export type CelestialVectorLayerHandle = {
   root: THREE.Group
   points: THREE.Points
+  updateGrid: ReturnType<typeof createSkyGrid>['update']
   grid: THREE.LineSegments
   figures: THREE.LineSegments
   trails: THREE.LineSegments
@@ -576,61 +578,6 @@ function createConstellationLines(
   }
 }
 
-/** Procedural RA (1 h) / Dec (15°) grid in the NASA celestial frame. */
-export function createCelestialRaDecGrid(radius: number): {
-  lines: THREE.LineSegments
-  dispose: () => void
-} {
-  const positions: number[] = []
-  const push = (raHours: number, decDeg: number) => {
-    const p = j2000ToNasaMapDirection(raHours, decDeg).multiplyScalar(radius)
-    positions.push(p.x, p.y, p.z)
-  }
-
-  // RA meridians every hour.
-  for (let ra = 0; ra < 24; ra += 1) {
-    for (let dec = -90; dec < 90; dec += 5) {
-      push(ra, dec)
-      push(ra, Math.min(dec + 5, 90))
-    }
-  }
-  // Dec parallels every 15°, skip poles (degenerate).
-  for (let dec = -75; dec <= 75; dec += 15) {
-    for (let ra = 0; ra < 24; ra += 0.25) {
-      push(ra, dec)
-      push((ra + 0.25) % 24, dec)
-    }
-  }
-
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute(positions, 3),
-  )
-  const material = new THREE.LineBasicMaterial({
-    color: 0xd0d8e8,
-    transparent: true,
-    opacity: 0.28,
-    depthTest: true,
-    depthWrite: false,
-    fog: false,
-    toneMapped: false,
-    blending: THREE.AdditiveBlending,
-  })
-  attachStelProjector(material)
-  const lines = new THREE.LineSegments(geometry, material)
-  lines.name = 'celestialRaDecGrid'
-  lines.frustumCulled = false
-  lines.renderOrder = -7
-  return {
-    lines,
-    dispose: () => {
-      geometry.dispose()
-      material.dispose()
-    },
-  }
-}
-
 /**
  * Vector celestial overlays (HYG stars, IAU figures, RA/Dec grid) that live in
  * the same NASA celestial parent as the milky-way texture/tiles.
@@ -644,7 +591,7 @@ export function createCelestialVectorLayers(
   const stars = createHygStarPoints(HYG_BRIGHT_STARS, radius * 0.994)
   const trails = createHygStarTrails(HYG_BRIGHT_STARS, radius * 0.994)
   const figures = createConstellationLines(CONSTELLATION_FIGURES, radius * 0.993)
-  const grid = createCelestialRaDecGrid(radius * 0.992)
+  const grid = createSkyGrid(radius * 0.992, true)
 
   stars.points.visible = false
   trails.lines.visible = false
@@ -655,9 +602,7 @@ export function createCelestialVectorLayers(
   const starMat = stars.points.material as THREE.ShaderMaterial
   const trailMat = trails.material
   const figureMat = figures.lines.material as THREE.LineBasicMaterial
-  const gridMat = grid.lines.material as THREE.LineBasicMaterial
   const figureBase = figureMat.opacity
-  const gridBase = gridMat.opacity
   let starsWanted = false
   let trailArcRad = 0
   let layerOpacity = 1
@@ -687,6 +632,7 @@ export function createCelestialVectorLayers(
     points: stars.points,
     figures: figures.lines,
     grid: grid.lines,
+    updateGrid: grid.update,
     trails: trails.lines,
     setStarsVisible: (visible) => {
       starsWanted = visible
@@ -703,7 +649,6 @@ export function createCelestialVectorLayers(
       layerOpacity = THREE.MathUtils.clamp(opacity, 0, 1)
       applyStarOpacity()
       figureMat.opacity = figureBase * layerOpacity
-      gridMat.opacity = gridBase * layerOpacity
       if (typeof window !== 'undefined') {
         starMat.uniforms.uPixelRatio.value = Math.min(
           window.devicePixelRatio || 1,

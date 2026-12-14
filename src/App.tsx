@@ -104,6 +104,8 @@ import {
 } from './qaTestHooks'
 import { useLocale } from './i18n'
 import { useDockSkyOverlay } from './useDockSkyOverlay'
+import { LandscapeMenu } from './LandscapeMenu'
+import { setLandscapeTarget } from './landscapeTarget'
 import { AppToast } from './AppToast'
 import { useAppToast } from './useAppToast'
 import { ShareLinkIcon } from './psIcons'
@@ -266,6 +268,10 @@ export default function App() {
   const [plLegendOpen, setPlLegendOpen] = useState(false)
   const [addressSearchOpen, setAddressSearchOpen] = useState(false)
   const [shareLink] = useState(readInitialShareLink)
+  useEffect(() => {
+    if (shareLink?.landmark) setLandscapeTarget({ ...shareLink.landmark, locked: false })
+    return () => setLandscapeTarget(null)
+  }, [shareLink])
   /** Opened from a share link: no demo seed, intro or coach until exit. */
   const [linkSession, setLinkSession] = useState(() => shareLink != null)
   const [demoSeed] = useState(() => (shareLink ? null : seedDemoIfFirstLaunch()))
@@ -2028,6 +2034,7 @@ export default function App() {
         onCancel={onTerrainQualityCancel}
       />
 
+      {immersive && <LandscapeMenu />}
       {teleportConfirm && immersive ? (
         <ConfirmCard
           title={t('immersive.mapDock.confirmFarTitle')}

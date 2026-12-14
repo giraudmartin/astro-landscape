@@ -49,6 +49,7 @@ import {
   createFlatLocalTerrainMesh,
   createLocalTerrainMesh,
   NEAR_TERRAIN_RADIUS_M,
+  FAR_TERRAIN_RADIUS_M,
   OFFSHORE_ALBEDO,
   parkLocalTerrain,
   pruneTileCachesToWorkingSet,
@@ -127,6 +128,8 @@ import {
 import type { PanoStripView } from './panoStripView'
 import type { ConstellationAltAz } from './constellationHtmlLabels'
 import { createCelestialTargetSkyMarker } from './celestialTargetSkyMarker'
+import { createLandscapeOverlay } from './landscapeOverlay'
+import { getLandscapeTarget, subscribeLandscapeTarget, unlockLandscape } from './landscapeTarget'
 import {
   compositionGuideLabel,
   nextCompositionGuideMode,
@@ -2286,6 +2289,18 @@ export function ImmersiveView({
       lon: ((origin.lon + x / (111320 * Math.cos(origin.lat * Math.PI / 180)) + 540) % 360) - 180,
     })
 
+    const landscape = createLandscapeOverlay(
+      host, camera, FAR_TERRAIN_RADIUS_M, siteAt,
+      () => ({ ground: groundYAt, elevation: groundElevMslAt, origin }),
+      () => stripWantedRef.current ? stripSessionRef.current?.view ?? null : null,
+    )
+    const stopLandscape = subscribeLandscapeTarget(() => {
+      if (!getLandscapeTarget()?.locked) return
+      unlockTargetFollowRef.current()
+      if (lookAnimRef.current != null) cancelAnimationFrame(lookAnimRef.current)
+      lookAnimRef.current = null
+    })
+
     // Desktop: the next region is built in the background while walking out,
     // held before its refine (CPU-side only) and swapped in at the edge, so
     // the crossing never shows the loader. Phones keep one DEM scene at a time.
@@ -2785,6 +2800,7 @@ export function ImmersiveView({
     registerImmersiveCommands({
       setYaw: (nextYaw) => {
         if (timelapsePreviewLookLockedRef.current) return
+        unlockLandscape()
         unlockTargetFollowRef.current()
         apiRef.current?.setLook(nextYaw, pitch, roll)
       },
@@ -2958,6 +2974,7 @@ export function ImmersiveView({
     }
 
     const onPointerDown = (event: PointerEvent) => {
+      if (event.button === 2) return
       if (timelapsePreviewLookLockedRef.current) return
       activePointers.set(event.pointerId, {
         x: event.clientX,
@@ -3024,6 +3041,7 @@ export function ImmersiveView({
       if (lookPointerId !== event.pointerId) return
       const dx = event.clientX - lastX
       const dy = event.clientY - lastY
+      if (dx || dy) unlockLandscape()
       lastX = event.clientX
       lastY = event.clientY
       const strip = stripSessionRef.current
@@ -3457,6 +3475,7 @@ export function ImmersiveView({
       utc: number,
       stripView: PanoStripView | null,
     ) => {
+      landscape.update(stripView)
       const selected = selectedCelestialRef.current
       targetSkyMarker.setTarget(selected)
       targetSkyMarker.setLocked(Boolean(selected && targetLockedRef.current))
@@ -3566,6 +3585,15 @@ export function ImmersiveView({
         }
       }
       if (walking) updateWalkingRegion()
+      if (getLandscapeTarget()?.locked && !timelapsePreviewLookLockedRef.current) {
+        const aim = landscape.direction()
+        if (aim) {
+          const nextPitch = THREE.MathUtils.clamp(aim.alt, LOOK_PITCH_MIN, LOOK_PITCH_MAX)
+          if (Math.abs(yaw - aim.az) > 0.0001 || Math.abs(pitch - nextPitch) > 0.0001) {
+            apiRef.current?.setLook(aim.az, nextPitch, roll)
+          }
+        }
+      }
       const diag = renderDiagLiveRef.current.settings
       // Consume every drag delta, but update the camera and React overlays
       // together only when the GPU can accept the resulting frame.
@@ -4027,6 +4055,8 @@ export function ImmersiveView({
       stripSessionRef.current = null
       nightSky.dispose()
       targetSkyMarker.dispose()
+      stopLandscape()
+      landscape.dispose()
       skyBodies.dispose()
       cancelHalo()
       reloadLocalHaloRef.current = null
@@ -4853,6 +4883,7 @@ export function ImmersiveView({
                 )
                 if (!pos) return
                 if (Math.abs(pos.altitudeDeg) > LOOK_PITCH_MAX) return
+                unlockLandscape()
                 // Aim now; the skyUtc effect keeps following while locked.
                 const targetYaw = ((pos.azimuthDeg % 360) + 360) % 360
                 const targetPitch = Math.max(
@@ -4867,6 +4898,7 @@ export function ImmersiveView({
                 setTargetLocked(true)
               }}
               onCenter={() => {
+                unlockLandscape()
                 const pos = objectHorizontalAt(
                   selectedCelestial,
                   observerLat,

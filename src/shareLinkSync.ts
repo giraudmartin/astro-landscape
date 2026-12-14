@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { getLandscapeTarget, subscribeLandscapeTarget } from './landscapeTarget'
 import {
   getImmersiveView,
   subscribeImmersiveView,
@@ -53,6 +54,7 @@ export function shareStateFromView(
     focalMm: view.focalMm,
     map,
     targetId,
+    landmark: getLandscapeTarget() ?? undefined,
   }
 }
 
@@ -102,7 +104,9 @@ export function useShareLinkUrlSync(opts: {
     scheduleRef.current = schedule
     schedule()
     const unsubscribe = subscribeImmersiveView(schedule)
+    const unsubscribeLandscape = subscribeLandscapeTarget(schedule)
     return () => {
+      unsubscribeLandscape()
       unsubscribe()
       scheduleRef.current = () => {}
       window.clearTimeout(timerRef.current)

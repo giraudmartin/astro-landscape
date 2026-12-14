@@ -2,6 +2,18 @@ import type { Messages } from './types'
 
 /** English message catalog — same key tree as `fr.ts`. */
 export const en = {
+  landscape: {
+    title: 'Landscape target',
+    point: 'Terrain point',
+    place: 'Set landscape target',
+    replace: 'Move landscape target',
+    move: 'Move tripod here',
+    lock: 'Lock view on landscape target',
+    unlock: 'Unlock view',
+    clear: 'Clear landscape target',
+    miss: 'No terrain detected here. Pick a point on the landscape.',
+    close: 'Close',
+  },
   common: {
     close: 'Close',
     cancel: 'Cancel',
@@ -1180,10 +1192,10 @@ export const en = {
       mag: 'mag {mag}',
     },
     target: {
-      aria: 'Selected object',
-      close: 'Clear target',
+      aria: 'Celestial target',
+      close: 'Clear celestial target',
       minimize: 'Minimize card',
-      restore: 'Show target card',
+      restore: 'Show celestial target card',
       mag: 'Magnitude',
       constellation: 'Constellation',
       azimuth: 'Azimuth',
@@ -1206,13 +1218,13 @@ export const en = {
         'Several passes possible on this day. first crossing shown.',
       belowHorizon: 'Below the horizon at the selected time',
       pitchClamp: '(outside camera pointing range ±85°)',
-      unlockTitle: 'Unlock the target (or move the view)',
-      lockTitle: 'Lock the target: follows the timeline',
-      unlock: 'Unlock the target',
-      lock: 'Lock the target to the timeline',
-      center: 'Center on the target',
-      skyMarker: 'Target: {name}',
-      skyMarkerLocked: 'Locked target: {name}',
+      unlockTitle: 'Stop tracking the celestial target',
+      lockTitle: 'Track the celestial target as time changes',
+      unlock: 'Stop tracking the celestial target',
+      lock: 'Track the celestial target',
+      center: 'Center on target',
+      skyMarker: 'Celestial target: {name}',
+      skyMarkerLocked: 'Locked celestial target: {name}',
     },
   },
 

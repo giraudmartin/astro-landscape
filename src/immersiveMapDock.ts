@@ -18,6 +18,10 @@ import {
 import type { Feature, FeatureCollection, GeoJSON, LineString, Polygon } from 'geojson'
 import { getActiveLocale, t } from './i18n'
 import {
+  angleGap, getLandscapeTarget, openLandscapeMenu, reticleSvg, setLandscapeTarget,
+  sightLabel, subscribeLandscapeTarget,
+} from './landscapeTarget'
+import {
   getImmersiveCommands,
   getImmersiveView,
   groundViewSpanDeg,
@@ -769,6 +773,81 @@ export function attachImmersiveMapDock(
     if (!destroyed) drawOverlays()
   })
   let sky: DockSkyOverlay | null = null
+  const pin = document.createElement('button')
+  pin.type = 'button'
+  pin.className = 'map-dock-marker landscape-pin'
+  pin.innerHTML = reticleSvg
+  const sight = document.createElement('span')
+  sight.className = 'landscape-sight'
+  const readout = document.createElement('span')
+  readout.className = 'landscape-readout'
+  pin.append(sight, readout)
+  const landmark = new Marker({ element: pin, draggable: true, clickTolerance: 5 })
+  let movingPin = false
+  let skipPinClick = false
+  const drawLandmark = () => {
+    const point = getLandscapeTarget()
+    const view = overlayView()
+    if (!active || !point || !view) {
+      if (pin.isConnected) landmark.remove()
+      return
+    }
+    if (!movingPin) {
+      if (!pin.isConnected) landmark.setLngLat([point.lon, point.lat]).addTo(map)
+      const ll = landmark.getLngLat()
+      if (ll.lat !== point.lat || ll.lng !== point.lon) landmark.setLngLat([point.lon, point.lat])
+    }
+    const dest = landmark.getLngLat()
+    const from = map.project([view.lon, view.lat])
+    const to = map.project(dest)
+    const dx = from.x - to.x
+    const dy = from.y - to.y
+    const length = Math.hypot(dx, dy)
+    sight.style.width = Math.max(0, length - 21) + 'px'
+    sight.style.transform = `rotate(${Math.atan2(dy, dx)}rad) translateX(13px)`
+    const bearing = (Math.atan2(-dx, dy) * 180 / Math.PI + 360) % 360
+    const celestial = (dragSky ?? sky)?.target
+    const gap = celestial && length > 0 ? angleGap(celestial.azimuthDeg, bearing) : null
+    const distance = distanceM(view.lat, view.lon, dest.lat, dest.lng)
+    readout.textContent = sightLabel(distance, bearing) + (gap != null && celestial
+      ? ' · ' + celestial.name + ' ΔAz ' + gap.toFixed(2) + '°' : '')
+    const width = map.getContainer().clientWidth
+    const inset = Math.min(115, width / 2)
+    const center = Math.max(inset, Math.min(width - inset, to.x))
+    readout.style.left = `calc(50% + ${center - to.x}px)`
+    readout.style.maxWidth = Math.max(50, Math.min(220, width - 12)) + 'px'
+    readout.style.bottom = to.y < 55 ? 'auto' : '100%'
+    readout.style.top = to.y < 55 ? '100%' : 'auto'
+    pin.classList.toggle('is-aligned', gap != null && gap < 0.1)
+    pin.classList.toggle('is-measuring', !!dragPoint || movingPin)
+    pin.classList.toggle('is-locked', point.locked)
+    pin.setAttribute('aria-label', t('landscape.title') + ' · ' + readout.textContent)
+  }
+  landmark.on('dragstart', () => {
+    movingPin = true
+    skipPinClick = true
+  })
+  landmark.on('drag', drawLandmark)
+  landmark.on('dragend', () => {
+    movingPin = false
+    const { lat, lng } = landmark.getLngLat().wrap()
+    const point = getLandscapeTarget()
+    const pixel = map.project(landmark.getLngLat())
+    const box = map.getContainer()
+    if (point && pixel.x >= 0 && pixel.y >= 0 && pixel.x < box.clientWidth && pixel.y < box.clientHeight) {
+      setLandscapeTarget({ lat, lon: lng, locked: point.locked })
+    } else drawLandmark()
+    suppressClickUntil = performance.now() + 300
+  })
+  pin.onpointerdown = () => { skipPinClick = false }
+  pin.onclick = pin.oncontextmenu = (event: MouseEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (skipPinClick) return
+    const box = pin.getBoundingClientRect()
+    openLandscapeMenu({ x: box.left, y: box.bottom, existing: true, point: getLandscapeTarget(), info: readout.textContent ?? '' })
+  }
+  const stopLandmark = subscribeLandscapeTarget(drawLandmark)
   let coneDrag: { pointerId: number | 'mouse' | 'touch' } | null = null
   let suppressClickUntil = 0
   let yawRaf = 0
@@ -1342,6 +1421,7 @@ export function attachImmersiveMapDock(
     const view = overlayView()
     const directions = dragSky ?? sky
     drawTarget(view, directions?.target)
+    drawLandmark()
     if (!view || !sky || !directions || (layout === 'mini' && !dragPoint)) {
       if (lastRaysKey !== '') setSourceData(SRC_RAYS, EMPTY)
       lastRaysKey = ''
@@ -1622,8 +1702,10 @@ export function attachImmersiveMapDock(
     map.getCanvas().style.cursor = layout === 'mini' ? 'pointer' : ''
   }
   let longPressTimer = 0
+  let pendingConeTouch = false
   let longPressStart: { x: number; y: number } | null = null
   const clearLongPress = () => {
+    pendingConeTouch = false
     if (longPressTimer) {
       window.clearTimeout(longPressTimer)
       longPressTimer = 0
@@ -1640,6 +1722,7 @@ export function attachImmersiveMapDock(
     aimAt(point)
   }
   const onMouseDown = (event: MapMouseEvent) => {
+    if (pin.contains(event.originalEvent.target as Node)) return
     if (!active || layout === 'mini') return
     if (event.originalEvent.button !== 0) return
     if (!hitsCone(event.point)) return
@@ -1648,11 +1731,16 @@ export function attachImmersiveMapDock(
     beginConeDrag('mouse', event.point)
   }
   const onTouchStart = (event: MapTouchEvent) => {
+    if (pin.contains(event.originalEvent.target as Node)) return
     if (!active || layout === 'mini') return
-    if (event.points.length !== 1) return
+    if (event.points.length !== 1) {
+      clearLongPress()
+      return
+    }
     if (!hitsCone(event.point)) return
     event.preventDefault()
-    beginConeDrag('touch', event.point)
+    // Let a stationary long press inside the cone choose a landmark too.
+    pendingConeTouch = true
   }
   const onMouseMove = (event: MapMouseEvent) => {
     if (!active || layout === 'mini' || coneDrag) return
@@ -1668,20 +1756,21 @@ export function attachImmersiveMapDock(
     }
   }
 
-  const placeAtEvent = (event: MapMouseEvent) => {
-    if (!active) return
-    if (performance.now() < suppressClickUntil) return
-    const view = lastView
-    if (!view) return
-    const { lat, lng } = event.lngLat
-    const tripod = map.project([view.lon, view.lat])
-    if (Math.hypot(event.point.x - tripod.x, event.point.y - tripod.y) < 10) return
-    opts.onPlaceRequest(lat, lng, distanceM(view.regionLat, view.regionLon, lat, lng))
+  const mapMenu = (x: number, y: number, location: LngLat) => {
+    if (!active || !lastView || performance.now() < suppressClickUntil) return
+    const { lat, lng } = location.wrap()
+    openLandscapeMenu({
+      x, y, point: { lat, lon: lng },
+      moveTripod: () => {
+        const view = lastView
+        if (active && view) opts.onPlaceRequest(lat, lng, distanceM(view.regionLat, view.regionLon, lat, lng))
+      },
+    })
   }
 
   const onContextMenu = (event: MapMouseEvent) => {
     event.preventDefault()
-    placeAtEvent(event)
+    mapMenu(event.originalEvent.clientX, event.originalEvent.clientY, event.lngLat)
   }
 
   // Touch has no right-click: long-press (mini + large/half) to place.
@@ -1691,8 +1780,6 @@ export function attachImmersiveMapDock(
     if (!active) return
     if (event.pointerType === 'mouse') return
     if (event.isPrimary === false) return
-    const point = containerPoint(event.clientX, event.clientY)
-    if (layout !== 'mini' && hitsCone(point)) return
     clearLongPress()
     longPressStart = { x: event.clientX, y: event.clientY }
     const start = longPressStart
@@ -1705,13 +1792,9 @@ export function attachImmersiveMapDock(
       if (!view) return
       const tripod = map.project([view.lon, view.lat])
       if (Math.hypot(point.x - tripod.x, point.y - tripod.y) < 10) return
+      mapMenu(start.x, start.y, ll)
       suppressClickUntil = performance.now() + 900
-      opts.onPlaceRequest(
-        ll.lat,
-        ll.lng,
-        distanceM(view.regionLat, view.regionLon, ll.lat, ll.lng),
-      )
-      longPressStart = null
+      clearLongPress()
     }, LONG_PRESS_MS)
   }
   const onCanvasPointerMove = (event: PointerEvent) => {
@@ -1720,10 +1803,19 @@ export function attachImmersiveMapDock(
       Math.hypot(event.clientX - longPressStart.x, event.clientY - longPressStart.y) >
       LONG_PRESS_MOVE_PX
     ) {
+      if (pendingConeTouch) {
+        beginConeDrag('touch', containerPoint(event.clientX, event.clientY))
+        return
+      }
       clearLongPress()
     }
   }
-  const onCanvasPointerUp = () => clearLongPress()
+  const onCanvasPointerUp = (event: PointerEvent) => {
+    if (pendingConeTouch && event.type === 'pointerup') {
+      aimAt(containerPoint(event.clientX, event.clientY))
+    }
+    clearLongPress()
+  }
 
   const onZoomEnd = () => drawOverlays()
   const onResize = () => {
@@ -1734,7 +1826,10 @@ export function attachImmersiveMapDock(
       layoutTerrainLabel()
     }
   }
-  const onMove = () => layoutTerrainLabel()
+  const onMove = () => {
+    layoutTerrainLabel()
+    drawLandmark()
+  }
 
   /**
    * Mini sits over the 3D: capture wheel on the host so it cannot reach the
@@ -1834,6 +1929,8 @@ export function attachImmersiveMapDock(
       cancelReady()
       unsubscribe()
       tripodHandle.remove()
+      stopLandmark()
+      landmark.remove()
       endConeDrag()
       if (yawRaf) window.cancelAnimationFrame(yawRaf)
       clearLongPress()

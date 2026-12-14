@@ -4,6 +4,18 @@
  * Placeholders use `{name}` (see ../translate.ts).
  */
 export const fr = {
+  landscape: {
+    title: 'Cible terrestre',
+    point: 'Point sur le terrain',
+    place: 'Placer la cible terrestre',
+    replace: 'Déplacer la cible terrestre',
+    move: 'Déplacer le trépied ici',
+    lock: 'Viser la cible terrestre en continu',
+    unlock: 'Libérer la vue',
+    clear: 'Retirer la cible terrestre',
+    miss: 'Aucun relief détecté ici. Vise un point du paysage.',
+    close: 'Fermer',
+  },
   common: {
     close: 'Fermer',
     cancel: 'Annuler',
@@ -1192,10 +1204,10 @@ export const fr = {
       mag: 'mag {mag}',
     },
     target: {
-      aria: 'Objet sélectionné',
-      close: 'Retirer la cible',
+      aria: 'Cible céleste',
+      close: 'Retirer la cible céleste',
       minimize: 'Réduire la fiche',
-      restore: 'Réafficher la fiche de la cible',
+      restore: 'Réafficher la cible céleste',
       mag: 'Magnitude',
       constellation: 'Constellation',
       azimuth: 'Azimut',
@@ -1218,13 +1230,13 @@ export const fr = {
         'Plusieurs passages possibles ce jour. premier franchissement affiché.',
       belowHorizon: 'Sous l’horizon à l’instant sélectionné',
       pitchClamp: '(hors plage de pointage caméra ±85°)',
-      unlockTitle: 'Déverrouiller la cible (ou déplacer la vue)',
-      lockTitle: 'Verrouiller la cible : suit la timeline',
-      unlock: 'Déverrouiller la cible',
-      lock: 'Verrouiller la cible sur la timeline',
+      unlockTitle: 'Arrêter le suivi de la cible céleste',
+      lockTitle: 'Suivre la cible céleste quand l’heure change',
+      unlock: 'Arrêter le suivi de la cible céleste',
+      lock: 'Suivre la cible céleste',
       center: 'Centrer sur la cible',
-      skyMarker: 'Cible : {name}',
-      skyMarkerLocked: 'Cible verrouillée : {name}',
+      skyMarker: 'Cible céleste : {name}',
+      skyMarkerLocked: 'Cible céleste verrouillée : {name}',
     },
   },
 

@@ -8,6 +8,16 @@ import {
 } from '../shareLink'
 
 describe('parseShareLink', () => {
+  it('keeps a landmark and celestial target independently', () => {
+    const site = { lat: -39.4, lon: 174.1, targetId: 'dso:NGC0224' }
+    const landmark = { lat: -39.296123, lon: 174.06412 }
+    const url = buildShareSearch({ ...site, landmark })
+    expect(parseShareLink(url)).toEqual({ ...site, landmark })
+    expect(parseShareLink(buildShareSearch(site, url))).toEqual(site)
+    expect(parseShareLink('?at=45,6&landmark=91,20')?.landmark).toBeUndefined()
+    expect(stripShareSearch(url)).toBe('')
+  })
+
   it('shares the catalogue ID and drops it when the target is cleared', () => {
     const site = { lat: 45, lon: 6 }
     for (const targetId of ['dso:NGC0224', 'body:moon', 'gc:sgr-a', 'hyg:1.123456:-2.345678']) {

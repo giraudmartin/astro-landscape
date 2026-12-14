@@ -34,6 +34,7 @@ export type ShareLinkState = {
   focalMm?: number
   map?: ShareMapMode
   targetId?: string
+  landmark?: { lat: number; lon: number }
 }
 
 export const SHARE_LINK_PARAMS = [
@@ -50,6 +51,7 @@ export const SHARE_LINK_PARAMS = [
   'lens',
   'map',
   'target',
+  'landmark',
 ] as const
 
 export const SHARE_EYE_HEIGHT_MAX_M = 500
@@ -138,6 +140,8 @@ export function parseShareLink(search: string): ShareLinkState | null {
   const map = params.get('map')
   if (map === 'hidden' || map === 'mini' || map === 'large') state.map = map
   const target = params.get('target')
+  const landmark = parseAt(params.get('landmark'))
+  if (landmark) state.landmark = landmark
   if (target && /^(body|gc|const|dso|hip|hyg):[A-Za-z0-9. :+-]{1,96}$/.test(target)) {
     state.targetId = target
   }
@@ -195,6 +199,9 @@ export function buildShareSearch(
   }
   if (state.utcMs != null) params.set('t', formatShareUtc(state.utcMs))
   if (state.targetId) params.set('target', state.targetId)
+  if (state.landmark) {
+    params.set('landmark', [state.landmark.lat, state.landmark.lon].map(n => trimNumber(n, 6)).join(','))
+  }
   if (state.focalMm != null) params.set('lens', trimNumber(state.focalMm, 0))
   if (state.map != null && state.map !== SHARE_DEFAULT_MAP) {
     params.set('map', state.map)

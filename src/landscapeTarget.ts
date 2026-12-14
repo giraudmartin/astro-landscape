@@ -1,0 +1,89 @@
+import { Vector3 } from 'three'
+import { getStageProjection, perspectiveFovDeg } from './stelProjector'
+import { requestRender } from './renderInvalidation'
+
+export type GroundPoint = { lat: number; lon: number }
+export type LandscapeTarget = GroundPoint & { locked: boolean }
+let target: LandscapeTarget | null = null
+const listeners = new Set<() => void>()
+export const getLandscapeTarget = () => target
+export function subscribeLandscapeTarget(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+export function setLandscapeTarget(next: LandscapeTarget | null) {
+  target = next
+  for (const listener of listeners) listener()
+  requestRender()
+}
+export function unlockLandscape() {
+  if (target?.locked) setLandscapeTarget({ ...target, locked: false })
+}
+
+export type LandscapeMenuRequest = {
+  x: number
+  y: number
+  point: GroundPoint | null
+  existing?: boolean
+  moveTripod?: () => void
+  info?: string
+}
+export const landscapeMenus = new EventTarget()
+export function openLandscapeMenu(request: LandscapeMenuRequest) {
+  landscapeMenus.dispatchEvent(new CustomEvent('open', { detail: request }))
+}
+
+export const reticleSvg = `<svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="13" cy="13" r="8"/><path d="M13 1v7m0 10v7M1 13h7m10 0h7"/></svg>`
+
+/** Inverse of stelProjectEye, in Three's camera coordinates (forward is -Z). */
+export function landscapeEyeRay(nx: number, ny: number, fov: number, aspect: number) {
+  const scale = Math.tan(perspectiveFovDeg(fov) * Math.PI / 360)
+  const x = nx * scale * aspect
+  const y = ny * scale
+  switch (getStageProjection()) {
+    case 'rectilinear': return new Vector3(x, y, -1).normalize()
+    case 'equirectangular':
+      if (Math.abs(y) > Math.PI / 2 || Math.abs(x) > Math.PI) return null
+      return new Vector3(Math.sin(x) * Math.cos(y), Math.sin(y), -Math.cos(x) * Math.cos(y))
+    default: return new Vector3(x, y, (x * x + y * y) / 4 - 1).normalize()
+  }
+}
+
+/** First crossing of the displayed, curvature-corrected DEM. Only run on selection. */
+export function pickLandscape(
+  eye: Vector3, dir: Vector3, ground: (east: number, north: number) => number, radius: number,
+) {
+  const clearance = (d: number) => eye.y + dir.y * d -
+    ground(eye.x + dir.x * d, -eye.z - dir.z * d)
+  let near = 0
+  while (near < radius) {
+    let far = Math.min(radius, near + Math.min(120, Math.max(0.5, near * 0.001)))
+    if (clearance(far) <= 0) {
+      for (let i = 0; i < 14; i++) {
+        const mid = (near + far) / 2
+        if (clearance(mid) > 0) near = mid
+        else far = mid
+      }
+      return eye.clone().addScaledVector(dir, far)
+    }
+    near = far
+  }
+  return null
+}
+
+export function landscapeOffset(origin: GroundPoint, point: GroundPoint) {
+  const lon = ((point.lon - origin.lon + 540) % 360) - 180
+  return {
+    east: lon * 111320 * Math.cos(origin.lat * Math.PI / 180),
+    north: (point.lat - origin.lat) * 111320,
+  }
+}
+
+export function angleGap(a: number, b: number) {
+  return Math.abs(((a - b + 540) % 360) - 180)
+}
+
+export function sightLabel(meters: number, az: number) {
+  const distance = meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toFixed(2) + ' km'
+  return distance + ' · ' + az.toFixed(1) + '°'
+}

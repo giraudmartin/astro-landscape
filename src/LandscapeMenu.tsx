@@ -1,0 +1,102 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { useT } from './i18n'
+import { CompactCloseIcon, FrameLockIcon } from './psIcons'
+import { useMatchMedia } from './useMatchMedia'
+import { useSwipeToDismiss } from './useSwipeToDismiss'
+import {
+  getLandscapeTarget, landscapeMenus, setLandscapeTarget, type LandscapeMenuRequest,
+} from './landscapeTarget'
+
+export function LandscapeMenu() {
+  const t = useT()
+  const ref = useRef<HTMLDialogElement>(null)
+  const [menu, setMenu] = useState<LandscapeMenuRequest | null>(null)
+  const sheet = useMatchMedia('(max-width: 720px), (pointer: coarse) and (max-width: 1400px)')
+  const close = () => setMenu(null)
+  const swipe = useSwipeToDismiss(close, sheet)
+  useEffect(() => {
+    const open = (event: Event) => setMenu((event as CustomEvent<LandscapeMenuRequest>).detail)
+    landscapeMenus.addEventListener('open', open)
+    return () => landscapeMenus.removeEventListener('open', open)
+  }, [])
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!menu || !el) return
+    if (sheet) el.showModal()
+    else {
+      el.show()
+      const left = menu.x + 10 + el.offsetWidth <= innerWidth - 8 ? menu.x + 10 : menu.x - el.offsetWidth - 10
+      el.style.left = Math.max(8, left) + 'px'
+      el.style.top = Math.max(8, Math.min(menu.y + 8, innerHeight - el.offsetHeight - 8)) + 'px'
+      el.querySelector<HTMLButtonElement>('.landscape-menu__action')?.focus({ preventScroll: true })
+    }
+    const outside = (e: Event) => {
+      if (!el.contains(e.target as Node)) close()
+      else if (e.target === el && e instanceof PointerEvent) {
+        const r = el.getBoundingClientRect()
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close()
+      }
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        e.preventDefault()
+        close()
+      }
+    }
+    window.addEventListener('pointerdown', outside, true)
+    window.addEventListener('wheel', outside, true)
+    window.addEventListener('keydown', key, true)
+    window.addEventListener('resize', close)
+    return () => {
+      el.close()
+      el.style.removeProperty('left')
+      el.style.removeProperty('top')
+      window.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('wheel', outside, true)
+      window.removeEventListener('keydown', key, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [menu, sheet])
+  if (!menu) return null
+  const { point, moveTripod } = menu
+  const current = getLandscapeTarget()
+  const title = t(menu.existing || !point ? 'landscape.title' : 'landscape.point')
+  const detail = menu.info ?? (point
+    ? point.lat.toFixed(5) + '°, ' + point.lon.toFixed(5) + '°'
+    : t('landscape.miss'))
+  const action = (icon: ReactNode, label: string, run: () => void, variant = '') => (
+    <button type="button" className={'landscape-menu__action ' + variant}
+      onClick={() => { close(); run() }}>{icon}{label}</button>
+  )
+  return createPortal(
+    <dialog className={sheet ? 'landscape-menu is-sheet' : 'landscape-menu'} aria-label={title} ref={ref}
+      style={swipe.sheetStyle} onCancel={close} onContextMenu={e => e.preventDefault()}>
+      {sheet && <div className="landscape-menu__grip" aria-hidden="true"
+        onPointerDown={swipe.onHandlePointerDown} onPointerMove={swipe.onHandlePointerMove}
+        onPointerUp={swipe.onHandlePointerUp} onPointerCancel={swipe.onHandlePointerCancel} />}
+      <header>
+        <div><strong>{title}</strong><p>{detail}</p></div>
+        <button type="button" aria-label={t('landscape.close')} onClick={close}><CompactCloseIcon /></button>
+      </header>
+      {point && !menu.existing && action(
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 19 10 4l5 9 3-5 5 11H2Zm5-9 3 2 3-2" />
+        </svg>,
+        t(current ? 'landscape.replace' : 'landscape.place'), () =>
+          setLandscapeTarget({ ...point, locked: current?.locked ?? false }), 'is-primary')}
+      {moveTripod && action(
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="5" y="3" width="13" height="8" rx="2" /><circle cx="12" cy="7" r="2" />
+          <path d="M12 11v10m0-10-7 10m7-10 7 10" />
+        </svg>, t('landscape.move'), moveTripod)}
+      {current && menu.existing && action(<FrameLockIcon size={18} open={current.locked} />,
+        t(current.locked ? 'landscape.unlock' : 'landscape.lock'),
+        () => setLandscapeTarget({ ...current, locked: !current.locked }), 'is-primary')}
+      {current && action(
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m-9 0 1 14h10l1-14m-8 4v6m4-6v6" /></svg>,
+        t('landscape.clear'), () => setLandscapeTarget(null), 'is-remove')}
+    </dialog>, document.body,
+  )
+}

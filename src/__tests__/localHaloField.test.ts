@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { requestHaloField } from '../lightPollution/localHalo/haloFieldClient'
 import {
   collectHaloSources,
+  computeHaloCooperatively,
+  computeHaloField,
   computeHaloFieldFloat,
   groundKmAt,
   HALO_FIELD_SPEC,
@@ -135,6 +138,54 @@ describe('local halo — field equals the prototype volume', () => {
 })
 
 describe('local halo — helpers', () => {
+  it('cancels stale work only after the last viewer leaves, including queued jobs', async () => {
+    const terminate = vi.fn()
+    const postMessage = vi.fn()
+    vi.stubGlobal('Worker', class {
+      terminate = terminate
+      postMessage = postMessage
+    })
+    try {
+      const input = { sources: [], ground, bounds: haloVolumeBounds(ground) }
+      const args = { input, ground, raster, projector: meta.projector }
+      const first = requestHaloField(args, undefined, true)
+      const shared = requestHaloField(args, undefined, true)
+      const pending = requestHaloField({ ...args, projector: { kind: 'enu', lat0: 0, lon0: 0 } })
+      expect(shared.field).toBe(first.field)
+      await Promise.resolve()
+      first.release()
+      first.release()
+      pending.release()
+      expect(terminate).not.toHaveBeenCalled()
+      shared.release()
+      await expect(first.field).rejects.toMatchObject({ name: 'AbortError' })
+      await expect(pending.field).rejects.toMatchObject({ name: 'AbortError' })
+      expect(postMessage).toHaveBeenCalledTimes(1)
+      expect(terminate).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps worker slabs and the cooperative fallback identical to the full volume', async () => {
+    const sources = collectHaloSources(raster, meta.projector, ground)
+    const input = {
+      sources: [sources[0]!, sources[Math.floor(sources.length / 2)]!, sources.at(-1)!],
+      ground,
+      bounds: haloVolumeBounds(ground),
+    }
+    const full = computeHaloField(input)
+    const joined = new Uint16Array(full.length)
+    const { nx, ny, nz } = HALO_FIELD_SPEC
+    for (const [start, end] of [[0, 31], [31, 64], [64, nz]] as const) {
+      const slab = computeHaloField(input, undefined, { start, end })
+      joined.set(slab, start * nx * ny * 2)
+    }
+    expect(joined.every((value, i) => value === full[i])).toBe(true)
+    const fallback = await computeHaloCooperatively(input, new AbortController().signal)
+    expect(fallback.every((value, i) => value === full[i])).toBe(true)
+  })
+
   it('rounds float16 like numpy (nearest even)', () => {
     for (const v of [0, 1, 0.1, 6.875, 7.296875, 1e-5, 65504, 0.000061035]) {
       expect(Math.abs(halfBitsToFloat(toHalfBits(v)) - v)).toBeLessThanOrEqual(

@@ -9161,6 +9161,12 @@ html[data-qa-hide-chrome='1'] .render-diag {
   animation: immersive-refining-pulse 1.4s ease-in-out infinite;
 }
 
+.immersive__refining--halo::before {
+  flex: none;
+  background: #ffcf52;
+  box-shadow: 0 0 6px rgb(255 207 82 / 55%);
+}
+
 @keyframes immersive-refining-pulse {
   0%, 100% { opacity: 0.25; }
   50% { opacity: 0.9; }

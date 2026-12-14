@@ -639,6 +639,8 @@ export const en = {
       detailReady: 'Terrain and ortho available',
       detailRefine: 'Refining in the background',
       refining: 'Sharpening terrain · {pct}%',
+      domeLoading: 'Loading light pollution dome…',
+      haloComputing: 'Computing light dome · {pct}%',
       qualityCap: {
         software: 'Software graphics rendering detected. {quality} quality for this session.',
         memory: 'Limited device memory. {quality} quality for this session.',

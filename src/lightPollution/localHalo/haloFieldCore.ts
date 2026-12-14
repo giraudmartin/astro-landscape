@@ -267,12 +267,26 @@ function voxelCenter(i: number, n: number, lo: number, hi: number): number {
 export function computeHaloFieldFloat(
   input: HaloFieldInput,
   onProgress?: (done01: number) => void,
+  slice = { start: 0, end: Number(HALO_FIELD_SPEC.nz) },
 ): Float64Array {
+  const task = haloRows(input, onProgress, slice, false)
+  const result = task.next()
+  if (!result.done) throw new Error('Unexpected yield in halo worker')
+  return result.value
+}
+
+function* haloRows(
+  input: HaloFieldInput,
+  onProgress: ((done01: number) => void) | undefined,
+  slice: { start: number; end: number },
+  cooperative: boolean,
+): Generator<void, Float64Array> {
   const spec = HALO_FIELD_SPEC
   const { nx, ny, nz } = spec
   const { ground, sources, bounds } = input
   const half = spec.halfExtentKm
-  const field = new Float64Array(nx * ny * nz * 2)
+  // Independent Z slabs keep the same addition order for every voxel.
+  const field = new Float64Array(nx * ny * (slice.end - slice.start) * 2)
 
   const xs = new Float64Array(nx)
   const zs = new Float64Array(nz)
@@ -312,7 +326,7 @@ export function computeHaloFieldFloat(
     for (let j = 0; j < ny; j++) {
       vert[j] = Math.exp(-Math.max(ys[j]! - sy, 0) / spec.verticalDecayKm)
     }
-    for (let k = 0; k < nz; k++) {
+    for (let k = slice.start; k < slice.end; k++) {
       const vz = zs[k]!
       const dz = vz - sz
       for (let i = 0; i < nx; i++) {
@@ -347,7 +361,7 @@ export function computeHaloFieldFloat(
           if (req > threshold) threshold = req
         }
 
-        let o = k * zStride + i * 2
+        let o = (k - slice.start) * zStride + i * 2
         for (let j = 0; j < ny; j++, o += yStride) {
           const v = horiz * vert[j]!
           let u = (ys[j]! - threshold + spec.shadowOffsetKm) / spec.shadowWidthKm
@@ -357,11 +371,40 @@ export function computeHaloFieldFloat(
           field[o + 1] += v
         }
       }
+      if (cooperative) yield
     }
     done++
     onProgress?.(done / sources.length)
   }
   return field
+}
+
+/** Worker creation can be blocked. Never run the entire field in one UI task. */
+export async function computeHaloCooperatively(
+  input: HaloFieldInput,
+  signal: AbortSignal,
+  onProgress?: (done01: number) => void,
+): Promise<Uint16Array> {
+  const task = haloRows(input, onProgress, { start: 0, end: HALO_FIELD_SPEC.nz }, true)
+  let start = performance.now()
+  const pause = async () => {
+    await new Promise(resolve => setTimeout(resolve, 0))
+    signal.throwIfAborted()
+    start = performance.now()
+  }
+  signal.throwIfAborted()
+  let result = task.next()
+  while (!result.done) {
+    if (performance.now() - start >= 3) await pause()
+    result = task.next()
+  }
+  const field = result.value
+  const packed = new Uint16Array(field.length)
+  for (let i = 0; i < field.length; i++) {
+    if (i % 8192 === 0 && performance.now() - start >= 3) await pause()
+    packed[i] = toHalfBits(field[i]!)
+  }
+  return packed
 }
 
 const _f32 = new Float32Array(1)
@@ -411,8 +454,9 @@ export function packHalfField(field: Float64Array): Uint16Array {
 export function computeHaloField(
   input: HaloFieldInput,
   onProgress?: (done01: number) => void,
+  slice?: { start: number; end: number },
 ): Uint16Array {
-  return packHalfField(computeHaloFieldFloat(input, onProgress))
+  return packHalfField(computeHaloFieldFloat(input, onProgress, slice))
 }
 
 /** FNV-1a over bytes — cache key for raster / DEM / parameters. */

@@ -103,6 +103,7 @@ export async function loadReferenceHaloDataset(): Promise<HaloDataset> {
 export async function loadAppHaloDataset(
   lat: number,
   lon: number,
+  cancelled?: () => boolean,
 ): Promise<HaloDataset | null> {
   const url = lightPollutionCogUrl()
   if (!url) return null
@@ -122,6 +123,7 @@ export async function loadAppHaloDataset(
       lon0: lon,
       extentM: GROUND_GRID_EXTENT_KM * 1000,
       size: GROUND_GRID_SIZE,
+      cancelled,
     }),
   ])
   if (!raster) return null

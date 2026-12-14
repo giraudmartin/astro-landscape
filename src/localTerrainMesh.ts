@@ -656,40 +656,57 @@ export async function sampleDemGridMslM(input: {
   extentM: number
   size: number
   zoom?: number
+  cancelled?: () => boolean
 }): Promise<Float32Array> {
   const z = terrainZoomAtLatitude(input.zoom ?? PLANET_DEM_MAX_ZOOM, input.lat0)
   const n = input.size
-  const coords = new Float64Array(n * n * 2)
-  const keys = new Set<string>()
-  for (let j = 0; j < n; j++) {
-    const north = -((j + 0.5) / n - 0.5) * input.extentM
-    for (let i = 0; i < n; i++) {
-      const east = ((i + 0.5) / n - 0.5) * input.extentM
-      const { lat, lon } = enuToLatLon(east, north, input.lat0, input.lon0)
-      const t = latLonToTile(lat, lon, z)
-      const k = (j * n + i) * 2
-      coords[k] = t.x
-      coords[k + 1] = t.y
-      keys.add(`${z}/${Math.floor(t.x)}/${Math.floor(t.y)}`)
-    }
+  // ENU and Web Mercator are separable here. Each column has one tile X
+  // and each row one tile Y, including where the grid crosses the dateline.
+  const xs = new Float64Array(n)
+  const ys = new Float64Array(n)
+  const columns = new Set<number>()
+  const rows = new Set<number>()
+  for (let i = 0; i < n; i++) {
+    const offset = ((i + 0.5) / n - 0.5) * input.extentM
+    const { lat, lon } = enuToLatLon(offset, -offset, input.lat0, input.lon0)
+    const { x, y } = latLonToTile(lat, lon, z)
+    xs[i] = x
+    ys[i] = y
+    columns.add(Math.floor(x))
+    rows.add(Math.floor(y))
   }
-  const tiles = new Map<string, DemTile | null>()
-  await mapPool([...keys], activeFetchConcurrency, async (key) => {
-    const [tz, tx, ty] = key.split('/').map(Number) as [number, number, number]
-    tiles.set(key, await resolveDemTile(tz, tx, ty))
+  const checkActive = () => {
+    if (input.cancelled?.()) throw new DOMException('Grid no longer needed', 'AbortError')
+  }
+  const tiles = new Map<number, Map<number, DemTile | null>>()
+  const jobs = []
+  for (const y of rows) {
+    const row = new Map<number, DemTile | null>()
+    tiles.set(y, row)
+    for (const x of columns) jobs.push({ x, y, row })
+  }
+  // Leave fetch slots for the visible terrain while it is still sharpening.
+  await mapPool(jobs, Math.min(2, activeFetchConcurrency), async ({ x, y, row }) => {
+    checkActive()
+    row.set(x, await resolveDemTile(z, x, y))
   })
   const out = new Float32Array(n * n)
-  for (let p = 0; p < n * n; p++) {
-    const x = coords[p * 2]!
-    const y = coords[p * 2 + 1]!
-    const tile = tiles.get(`${z}/${Math.floor(x)}/${Math.floor(y)}`)
-    out[p] = tile
-      ? sampleTerrarium(
-          tile,
-          (x - Math.floor(x)) * TILE_SIZE,
-          (y - Math.floor(y)) * TILE_SIZE,
-        )
-      : Number.NaN
+  let started = performance.now()
+  for (let j = 0; j < n; j++) {
+    if (performance.now() - started > 3) {
+      await yieldToMain()
+      started = performance.now()
+    }
+    checkActive()
+    const y = ys[j]!
+    const row = tiles.get(Math.floor(y))!
+    const fy = (y - Math.floor(y)) * TILE_SIZE
+    for (let i = 0; i < n; i++) {
+      const x = xs[i]!
+      const tx = Math.floor(x)
+      const tile = row.get(tx)
+      out[j * n + i] = tile ? sampleTerrarium(tile, (x - tx) * TILE_SIZE, fy) : Number.NaN
+    }
   }
   return out
 }

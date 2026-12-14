@@ -1,10 +1,10 @@
 /// <reference lib="webworker" />
 import { computeHaloField, type HaloFieldInput } from './haloFieldCore'
 
-type Request = { id: number; input: HaloFieldInput }
+type Request = { id: number; input: HaloFieldInput; slice: { start: number; end: number } }
 
 self.onmessage = (event: MessageEvent<Request>) => {
-  const { id, input } = event.data
+  const { id, input, slice } = event.data
   try {
     let last = 0
     const field = computeHaloField(input, (done) => {
@@ -12,7 +12,7 @@ self.onmessage = (event: MessageEvent<Request>) => {
         last = done
         self.postMessage({ id, progress: done })
       }
-    })
+    }, slice)
     self.postMessage({ id, field }, [field.buffer])
   } catch (error) {
     self.postMessage({ id, error: String(error) })

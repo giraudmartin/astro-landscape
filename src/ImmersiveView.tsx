@@ -710,6 +710,8 @@ export function ImmersiveView({
   const [terrainDemFromCache, setTerrainDemFromCache] = useState(false)
   const [terrainProgress, setTerrainProgress] = useState(0)
   const [terrainReady, setTerrainReady] = useState(false)
+  const [profileLoading, setProfileLoading] = useState(false)
+  const [haloProgress, setHaloProgress] = useState<number | null>(null)
   /** First DEM+preview mesh mounted — user may look / walk; upgrades continue. */
   const terrainUnlockedRef = useRef(false)
   const [sceneFailure, setSceneFailure] = useState<'graphicsLost' | 'loadFailed' | null>(null)
@@ -894,9 +896,6 @@ export function ImmersiveView({
     ((u: number, v: number) => string | null) | null
   >(null)
   const [localHaloProbe, setLocalHaloProbe] = useState<string | null>(null)
-  useEffect(() => {
-    reloadLocalHaloRef.current?.()
-  }, [localHaloSource])
   const [showConstellations, setShowConstellations] = useState(
     savedImmersive.showConstellations,
   )
@@ -956,6 +955,13 @@ export function ImmersiveView({
   )
   const weatherSettingsRef = useRef(renderWeather)
   weatherSettingsRef.current = renderWeather
+  // The cloud pass also samples the local ground texture for shadowing.
+  const needsHalo = active && (localHalo.enabled || localHalo.viirsGround || renderWeather.enabled)
+  const needsHaloRef = useRef(needsHalo)
+  needsHaloRef.current = needsHalo
+  useEffect(() => {
+    reloadLocalHaloRef.current?.()
+  }, [localHaloSource, needsHalo])
   const weatherForPlayhead = useMemo(
     () => resolveViewfinderWeatherAt(weatherSettingsLive, skyUtcMs),
     [weatherSettingsLive, skyUtcMs],
@@ -1617,16 +1623,32 @@ export function ImmersiveView({
     const localHaloPass = createLocalHaloPass()
     let localHaloField: LocalHaloField | null = null
     let localHaloGen = 0
+    let releaseHalo: (() => void) | undefined
+    const cancelHalo = () => {
+      localHaloGen++
+      releaseHalo?.()
+      releaseHalo = undefined
+    }
     let weatherLastFrameAt = performance.now()
     const cloudMoonDirection = new THREE.Vector3()
     let cloudMoonStrength = 0
     const latestSunDir = new THREE.Vector3(0, 1, 0)
     const latestSkyLight = new THREE.Color(0.45, 0.62, 0.82)
     const loadLocalHalo = () => {
-      const gen = ++localHaloGen
+      cancelHalo()
+      const gen = localHaloGen
+      const source = localHaloSourceRef.current
+      // Reuse a completed field when returning to the parked view.
+      if (localHaloField && localHaloDebugRef.current.source === source &&
+          (!activeRef.current || needsHaloRef.current)) return
       localHaloField = null
       localHaloPass.setField(null)
-      const source = localHaloSourceRef.current
+      if (!needsHaloRef.current) {
+        setHaloProgress(null)
+        localHaloDebugRef.current = { ...LOCAL_HALO_DEBUG_IDLE, source }
+        return
+      }
+      setHaloProgress(flatTerrain ? null : 0)
       if (flatTerrain) {
         localHaloDebugRef.current = { ...LOCAL_HALO_DEBUG_IDLE, source, status: 'flat-terrain' }
         return
@@ -1636,12 +1658,13 @@ export function ImmersiveView({
       const fail = (status: string, error?: unknown) => {
         if (disposed || gen !== localHaloGen) return
         if (error) console.warn('[local-halo]', error)
+        setHaloProgress(null)
         localHaloDebugRef.current = { ...localHaloDebugRef.current, status }
       }
       const datasetPromise: Promise<HaloDataset | null> =
         source === 'reference'
           ? loadReferenceHaloDataset()
-          : loadAppHaloDataset(origin.lat, origin.lon)
+          : loadAppHaloDataset(origin.lat, origin.lon, () => disposed || gen !== localHaloGen)
       void datasetPromise
         .then(async (dataset) => {
           if (disposed || gen !== localHaloGen) return
@@ -1664,12 +1687,19 @@ export function ImmersiveView({
               input: prepared.input,
             },
             (done01) => {
-              if (gen === localHaloGen) {
+              if (!disposed && gen === localHaloGen) {
                 localHaloDebugRef.current.progress = done01
+                setHaloProgress(Math.min(95, Math.floor(done01 * 20) * 5))
               }
             },
+            mobileTerrain || (renderDiagLiveRef.current.stats.fps > 0 &&
+              renderDiagLiveRef.current.stats.fps < 30),
           )
-          const field = await request.field
+          releaseHalo = request.release
+          const field = await request.field.finally(() => {
+            request.release()
+            if (releaseHalo === request.release) releaseHalo = undefined
+          })
           if (disposed || gen !== localHaloGen) return
           const cos0 = Math.cos((origin.lat * Math.PI) / 180)
           localHaloField = {
@@ -1686,6 +1716,7 @@ export function ImmersiveView({
             },
           }
           localHaloPass.setField(localHaloField)
+          setHaloProgress(null)
           invalidate()
           localHaloDebugRef.current = {
             ...localHaloDebugRef.current,
@@ -1698,14 +1729,8 @@ export function ImmersiveView({
         })
         .catch((error: unknown) => fail('error', error))
     }
-    // Secondary feature: its DEM / VIIRS fetches must not compete with the
-    // terrain load, and once the relief is in, its DEM tiles are cache hits.
+    // Let the first explorable mesh paint before sampling the halo DEM.
     let localHaloStarted = false
-    const startLocalHaloOnce = () => {
-      if (localHaloStarted) return
-      localHaloStarted = true
-      loadLocalHalo()
-    }
     reloadLocalHaloRef.current = () => {
       if (localHaloStarted) loadLocalHalo()
     }
@@ -2095,8 +2120,11 @@ export function ImmersiveView({
     }
 
     // Bortle + directional PL dome (sample rings → azimuth texture).
+    let profileGeneration = 0
     const refreshSiteLight = () => {
       const site = origin
+      const generation = ++profileGeneration
+      setProfileLoading(true)
       void sampleLightPollution(site.lat, site.lon, {
         observerElevM: sceneGroundElevM,
       }).then((sample) => {
@@ -2109,11 +2137,13 @@ export function ImmersiveView({
       void buildHorizonGlowProfile(site.lat, site.lon, {
         observerElevM: sceneGroundElevM,
       }).then((profile) => {
-        if (disposed || site !== origin) return
+        if (disposed || site !== origin || generation !== profileGeneration) return
         setLightPollutionProfile(sky, profile.azimuth, profile.mean)
         lightPollutionMeanRef.current = profile.mean
         lightPollutionPeakIntensityRef.current = peakIntensity01(profile.peak)
         applySky(latestSkyUtc)
+      }).catch(error => console.warn('[horizon-glow]', error)).finally(() => {
+        if (!disposed && site === origin && generation === profileGeneration) setProfileLoading(false)
       })
     }
     refreshSiteLight()
@@ -2186,11 +2216,17 @@ export function ImmersiveView({
       const farKm = Math.round(terrain.stats.farRadiusM / 1000)
       setTerrainPhase(terrain.stats.phase)
       setTerrainProgress(terrain.stats.progress)
+      if (!localHaloStarted) {
+        localHaloStarted = true
+        const gen = localHaloGen
+        window.setTimeout(() => {
+          if (!disposed && gen === localHaloGen) loadLocalHalo()
+        }, 0)
+      }
       if (terrain.ready) {
         stripSessionRef.current?.refreshTerrain(camera.position)
         setTerrainReady(true)
         onTerrainReadyChangeRef.current?.(true)
-        startLocalHaloOnce()
         setTerrainLabel(
           isFlatTerrainHandle(terrain)
             ? { key: 'immersive.terrain.label.flat' }
@@ -2412,8 +2448,9 @@ export function ImmersiveView({
       camera.position.x -= p.center.x
       camera.position.z -= p.center.z
       origin = p.site
+      setHaloProgress(null)
       localHaloStarted = false
-      localHaloGen++
+      cancelHalo()
       localHaloField = null
       localHaloPass.setField(null)
       sceneGroundElevM = terrain.baseElevationM
@@ -2492,8 +2529,9 @@ export function ImmersiveView({
       camera.position.x = 0
       camera.position.z = 0
       origin = nextSite
+      setHaloProgress(null)
       localHaloStarted = false
-      localHaloGen++
+      cancelHalo()
       localHaloField = null
       localHaloPass.setField(null)
       const settle = (terrain: LocalTerrainHandle) => {
@@ -3927,7 +3965,7 @@ export function ImmersiveView({
       stripSessionRef.current = null
       nightSky.dispose()
       skyBodies.dispose()
-      localHaloGen += 1
+      cancelHalo()
       reloadLocalHaloRef.current = null
       localHaloProbeRef.current = null
       localHaloPass.dispose()
@@ -4258,6 +4296,9 @@ export function ImmersiveView({
   const previewRotQuarter = ((previewRenderRollDeg / 90) % 4 + 4) % 4
   const refiningVisible =
     terrainUnlocked && !terrainReady && !loaderVisible && !sceneFailure
+  const haloPending = !flatTerrain && localHalo.enabled && haloProgress !== null
+  const domeLoading = terrainUnlocked && !loaderVisible && !sceneFailure &&
+    (haloPending || (profileLoading && lightPollutionAmount > 0))
 
   return (
     <div
@@ -5233,13 +5274,21 @@ export function ImmersiveView({
       </div> : null}
 
       <div className="immersive__hint">
-        {refiningVisible ? (
+        {refiningVisible && (
           <span className="immersive__refining" role="status">
             {t('immersive.terrain.refining', {
               pct: String(Math.round(terrainProgress * 100)),
             })}
           </span>
-        ) : stripOpen ? (
+        )}
+        {domeLoading && (
+          <span className="immersive__refining immersive__refining--halo" role="status">
+            {haloPending && haloProgress > 0
+              ? t('immersive.terrain.haloComputing', { pct: String(haloProgress) })
+              : t('immersive.terrain.domeLoading')}
+          </span>
+        )}
+        {refiningVisible || domeLoading ? null : stripOpen ? (
           <>
             <span>
               {t(isPhone ? 'immersive.hint.zoomTouch' : 'immersive.hint.zoom')}

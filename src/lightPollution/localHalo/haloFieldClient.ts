@@ -6,7 +6,8 @@
  * content hash so re-entering the same spot is instant.
  */
 import {
-  computeHaloField,
+  computeHaloCooperatively,
+  HALO_FIELD_SPEC,
   haloFieldCacheKey,
   type HaloFieldInput,
   type HaloGroundGrid,
@@ -15,68 +16,65 @@ import {
 } from './haloFieldCore'
 
 const CACHE_LIMIT = 4
-const cache = new Map<string, Promise<Uint16Array>>()
-
-let worker: Worker | null = null
-let nextId = 1
-const pending = new Map<
-  number,
-  {
-    resolve: (field: Uint16Array) => void
-    reject: (error: Error) => void
-    onProgress?: (done01: number) => void
-  }
->()
-
-function getWorker(): Worker | null {
-  if (worker) return worker
-  if (typeof Worker === 'undefined') return null
-  try {
-    worker = new Worker(new URL('./haloField.worker.ts', import.meta.url), {
-      type: 'module',
-    })
-  } catch {
-    return null
-  }
-  worker.onmessage = (event: MessageEvent) => {
-    const msg = event.data as {
-      id: number
-      progress?: number
-      field?: Uint16Array
-      error?: string
-    }
-    const job = pending.get(msg.id)
-    if (!job) return
-    if (msg.progress != null) {
-      job.onProgress?.(msg.progress)
-      return
-    }
-    pending.delete(msg.id)
-    if (msg.field) job.resolve(msg.field)
-    else job.reject(new Error(msg.error ?? 'halo worker failed'))
-  }
-  worker.onerror = (event) => {
-    for (const job of pending.values()) {
-      job.reject(new Error(event.message || 'halo worker crashed'))
-    }
-    pending.clear()
-    worker?.terminate()
-    worker = null
-  }
-  return worker
+type Job = {
+  controller: AbortController
+  users: number
+  settled: boolean
+  field: Promise<Uint16Array>
+  progress: number
+  listeners: Set<(value: number) => void>
 }
+const cache = new Map<string, Job>()
+let queue = Promise.resolve()
 
-function runInWorker(
+async function runInWorkers(
   input: HaloFieldInput,
-  onProgress?: (done01: number) => void,
+  count: number,
+  signal: AbortSignal,
+  onProgress: (done01: number) => void,
 ): Promise<Uint16Array> {
-  const w = getWorker()
-  if (!w) return Promise.resolve(computeHaloField(input, onProgress))
-  const id = nextId++
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject, onProgress })
-    w.postMessage({ id, input })
-  })
+  signal.throwIfAborted()
+  if (typeof Worker === 'undefined') return computeHaloCooperatively(input, signal, onProgress)
+  const workers: Worker[] = []
+  try {
+    try {
+      for (let i = 0; i < count; i++) {
+        workers.push(new Worker(new URL('./haloField.worker.ts', import.meta.url), {
+          type: 'module',
+        }))
+      }
+    } catch {
+      if (!workers.length) return computeHaloCooperatively(input, signal, onProgress)
+    }
+    const progress = workers.map(() => 0)
+    const { nx, ny, nz } = HALO_FIELD_SPEC
+    const field = new Uint16Array(nx * ny * nz * 2)
+    const cancelled = new Promise<never>((_, reject) => {
+      signal.onabort = () => reject(signal.reason)
+    })
+    const slices = workers.map((worker, id) => new Promise<void>((resolve, reject) => {
+      const start = Math.floor(id * nz / workers.length)
+      const end = Math.floor((id + 1) * nz / workers.length)
+      worker.onmessage = ({ data }) => {
+        if (data.progress != null) {
+          progress[id] = data.progress
+          onProgress(progress.reduce((a, b) => a + b, 0) / workers.length)
+        } else if (data.field?.length === (end - start) * nx * ny * 2) {
+          field.set(data.field, start * nx * ny * 2)
+          resolve()
+        } else {
+          reject(new Error(data.error ?? 'Invalid halo field slice'))
+        }
+      }
+      worker.onerror = event => reject(new Error(event.message || 'halo worker crashed'))
+      worker.postMessage({ id, input, slice: { start, end } })
+    }))
+    await Promise.race([Promise.all(slices), cancelled])
+    return field
+  } finally {
+    signal.onabort = null
+    workers.forEach(worker => worker.terminate())
+  }
 }
 
 export function requestHaloField(
@@ -87,20 +85,45 @@ export function requestHaloField(
     input: HaloFieldInput
   },
   onProgress?: (done01: number) => void,
-): { key: string; field: Promise<Uint16Array> } {
+  mobile = false,
+): { key: string; field: Promise<Uint16Array>; release: () => void } {
   const key = haloFieldCacheKey(args)
   let hit = cache.get(key)
-  if (hit) {
-    cache.delete(key)
-    cache.set(key, hit)
-    onProgress?.(1)
-    return { key, field: hit }
+  if (!hit) {
+    // Limit CPU pressure during terrain refinement and serialize site changes.
+    const cores = typeof navigator === 'undefined' ? 1 : navigator.hardwareConcurrency || 1
+    const count = mobile || cores < 6 ? 1 : cores >= 8 ? 3 : 2
+    const controller = new AbortController()
+    const field = queue.then(() => runInWorkers(args.input, count, controller.signal, value => {
+      job.progress = value
+      job.listeners.forEach(listener => listener(value))
+    }))
+    const job: Job = { field, progress: 0, listeners: new Set(), controller, users: 0, settled: false }
+    hit = job
+    queue = field.then(() => {
+      job.settled = true
+      job.progress = 1
+    }, () => {
+      if (cache.get(key) === job) cache.delete(key)
+    }).finally(() => job.listeners.clear())
   }
-  hit = runInWorker(args.input, onProgress)
-  hit.catch(() => cache.delete(key))
+  cache.delete(key)
   cache.set(key, hit)
-  while (cache.size > CACHE_LIMIT) {
-    cache.delete(cache.keys().next().value!)
+  if (onProgress) {
+    if (hit.progress < 1) hit.listeners.add(onProgress)
+    onProgress(hit.progress)
   }
-  return { key, field: hit }
+  while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!)
+  const job = hit
+  job.users++
+  let released = false
+  return { key, field: job.field, release() {
+    if (released) return
+    released = true
+    if (onProgress) job.listeners.delete(onProgress)
+    if (--job.users === 0 && !job.settled) {
+      if (cache.get(key) === job) cache.delete(key)
+      job.controller.abort()
+    }
+  } }
 }

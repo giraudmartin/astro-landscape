@@ -646,6 +646,8 @@ export const fr = {
       detailReady: 'Relief et ortho disponibles',
       detailRefine: 'Affinage en arrière-plan',
       refining: 'Affinage du relief · {pct} %',
+      domeLoading: 'Chargement du dôme de PL…',
+      haloComputing: 'Calcul du dôme de PL · {pct} %',
       qualityCap: {
         software: 'Rendu graphique logiciel détecté. Qualité {quality} pour cette session.',
         memory: 'Mémoire de l’appareil limitée. Qualité {quality} pour cette session.',

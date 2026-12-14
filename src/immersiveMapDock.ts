@@ -18,7 +18,7 @@ import {
 import type { Feature, FeatureCollection, GeoJSON, LineString, Polygon } from 'geojson'
 import { getActiveLocale, t } from './i18n'
 import {
-  angleGap, getLandscapeTarget, openLandscapeMenu, reticleSvg, setLandscapeTarget,
+  angleGap, getLandscapeTarget, landscapeAlignment, openLandscapeMenu, reticleSvg, setLandscapeTarget,
   sightLabel, subscribeLandscapeTarget,
 } from './landscapeTarget'
 import {
@@ -807,10 +807,16 @@ export function attachImmersiveMapDock(
     sight.style.transform = `rotate(${Math.atan2(dy, dx)}rad) translateX(13px)`
     const bearing = (Math.atan2(-dx, dy) * 180 / Math.PI + 360) % 360
     const celestial = (dragSky ?? sky)?.target
-    const gap = celestial && length > 0 ? angleGap(celestial.azimuthDeg, bearing) : null
+    const aim = celestial && length > 0
+      ? getImmersiveCommands()?.landscapeAim({ lat: dest.lat, lon: dest.lng }, dragPoint ?? undefined)
+      : undefined
+    const alignment = celestial && aim ? landscapeAlignment(celestial, aim) : undefined
+    const gap = celestial && length > 0 ? alignment?.deltaAz ?? angleGap(celestial.azimuthDeg, bearing) : null
     const distance = distanceM(view.lat, view.lon, dest.lat, dest.lng)
-    readout.textContent = sightLabel(distance, bearing) + (gap != null && celestial
-      ? ' · ' + celestial.name + ' ΔAz ' + gap.toFixed(2) + '°' : '')
+    const deltaAlt = alignment ? Number(alignment.deltaAlt.toFixed(2)) : null
+    readout.textContent = sightLabel(distance, aim?.az ?? bearing) + (gap != null && celestial
+      ? ' · ' + celestial.name + ' ΔAz ' + gap.toFixed(2) + '°' : '') +
+      (deltaAlt != null ? ' · ΔAlt ' + (deltaAlt > 0 ? '+' : '') + deltaAlt.toFixed(2) + '°' : '')
     const width = map.getContainer().clientWidth
     const inset = Math.min(115, width / 2)
     const center = Math.max(inset, Math.min(width - inset, to.x))
@@ -818,7 +824,7 @@ export function attachImmersiveMapDock(
     readout.style.maxWidth = Math.max(50, Math.min(220, width - 12)) + 'px'
     readout.style.bottom = to.y < 55 ? 'auto' : '100%'
     readout.style.top = to.y < 55 ? '100%' : 'auto'
-    pin.classList.toggle('is-aligned', gap != null && gap < 0.1)
+    pin.classList.toggle('is-aligned', alignment?.aligned === true)
     pin.classList.toggle('is-measuring', !!dragPoint || movingPin)
     pin.classList.toggle('is-locked', point.locked)
     pin.setAttribute('aria-label', t('landscape.title') + ' · ' + readout.textContent)

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from './i18n'
-import { CalendarIcon, CompactCloseIcon, FrameLockIcon } from './psIcons'
+import { CalendarIcon, CameraBodyIcon, CompactCloseIcon, FrameLockIcon } from './psIcons'
 import { useMatchMedia } from './useMatchMedia'
 import { useSwipeToDismiss } from './useSwipeToDismiss'
 import {
@@ -29,7 +29,7 @@ export function LandscapeMenu({ onFind }: { onFind?: () => void }) {
       const left = menu.x + 10 + el.offsetWidth <= innerWidth - 8 ? menu.x + 10 : menu.x - el.offsetWidth - 10
       el.style.left = Math.max(8, left) + 'px'
       el.style.top = Math.max(8, Math.min(menu.y + 8, innerHeight - el.offsetHeight - 8)) + 'px'
-      el.querySelector<HTMLButtonElement>('.landscape-menu__action')?.focus({ preventScroll: true })
+      el.focus({ preventScroll: true })
     }
     const outside = (e: Event) => {
       if (!el.contains(e.target as Node)) close()
@@ -85,16 +85,12 @@ export function LandscapeMenu({ onFind }: { onFind?: () => void }) {
           <path d="M2 19 10 4l5 9 3-5 5 11H2Zm5-9 3 2 3-2" />
         </svg>,
         t(current ? 'landscape.replace' : 'landscape.place'), () =>
-          setLandscapeTarget({ ...point, locked: current?.locked ?? false }), 'is-primary')}
-      {moveTripod && action(
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="5" y="3" width="13" height="8" rx="2" /><circle cx="12" cy="7" r="2" />
-          <path d="M12 11v10m0-10-7 10m7-10 7 10" />
-        </svg>, t('landscape.move'), moveTripod)}
-      {menu.existing && onFind && action(<CalendarIcon />, t('alignment.title'), onFind)}
+          setLandscapeTarget({ ...point, locked: current?.locked ?? false }))}
+      {moveTripod && action(<CameraBodyIcon size={18} />, t('landscape.move'), moveTripod)}
       {current && menu.existing && action(<FrameLockIcon size={18} open={current.locked} />,
         t(current.locked ? 'landscape.unlock' : 'landscape.lock'),
-        () => setLandscapeTarget({ ...current, locked: !current.locked }), 'is-primary')}
+        () => setLandscapeTarget({ ...current, locked: !current.locked }), current.locked ? 'is-locked' : '')}
+      {menu.existing && onFind && action(<CalendarIcon />, t('alignment.title'), onFind)}
       {current && action(
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m-9 0 1 14h10l1-14m-8 4v6m4-6v6" /></svg>,
         t('landscape.clear'), () => setLandscapeTarget(null), 'is-remove')}

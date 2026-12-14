@@ -5,6 +5,7 @@
  */
 
 import type { StageProjection } from './stelProjector'
+import type { GroundPoint } from './landscapeTarget'
 
 export type ImmersiveViewSnapshot = {
   stripProjection?: import('./panoProjection').StripProjection
@@ -38,6 +39,7 @@ export type ImmersiveViewSnapshot = {
 export type TeleportOutcome = 'moved' | 'loading' | 'ignored'
 
 export type ImmersiveViewCommands = {
+  landscapeAim: (point: GroundPoint, preview?: GroundPoint) => { az: number; alt: number } | undefined
   setYaw: (yawDeg: number) => void
   teleportTo: (lat: number, lon: number) => TeleportOutcome
   /**

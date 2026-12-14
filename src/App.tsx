@@ -303,6 +303,7 @@ export default function App() {
 
   const [mySpotsOpen, setMySpotsOpen] = useState(false)
   const [framingsOpen, setFramingsOpen] = useState(false)
+  const [alignmentOpen, setAlignmentOpen] = useState(false)
   const [mapRailWidthPx, setMapRailWidthPx] = useState(loadMapRailWidthPx)
   const [initialPersonalSpots] = useState(() => {
     const state = loadPersonalSpotsState()
@@ -612,7 +613,7 @@ export default function App() {
   useEffect(() => {
     const root = document.documentElement
     // Phone sheets overlay the map — do not inset the stage.
-    const railOpen = (mySpotsOpen || framingsOpen) && !isPhone
+    const railOpen = (mySpotsOpen || framingsOpen || alignmentOpen) && !isPhone
     root.style.setProperty(
       '--map-rail-width',
       railOpen ? `${mapRailWidthPx}px` : '0px',
@@ -620,7 +621,7 @@ export default function App() {
     return () => {
       root.style.setProperty('--map-rail-width', '0px')
     }
-  }, [mySpotsOpen, framingsOpen, isPhone, mapRailWidthPx])
+  }, [mySpotsOpen, framingsOpen, alignmentOpen, isPhone, mapRailWidthPx])
 
   const onMapRailWidthChange = useCallback((widthPx: number) => {
     setMapRailWidthPx(widthPx)
@@ -1418,6 +1419,7 @@ export default function App() {
   useEffect(() => {
     setMySpotsOpen(false)
     setFramingsOpen(false)
+    setAlignmentOpen(false)
     setFramingsEditor(null)
     if (immersive) setInfoDrawerOpen(false)
     mapFramingsReturnRef.current = null
@@ -1661,6 +1663,10 @@ export default function App() {
             onStripOpenChange={setStripOpen}
             flatTerrain={flatTerrain}
             terrainQuality={effectiveTerrainQuality}
+            alignmentOpen={alignmentOpen}
+            onAlignmentOpenChange={setAlignmentOpen}
+            railWidthPx={mapRailWidthPx}
+            onRailWidthChange={onMapRailWidthChange}
             framingsOpen={framingsOpen}
             onFramingsOpenChange={(open) => {
               setFramingsOpen(open)

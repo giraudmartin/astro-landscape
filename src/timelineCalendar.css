@@ -1649,7 +1649,7 @@ button.moon-preview-timeline__mark--button:hover .moon-preview-timeline__mark-do
   }
 
   /* Calendar: same full-bleed band as the phone timeline dock. */
-  .moon-calendar-popover {
+  .moon-calendar-popover:not(.date-only) {
     left: 6px !important;
     right: 6px !important;
     top: auto !important;
@@ -1708,7 +1708,7 @@ button.moon-preview-timeline__mark--button:hover .moon-preview-timeline__mark-do
 @media (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
   .moon-timeline-dock,
   .moon-timeline-dock--advanced,
-  .moon-calendar-popover {
+  .moon-calendar-popover:not(.date-only) {
     left: calc(50vw - var(--timeline-landscape-w) / 2) !important;
     right: auto !important;
     width: var(--timeline-landscape-w) !important;

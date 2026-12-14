@@ -5,11 +5,12 @@
  */
 export const fr = {
   alignment: {
+    settings: 'Paramètres de recherche',
     title: 'Trouver un alignement',
     from: 'À partir du', range: 'Période', days: 'jours', custom: 'Personnalisée', until: 'Jusqu’au',
     light: 'Lumière', any: 'Toutes les heures', night: 'Nuit astronomique (Soleil ≤ −18°)',
     dark: 'Soleil sous −6°', blue: 'Heure bleue (−8° à −4°)',
-    horizontal: 'Azimut ± (°)', offset: 'Au-dessus (°)', vertical: 'Hauteur ± (°)',
+    horizontal: 'Tolérance horizontale ± (°)', offset: 'Hauteur au-dessus de la cible (°)', vertical: 'Tolérance verticale ± (°)',
     note: 'Hauteur du centre de l’astre par rapport au point visé. Le relief est pris en compte, sans météo ni luminosité de la Lune.',
     flat: 'Terrain plat actif. Les montagnes ne sont pas prises en compte.',
     search: 'Rechercher les passages', results: 'Passages', local: 'Heure locale', sun: 'Soleil',
@@ -26,7 +27,7 @@ export const fr = {
     point: 'Point sur le terrain',
     place: 'Placer la cible terrestre',
     replace: 'Déplacer la cible terrestre',
-    move: 'Déplacer le trépied ici',
+    move: 'Déplacer le marqueur ici',
     lock: 'Viser la cible terrestre en continu',
     unlock: 'Libérer la vue',
     clear: 'Retirer la cible terrestre',

@@ -432,22 +432,20 @@ body:has(.immersive--tlapse-playing) .map-host.is-docked--mini {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-.landscape-menu .is-primary {
-  background: var(--ui-accent-soft);
-  color: var(--ui-accent-muted);
-  font-weight: 600;
-}
+.landscape-menu .is-locked svg { color: var(--ui-accent); }
 .landscape-menu .is-remove {
   border-top: 1px solid var(--ui-stroke);
   border-radius: 0 0 10px 10px;
   color: #ffaba9;
   margin-top: 4px;
 }
-.landscape-menu button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.landscape-menu:focus { outline: none; }
+.landscape-menu button:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
 @media (hover: hover) {
-  .landscape-menu button:hover { background: var(--ui-border); }
-  .landscape-menu .is-primary:hover { background: var(--ui-accent-soft-strong); }
-  .landscape-menu .is-remove:hover { background: #ff858510; }
+  .landscape-menu button:hover { background: var(--surface-glass); }
 }
 
 .landscape-menu.is-sheet {
@@ -11795,6 +11793,32 @@ button.ov-capsule:hover {
   cursor: pointer;
 }
 
+.alignment-entry {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-stroke);
+}
+
+.alignment-entry button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-action-primary-border);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ui-action-primary-text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+
+.alignment-entry button:hover,
 .celestial-target__center:hover:not(:disabled) {
   background: var(--ui-accent-soft-strong);
 }
@@ -11805,6 +11829,7 @@ button.ov-capsule:hover {
 }
 
 .celestial-target__lock:focus-visible,
+.alignment-entry button:focus-visible,
 .celestial-target__center:focus-visible,
 .celestial-dock__toggle:focus-visible,
 .celestial-search__option:focus-visible {

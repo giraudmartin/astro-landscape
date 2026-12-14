@@ -2,6 +2,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type RefObject,
@@ -19,19 +20,29 @@ import { CompactCloseIcon } from './psIcons'
 type CalendarPopoverProps = {
   open: boolean
   selectedDate: string
-  /** Always-available readout for the app's selected date (any month). */
-  selectedDay: CalendarDay
   year: number
   month: number
-  days: CalendarDay[]
   anchorRef: RefObject<HTMLElement | null>
-  /** Timeline dock uses above; Overview date capsule uses below. */
-  placement?: 'above' | 'below'
   onClose: () => void
   onMonthChange: (year: number, month: number) => void
   onSelectDate: (date: string) => void
+} & ({
+  placement?: 'above' | 'below'
+  selectedDay: CalendarDay
+  days: CalendarDay[]
   onNow: () => void
-}
+  min?: never
+  max?: never
+  label?: never
+} | {
+  placement: 'date'
+  label: string
+  min: string
+  max: string
+  selectedDay?: never
+  days?: never
+  onNow?: never
+})
 
 type PopoverPos = {
   top?: number
@@ -97,13 +108,19 @@ export function CalendarPopover({
   onMonthChange,
   onSelectDate,
   onNow,
+  min,
+  max,
+  label,
 }: CalendarPopoverProps) {
   const { locale: appLocale, t, tList } = useLocale()
+  const popover = useRef<HTMLDivElement>(null)
+  const dateOnly = placement === 'date'
   const byDate = useMemo(
-    () => new Map(days.map((day) => [day.date, day])),
+    () => new Map(days?.map((day) => [day.date, day])),
     [days],
   )
   const cells = monthCalendarCells(year, month)
+  const monthKey = `${year}-${String(month).padStart(2, '0')}`
   const title = new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString(
     intlLocale(appLocale),
     { month: 'long', year: 'numeric', timeZone: 'UTC' },
@@ -115,6 +132,12 @@ export function CalendarPopover({
   const readoutDay = byDate.get(selectedDate) ?? selectedDay
 
   useLayoutEffect(() => {
+    if (dateOnly && open && popover.current) {
+      popover.current.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
+    }
+  }, [dateOnly, open, !!pos])
+
+  useLayoutEffect(() => {
     if (!open) {
       setPos(null)
       return
@@ -124,6 +147,13 @@ export function CalendarPopover({
       const el = anchorRef.current
       if (!el) return
       const rect = el.getBoundingClientRect()
+      if (placement === 'date') {
+        const width = Math.min(320, window.innerWidth - 24)
+        const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12))
+        const top = Math.max(12, Math.min(rect.bottom + 6, window.innerHeight - 360))
+        setPos({ left, top, width, maxHeight: window.innerHeight - top - 12 })
+        return
+      }
       setPos(
         placement === 'below'
           ? placeByMapDate(rect, el.closest('.map-card')?.getBoundingClientRect() ?? rect)
@@ -152,8 +182,7 @@ export function CalendarPopover({
       const target = event.target as Node | null
       if (!target) return
       if (anchorRef.current?.contains(target)) return
-      const pop = document.querySelector('.moon-calendar-popover')
-      if (pop?.contains(target)) return
+      if (popover.current?.contains(target)) return
       onClose()
     }
     window.addEventListener('keydown', onKey)
@@ -187,22 +216,23 @@ export function CalendarPopover({
 
   return createPortal(
     <div
-      className="moon-calendar-popover"
+      ref={popover}
+      className={dateOnly ? 'moon-calendar-popover date-only' : 'moon-calendar-popover'}
       role="dialog"
-      aria-label={t('common.calendar')}
+      aria-label={label ?? t('common.calendar')}
       style={style}
     >
       <div className="moon-calendar-popover__header">
-        <p className="moon-calendar-popover__title">{t('timeline.cal.title')}</p>
+        <p className="moon-calendar-popover__title">{label ?? t('timeline.cal.title')}</p>
         <div className="moon-calendar-popover__header-actions">
-          <button
+          {onNow && <button
             type="button"
             className="moon-calendar-popover__now"
             aria-label={t('timeline.cal.now')}
             onClick={onNow}
           >
             {t('timeline.cal.now')}
-          </button>
+          </button>}
           <button
             type="button"
             className="moon-calendar-popover__close"
@@ -220,6 +250,7 @@ export function CalendarPopover({
             type="button"
             className="moon-cal__nav-btn"
             aria-label={t('common.prevMonth')}
+            disabled={!!min && min.slice(0, 7) >= monthKey}
             onClick={() => onMonthChange(prev.year, prev.month)}
           >
             ‹
@@ -229,6 +260,7 @@ export function CalendarPopover({
             type="button"
             className="moon-cal__nav-btn"
             aria-label={t('common.nextMonth')}
+            disabled={!!max && max.slice(0, 7) <= monthKey}
             onClick={() => onMonthChange(next.year, next.month)}
           >
             ›
@@ -239,7 +271,7 @@ export function CalendarPopover({
             <span key={label}>{label}</span>
           ))}
         </div>
-        <div className="moon-cal__grid" role="grid" aria-label={t('timeline.cal.gridAria')}>
+        <div className="moon-cal__grid" role="grid" aria-label={dateOnly ? title : t('timeline.cal.gridAria')}>
           {cells.map((cellDate, index) => {
             if (!cellDate) {
               return (
@@ -259,6 +291,7 @@ export function CalendarPopover({
                 type="button"
                 role="gridcell"
                 aria-selected={selected}
+                disabled={(!!min && cellDate < min) || (!!max && cellDate > max)}
                 title={day?.phaseLabel}
                 className={
                   selected
@@ -274,7 +307,7 @@ export function CalendarPopover({
           })}
         </div>
 
-        <p className="moon-cal__readout" aria-live="polite">
+        {readoutDay && <p className="moon-cal__readout" aria-live="polite">
           <span className="moon-cal__readout-illum">
             {readoutDay.phaseLabel} · {readoutDay.illuminationPercent} %
           </span>
@@ -285,9 +318,9 @@ export function CalendarPopover({
                 })
               : t('timeline.cal.belowAllNight')}
           </span>
-        </p>
+        </p>}
       </div>
     </div>,
-    document.body,
+    (dateOnly && anchorRef.current?.closest('dialog')) || document.body,
   )
 }

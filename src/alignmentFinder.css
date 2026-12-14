@@ -1,5 +1,4 @@
-.alignment-open,
-.alignment button {
+.alignment .my-events-rail__body button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -13,55 +12,67 @@
   font: inherit;
   cursor: pointer;
 }
-.alignment-open, .alignment .alignment-open {
+.alignment .my-events-rail__body .alignment-open {
   width: 100%;
   margin-top: 10px;
   color: var(--ui-accent-muted);
   font-size: 13px;
   font-weight: 650;
-}
-.alignment .alignment-open {
   background: var(--ui-accent-soft);
   border-color: var(--ui-accent-border);
 }
-.alignment-open:hover, .alignment button:hover { background: var(--ui-accent-soft-strong); }
+.alignment .my-events-rail__body button:hover { background: var(--ui-accent-soft-strong); }
 
-.alignment {
-  width: min(524px, calc(100vw - 20px));
+
+dialog.alignment {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  height: 100dvh;
+  max-height: none;
   max-width: none;
-  max-height: calc(100dvh - 32px);
-  margin: auto;
-  box-sizing: border-box;
-  padding: 0 18px 18px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border-radius: 18px;
-  color-scheme: dark;
-  color: var(--ui-text);
-  background: var(--ui-card);
-  border: 1px solid var(--ui-border-strong);
-  box-shadow: var(--ui-shadow);
-  font: 13px/1.45 system-ui, sans-serif;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  z-index: 45;
+  font-size: 13px;
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
+  color-scheme: dark;
 }
-.alignment::backdrop { background: #03050999; }
-.alignment header, .alignment-running {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+dialog.alignment.is-phone {
+  inset: 0;
+  width: 100%;
 }
-.alignment header {
-  position: sticky;
-  top: 0;
-  padding: 16px 0 12px;
-  color: var(--ui-text-muted);
-  background: var(--ui-card);
-  border-bottom: 1px solid var(--ui-border);
-  z-index: 1;
+.alignment.is-phone .my-events-rail__sheet {
+  box-sizing: border-box;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-.alignment h2 { margin: 0 0 4px; font-size: 18px; color: var(--ui-text); }
+.alignment.is-phone .my-events-rail__header { padding-top: 0; align-items: center; }
+.alignment.is-phone .my-events-rail__close {
+  display: inline-grid !important;
+  width: 44px;
+  height: 44px;
+}
+.alignment.is-phone .mobile-rail-backdrop { display: none; }
+.alignment .my-events-rail__body {
+  overscroll-behavior: contain;
+  container-type: inline-size;
+}
+.alignment header { color: var(--ui-text-muted); font-size: 12px; }
+.alignment h2 { margin-bottom: 4px; }
 .alignment header span { color: var(--curve-target); font-weight: 650; }
+.alignment .my-events-rail__body .alignment-settings {
+  width: 100%;
+  justify-content: space-between;
+  font-weight: 600;
+}
+.alignment-settings[aria-expanded=true] svg { transform: rotate(90deg); }
+.alignment-running { display: flex; align-items: center; gap: 8px; }
 .alignment fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .alignment-dates, .alignment-angles {
   display: grid;
@@ -69,8 +80,42 @@
   margin-top: 14px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.alignment-angles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.alignment-dates label:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.alignment-wide { grid-column: 1 / -1; }
+.alignment .my-events-rail__body .alignment-date {
+  justify-content: space-between;
+  background: var(--surface-inset);
+  border-color: var(--ui-border-strong);
+  font-size: 14px;
+  padding-inline: 8px;
+  gap: 3px;
+}
+.alignment .my-events-rail__body .alignment-date[aria-expanded=true] {
+  border-color: var(--ui-accent);
+}
+.alignment .date-only {
+  pointer-events: auto;
+  box-sizing: border-box;
+  background: var(--ui-card);
+  --day-size: 36px;
+}
+.alignment.is-phone .date-only {
+  --day-size: 40px;
+  inset: 0 !important;
+  margin: auto;
+  height: fit-content;
+  max-height: calc(100dvh - 24px) !important;
+}
+.alignment .date-only .moon-cal__grid {
+  grid-template-rows: repeat(6, var(--day-size));
+  height: auto;
+  min-height: 0;
+}
+.alignment .date-only .moon-cal__cell {
+  height: var(--day-size);
+  min-height: 0;
+}
+.alignment .date-only button:disabled { cursor: not-allowed; opacity: 0.35; }
+.alignment .date-only button:focus-visible { outline: 2px solid var(--ui-focus-ring); }
 .alignment label { display: flex; flex-direction: column; justify-content: end; gap: 5px; font-size: 12px; }
 .alignment input, .alignment select {
   box-sizing: border-box;
@@ -84,11 +129,11 @@
   border-radius: 9px;
   padding: 0 9px;
 }
-.alignment p { margin: 10px 0; color: var(--ui-text-muted); font-size: 12px; }
-.alignment [role=alert] { color: #ffba97; }
+.alignment .my-events-rail__body p { margin: 10px 0; color: var(--ui-text-muted); font-size: 12px; }
+.alignment .my-events-rail__body [role=alert] { color: #ffba97; }
 .alignment progress { flex: 1; width: 0; accent-color: var(--ui-accent); }
 .alignment section { margin-top: 18px; }
-.alignment .alignment-row {
+.alignment .alignment-row, .alignment .my-events-rail__body button.alignment-row {
   display: grid;
   grid-template-columns: 1.65fr 1fr 1fr 1fr 14px;
   width: 100%;
@@ -99,12 +144,31 @@
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.alignment button.alignment-row { color: var(--ui-text); margin-top: 4px; }
+.alignment .my-events-rail__body button.alignment-row { color: var(--ui-text); margin-top: 4px; }
 .alignment-row span:first-child { text-align: left; }
 .alignment-row b { display: block; color: var(--ui-accent); font-size: 14px; }
-@media (max-width: 600px) {
-  .alignment { padding: 0 12px max(16px, env(safe-area-inset-bottom)); }
-  .alignment input, .alignment select { font-size: 16px; height: 44px; padding: 0 5px; }
-  .alignment-angles, .alignment-dates { gap: 6px; }
-  .alignment .alignment-row { font-size: 11px; padding: 7px 4px; }
+.alignment .my-events-rail__body button.alignment-row[aria-current] {
+  border-color: var(--ui-accent-border);
+  background: var(--ui-accent-soft);
+}
+.alignment.is-phone input, .alignment.is-phone select {
+  font-size: 16px;
+  height: 44px;
+  padding: 0 5px;
+}
+.alignment.is-phone .my-events-rail__body button { min-height: 44px; }
+@container (max-width: 340px) {
+  .alignment-angles, .alignment-dates { gap: 8px; }
+  .alignment input, .alignment select { padding-inline: 4px; }
+  .alignment .alignment-row, .alignment .my-events-rail__body button.alignment-row {
+    font-size: 11px;
+    grid-template-columns: 1.7fr repeat(3, 1fr);
+    gap: 2px;
+    padding: 7px 4px;
+  }
+  .alignment-row svg { display: none; }
+}
+@container (max-width: 275px) {
+  .alignment-dates { grid-template-columns: minmax(0, 1fr); }
+  .alignment select { font-size: 12px; }
 }

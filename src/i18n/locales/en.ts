@@ -3,11 +3,12 @@ import type { Messages } from './types'
 /** English message catalog — same key tree as `fr.ts`. */
 export const en = {
   alignment: {
+    settings: 'Search settings',
     title: 'Find an alignment',
     from: 'Start date', range: 'Period', days: 'days', custom: 'Custom', until: 'End date',
     light: 'Light', any: 'Any time', night: 'Astronomical night (Sun ≤ −18°)',
     dark: 'Sun below −6°', blue: 'Blue hour (−8° to −4°)',
-    horizontal: 'Azimuth ± (°)', offset: 'Above point (°)', vertical: 'Height ± (°)',
+    horizontal: 'Horizontal tolerance ± (°)', offset: 'Height above target (°)', vertical: 'Vertical tolerance ± (°)',
     note: 'Height of the object’s centre above the landscape target. Terrain is included. Weather and moonlight are not considered.',
     flat: 'Flat terrain is active. Mountains are excluded.',
     search: 'Search for passes', results: 'Passes', local: 'Local time', sun: 'Sun',
@@ -24,7 +25,7 @@ export const en = {
     point: 'Terrain point',
     place: 'Set landscape target',
     replace: 'Move landscape target',
-    move: 'Move tripod here',
+    move: 'Move marker here',
     lock: 'Lock view on landscape target',
     unlock: 'Unlock view',
     clear: 'Clear landscape target',

@@ -1,7 +1,7 @@
-import { Vector3, type PerspectiveCamera } from 'three'
+import type { PerspectiveCamera } from 'three'
 import { t } from './i18n'
 import {
-  getLandscapeTarget, landscapeEyeRay, landscapeOffset, openLandscapeMenu,
+  getLandscapeTarget, landscapeEyeRay, landscapeDirection, openLandscapeMenu,
   pickLandscape, reticleSvg, sightLabel, type GroundPoint,
 } from './landscapeTarget'
 import { projectSky, skyAt } from './panoProjection'
@@ -90,14 +90,8 @@ export function createLandscapeOverlay(
     if (!point) return
     const { ground, origin, elevation } = terrain()
     if (!ground || !elevation) return
-    const { east, north } = landscapeOffset(origin, point)
-    if (Math.hypot(east, north) > radius) return
-    const dir = new Vector3(east, ground(east, north), -north).sub(camera.position)
-    const meters = Math.hypot(dir.x, dir.z)
-    if (meters < 0.1) return
-    const az = (Math.atan2(dir.x, -dir.z) * 180 / Math.PI + 360) % 360
-    const alt = Math.atan2(dir.y, meters) * 180 / Math.PI
-    return { dir, meters, az, alt, elevation: elevation(east, north) }
+    const d = landscapeDirection(origin, point, camera.position, ground, radius)
+    if (d) return { ...d, elevation: elevation(d.east, d.north) }
   }
   function update(strip: PanoStripView | null) {
     const d = direction()

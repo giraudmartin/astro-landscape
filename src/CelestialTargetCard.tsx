@@ -280,9 +280,13 @@ export function CelestialTargetCard({
           {t('celestial.target.center')}
         </button>
       </div>
-      {onFind && <button type="button" className="alignment-open" onClick={onFind}>
-        <CalendarIcon />{t('alignment.title')}
-      </button>}
+      {onFind && (
+        <div className="alignment-entry">
+          <button type="button" onClick={onFind}>
+            <CalendarIcon />{t('alignment.title')}
+          </button>
+        </div>
+      )}
     </aside>
   )
 

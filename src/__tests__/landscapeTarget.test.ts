@@ -1,9 +1,38 @@
 import { describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
-import { angleGap, landscapeEyeRay, landscapeOffset, pickLandscape } from '../landscapeTarget'
+import { angleGap, landscapeAlignment, landscapeDirection, landscapeEyeRay, landscapeOffset, pickLandscape } from '../landscapeTarget'
 import { getStageProjection, setStageProjection, stelProjectEye, STAGE_PROJECTIONS } from '../stelProjector'
 
 describe('landscape targets', () => {
+  it('requires both horizontal and vertical alignment, including across north', () => {
+    const target = { az: 359.98, alt: 8.29 }
+    const compare = (azimuthDeg: number, altitudeDeg: number) =>
+      landscapeAlignment({ azimuthDeg, altitudeDeg }, target)
+    expect(compare(0.02, 8.35).aligned).toBe(true)
+    expect(compare(0.02, 9.06).aligned).toBe(true)
+    expect(compare(0.02, 7.9).aligned).toBe(true)
+    expect(compare(0.2, 9.3).aligned).toBe(true)
+    expect(compare(0.2, 7.28).aligned).toBe(true)
+    expect(compare(0.49, 8.29).aligned).toBe(false)
+    expect(compare(0.02, 10.3).aligned).toBe(false)
+    expect(compare(0.02, 6.28).aligned).toBe(false)
+    expect(compare(0.02, 7.9).deltaAlt).toBeCloseTo(-0.39)
+  })
+
+  it('samples both dragged positions and preserves eye clearance within loaded terrain', () => {
+    const at = (north: number) => ({ lat: north / 111320, lon: 0 })
+    const eye = new Vector3(0, 2, 0)
+    const ground = (_x: number, north: number) => north >= 900 ? 102 : 50
+    const aim = (to: number, from?: number) => landscapeDirection(
+      at(0), at(to), eye, ground, 2000, from == null ? undefined : at(from), 2)
+    expect(aim(1000)?.alt).toBeCloseTo(Math.atan(0.1) * 180 / Math.PI)
+    expect(aim(1000, 750)?.alt).toBeCloseTo(Math.atan(0.2) * 180 / Math.PI)
+    expect(aim(1000, 1000)).toBeUndefined()
+    expect(aim(2500)).toBeUndefined()
+    expect(aim(1000, 2500)).toBeUndefined()
+    expect(eye.toArray()).toEqual([0, 2, 0])
+  })
+
   it.each(STAGE_PROJECTIONS)('round trips a pointer in $id', ({ id }) => {
     const previous = getStageProjection()
     try {

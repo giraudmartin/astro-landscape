@@ -83,6 +83,35 @@ export function angleGap(a: number, b: number) {
   return Math.abs(((a - b + 540) % 360) - 180)
 }
 
+/** Same terrain coordinates and eye clearance for the scene and map drag previews. */
+export function landscapeDirection(
+  origin: GroundPoint, point: GroundPoint, eye: Vector3,
+  ground: (east: number, north: number) => number, radius: number,
+  preview?: GroundPoint, eyeHeight = 0,
+) {
+  const { east, north } = landscapeOffset(origin, point)
+  if (Math.hypot(east, north) > radius) return
+  if (preview) {
+    const p = landscapeOffset(origin, preview)
+    if (Math.hypot(p.east, p.north) > radius) return
+    eye = new Vector3(p.east, ground(p.east, p.north) + eyeHeight, -p.north)
+  }
+  const dir = new Vector3(east, ground(east, north), -north).sub(eye)
+  const meters = Math.hypot(dir.x, dir.z)
+  if (meters < 0.1 || !Number.isFinite(meters + dir.y)) return
+  const az = (Math.atan2(dir.x, -dir.z) * 180 / Math.PI + 360) % 360
+  const alt = Math.atan2(dir.y, meters) * 180 / Math.PI
+  return { dir, meters, az, alt, east, north }
+}
+
+export function landscapeAlignment(sky: { azimuthDeg: number; altitudeDeg: number },
+  target: { az: number; alt: number }) {
+  const deltaAz = angleGap(sky.azimuthDeg, target.az)
+  const deltaAlt = sky.altitudeDeg - target.alt
+  // The map is a visual guide. The finder applies its own precise search limits.
+  return { deltaAz, deltaAlt, aligned: deltaAz <= 0.5 && Math.abs(deltaAlt) <= 2 }
+}
+
 export function sightLabel(meters: number, az: number) {
   const distance = meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toFixed(2) + ' km'
   return distance + ' · ' + az.toFixed(1) + '°'

@@ -130,7 +130,7 @@ import type { PanoStripView } from './panoStripView'
 import type { ConstellationAltAz } from './constellationHtmlLabels'
 import { createCelestialTargetSkyMarker } from './celestialTargetSkyMarker'
 import { createLandscapeOverlay } from './landscapeOverlay'
-import { getLandscapeTarget, setLandscapeTarget, subscribeLandscapeTarget, unlockLandscape } from './landscapeTarget'
+import { getLandscapeTarget, landscapeDirection, setLandscapeTarget, subscribeLandscapeTarget, unlockLandscape } from './landscapeTarget'
 import { LandscapeMenu } from './LandscapeMenu'
 import { AlignmentFinder } from './AlignmentFinder'
 import { sampleAlignmentHorizon, type AlignmentSite } from './alignmentSearch'
@@ -357,6 +357,10 @@ type ImmersiveViewProps = {
   /** DEM / ortho download budget (from Settings / slow-link picker). */
   terrainQuality?: TerrainQuality
   framingsOpen?: boolean
+  alignmentOpen: boolean
+  onAlignmentOpenChange: (open: boolean) => void
+  railWidthPx: number
+  onRailWidthChange: (width: number) => void
   onFramingsOpenChange?: (open: boolean) => void
   onFramingCanSaveChange?: (canSave: boolean) => void
   /** Imperative snapshot / restore / thumb capture for cadrages. */
@@ -443,6 +447,10 @@ export function ImmersiveView({
   flatTerrain = false,
   terrainQuality: requestedTerrainQuality = DEFAULT_TERRAIN_QUALITY,
   framingsOpen = false,
+  alignmentOpen: finding,
+  onAlignmentOpenChange: setFinding,
+  railWidthPx,
+  onRailWidthChange,
   onFramingsOpenChange,
   onFramingCanSaveChange,
   framingApiRef,
@@ -702,7 +710,6 @@ export function ImmersiveView({
   const [celestialSearchOpen, setCelestialSearchOpen] = useState(false)
   const [targetMinimized, setTargetMinimized] = useState(false)
   const landmark = useSyncExternalStore(subscribeLandscapeTarget, getLandscapeTarget)
-  const [finding, setFinding] = useState(false)
   const restoreTarget = targetMinimized && selectedCelestial != null
   const searchLabel = restoreTarget ? t('celestial.target.restore') : t('immersive.searchCelestial')
   /** Keep the view aimed at the selected target while the timeline moves. */
@@ -2743,6 +2750,7 @@ export function ImmersiveView({
         snap.regionLat,
         snap.regionLon,
         snap.teleportPending,
+        activeTerrain?.ready,
       ].join('|')
       if (key === lastPublishKey) return
       lastPublishKey = key
@@ -2809,6 +2817,11 @@ export function ImmersiveView({
       return 'loading'
     }
     registerImmersiveCommands({
+      landscapeAim: (point, preview) => {
+        if (disposed || preparing || !activeTerrain?.ready || !groundYAt) return
+        return landscapeDirection(origin, point, camera.position, groundYAt,
+          FAR_TERRAIN_RADIUS_M, preview, eyeHeightRef.current)
+      },
       setYaw: (nextYaw) => {
         if (timelapsePreviewLookLockedRef.current) return
         unlockLandscape()
@@ -4426,8 +4439,17 @@ export function ImmersiveView({
   const haloPending = !flatTerrain && localHalo.enabled && haloProgress !== null
   const domeLoading = terrainUnlocked && !loaderVisible && !sceneFailure &&
     (haloPending || (profileLoading && lightPollutionAmount > 0))
-  const openFinder = selectedCelestial && landmark && onSkyUtcChange && !timelapsePreviewActive
-    ? () => setFinding(true) : undefined
+  const canFind = active && !!selectedCelestial && !!landmark && !!onSkyUtcChange && !timelapsePreviewActive
+  useEffect(() => {
+    if (finding && (!canFind || framingsOpen)) setFinding(false)
+  }, [finding, canFind, framingsOpen, setFinding])
+  const openFinder = canFind ? () => {
+    onFramingsOpenChange?.(false)
+    openImmersiveScenePanel(null)
+    setTargetMinimized(true)
+    setCelestialSearchOpen(false)
+    setFinding(true)
+  } : undefined
 
   return (
     <div
@@ -4447,13 +4469,14 @@ export function ImmersiveView({
       {active && <LandscapeMenu onFind={openFinder} />}
       {active && openFinder && selectedCelestial && landmark && (
         <AlignmentFinder
-          key={[selectedCelestial.id, landmark.lat, landmark.lon, observerLat, observerLon, eyeHeightM].join('|')}
+          key={[selectedCelestial.id, landmark.lat, landmark.lon, observerLat, observerLon, eyeHeightM, flatTerrain, terrainQuality].join('|')}
+          isPhone={isPhone} railWidthPx={railWidthPx} onRailWidthChange={onRailWidthChange}
           open={finding} object={selectedCelestial} utcMs={skyUtcMs} lon={observerLon}
           flat={flatTerrain}
           getSite={(tolerance, signal) => apiRef.current?.alignmentSite(tolerance, signal) ?? Promise.resolve(null)}
           onClose={() => setFinding(false)}
           onPreview={(utc) => {
-            setFinding(false)
+            if (isPhone) setFinding(false)
             setTargetMinimized(true)
             setCelestialSearchOpen(false)
             setLandscapeTarget({ ...landmark, locked: true })

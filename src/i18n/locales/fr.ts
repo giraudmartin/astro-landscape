@@ -1217,6 +1217,8 @@ export const fr = {
       unlock: 'Déverrouiller la cible',
       lock: 'Verrouiller la cible sur la timeline',
       center: 'Centrer sur la cible',
+      skyMarker: 'Cible : {name}',
+      skyMarkerLocked: 'Cible verrouillée : {name}',
     },
   },
 

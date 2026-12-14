@@ -7660,6 +7660,60 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   z-index: 1;
 }
 
+/* Selected / locked celestial target on the VL (same host as constellation names). */
+.celestial-sky-marker-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.celestial-sky-marker {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  color: var(--ui-accent);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85))
+    drop-shadow(0 0 6px rgba(var(--ui-accent-rgb), 0.45));
+  will-change: transform;
+}
+
+.celestial-sky-marker.is-locked {
+  animation: celestial-sky-marker-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes celestial-sky-marker-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85))
+      drop-shadow(0 0 6px rgba(var(--ui-accent-rgb), 0.45));
+  }
+  50% {
+    opacity: 0.82;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85))
+      drop-shadow(0 0 10px rgba(var(--ui-accent-rgb), 0.75));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .celestial-sky-marker.is-locked {
+    animation: none;
+  }
+}
+
+@media (max-width: 720px),
+  (max-height: 900px) and (max-width: 1400px) and (orientation: landscape) {
+  .celestial-sky-marker {
+    width: 30px;
+    height: 30px;
+  }
+}
+
 /* Panorama strip graduations. The 3D photo frame stays mounted but hidden. */
 .pano-resolution-hint {
   position: absolute;

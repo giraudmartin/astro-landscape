@@ -1205,6 +1205,8 @@ export const en = {
       unlock: 'Unlock the target',
       lock: 'Lock the target to the timeline',
       center: 'Center on the target',
+      skyMarker: 'Target: {name}',
+      skyMarkerLocked: 'Locked target: {name}',
     },
   },
 

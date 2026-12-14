@@ -126,6 +126,7 @@ import {
 } from './panoStripSession'
 import type { PanoStripView } from './panoStripView'
 import type { ConstellationAltAz } from './constellationHtmlLabels'
+import { createCelestialTargetSkyMarker } from './celestialTargetSkyMarker'
 import {
   compositionGuideLabel,
   nextCompositionGuideMode,
@@ -696,6 +697,8 @@ export function ImmersiveView({
   const [targetLocked, setTargetLocked] = useState(false)
   const targetLockedRef = useRef(false)
   targetLockedRef.current = targetLocked
+  const selectedCelestialRef = useRef(selectedCelestial)
+  selectedCelestialRef.current = selectedCelestial
   const unlockTargetFollowRef = useRef(() => {})
   unlockTargetFollowRef.current = () => {
     if (!targetLockedRef.current) return
@@ -1541,6 +1544,8 @@ export function ImmersiveView({
 
     const nightSky = createNightSky({ labelHost: host })
     scene.add(nightSky.root)
+    /** On-sky crosshair for the selected / locked celestial target (VL). */
+    const targetSkyMarker = createCelestialTargetSkyMarker(host)
 
     // Sun/Moon discs + day arcs — same models/sampling as PlanetStudio.
     const skyBodies = createSkyBodies()
@@ -3445,6 +3450,57 @@ export function ImmersiveView({
 
     let lastPanAt = -Infinity
     let lastWalkFrame = performance.now()
+    const syncTargetSkyMarker = (
+      utc: number,
+      stripView: PanoStripView | null,
+    ) => {
+      const selected = selectedCelestialRef.current
+      targetSkyMarker.setTarget(selected)
+      targetSkyMarker.setLocked(Boolean(selected && targetLockedRef.current))
+      if (!selected) {
+        targetSkyMarker.hide()
+        return
+      }
+      const viewW = host.clientWidth
+      const viewH = host.clientHeight
+      if (stripView) {
+        targetSkyMarker.updateStrip({
+          view: stripView,
+          canvasWidth: viewW,
+          canvasHeight: viewH,
+          lat: origin.lat,
+          lon: origin.lon,
+          elevationM: sceneGroundElevM,
+          utcMs: utc,
+        })
+        return
+      }
+      const stage = Number(camera.userData.stageVfovDeg) || stageFov
+      targetSkyMarker.updateStel({
+        camera,
+        stageVfovDeg: stage,
+        canvasWidth: viewW,
+        canvasHeight: viewH,
+        lat: origin.lat,
+        lon: origin.lon,
+        elevationM: sceneGroundElevM,
+        utcMs: utc,
+        terrainOccluded: (sampleOrigin, dir, maxDist) => {
+          if (!groundYAt) return false
+          const fps = renderDiagLiveRef.current.stats.fps
+          if (fps > 0 && fps < 28) return false
+          const sample = groundYAt
+          const lim = Math.min(Math.max(2, maxDist - 100), 40_000)
+          for (let d = 80; d < lim; d += 400) {
+            const x = sampleOrigin.x + dir.x * d
+            const y = sampleOrigin.y + dir.y * d
+            const z = sampleOrigin.z + dir.z * d
+            if (sample(x, -z) > y + 3) return true
+          }
+          return false
+        },
+      })
+    }
     const tick = () => {
       if (disposed) return
       // Parked same-spot scene stays mounted but must NOT spin empty RAF —
@@ -3467,6 +3523,7 @@ export function ImmersiveView({
         syncStripLook(stripNow.view)
         stripNow.present(viewW, viewH)
         stripOverlayRef.current?.sync(stripNow.view, viewW, viewH, stripMarksRef.current)
+        syncTargetSkyMarker(skyUtcLiveRef.current, stripNow.view)
         if (QA_HOOKS_ENABLED) qaRenders += 1
         raf = 0
         return
@@ -3607,7 +3664,7 @@ export function ImmersiveView({
           projectLabels: !stripWantedRef.current,
           // Height-field samples only — Mesh raycasts on the DEM (d1699d4) made
           // night frames take tens of seconds with constellations on.
-          terrainOccluded: (origin, dir, maxDist) => {
+          terrainOccluded: (sampleOrigin, dir, maxDist) => {
             if (!groundYAt) return false
             // Drop ridge walks when already hitching — labels may peek briefly.
             const fps = renderDiagLiveRef.current.stats.fps
@@ -3615,9 +3672,9 @@ export function ImmersiveView({
             const sample = groundYAt
             const lim = Math.min(Math.max(2, maxDist - 100), 40_000)
             for (let d = 80; d < lim; d += 400) {
-              const x = origin.x + dir.x * d
-              const y = origin.y + dir.y * d
-              const z = origin.z + dir.z * d
+              const x = sampleOrigin.x + dir.x * d
+              const y = sampleOrigin.y + dir.y * d
+              const z = sampleOrigin.z + dir.z * d
               if (sample(x, -z) > y + 3) return true
             }
             return false
@@ -3689,6 +3746,7 @@ export function ImmersiveView({
           viewH,
           stripMarksRef.current,
         )
+        syncTargetSkyMarker(session.displayedUtc || captureUtc, session.view)
         if (QA_HOOKS_ENABLED) {
           qaRenders += 1
           qaKeepAwake = more ? 'strip' : ''
@@ -3796,6 +3854,7 @@ export function ImmersiveView({
       renderDiagLiveRef.current.stats.points = info.points
       renderDiagLiveRef.current.stats.lines = info.lines
       renderer.info.autoReset = true
+      syncTargetSkyMarker(captureUtc, null)
 
       fpsFrames += 1
       const now = performance.now()
@@ -3964,6 +4023,7 @@ export function ImmersiveView({
       stripSessionRef.current?.dispose()
       stripSessionRef.current = null
       nightSky.dispose()
+      targetSkyMarker.dispose()
       skyBodies.dispose()
       cancelHalo()
       reloadLocalHaloRef.current = null

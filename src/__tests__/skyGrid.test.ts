@@ -4,6 +4,26 @@ import { createSkyGrid, gridSteps, gridText } from '../skyGrid'
 import { skyTileRenderOrder } from '../nasaSkyTiles'
 
 describe('sky grid', () => {
+  it('keeps equatorial labels finite through a full zoom-out and back', () => {
+    const camera = new PerspectiveCamera()
+    camera.rotation.set(9 * Math.PI / 180, 5.7 * Math.PI / 180, 0, 'YXZ')
+    const grid = createSkyGrid(100, true)
+    const host = { appendChild: vi.fn() } as unknown as HTMLElement
+    vi.stubGlobal('document', { createElement: () => ({ style: {}, remove() {} }) })
+    try {
+      grid.lines.visible = true
+      for (const fov of [40, 155.83903970187922, 174.53972446610473, 270, 243]) {
+        const occupied: { x: number; y: number }[] = []
+        grid.update({ camera, width: 1710, height: 1420, fov, host, strip: false, occupied })
+        expect(occupied.length).toBeGreaterThan(0)
+        expect(occupied.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true)
+      }
+    } finally {
+      grid.dispose()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it.each([true, false])('keeps every tile behind the grid (equatorial %s)', eq => {
     const grid = createSkyGrid(100, eq)
     const orders = Array.from({ length: 7 }, (_, z) => skyTileRenderOrder(20, z, 6))

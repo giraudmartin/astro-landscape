@@ -1,4 +1,4 @@
-import { SKY_REFRACTION_GLSL } from './skyRefraction'
+import { SKY_REFRACTION_GLSL, skyLiftUniform } from './skyRefraction'
 import * as THREE from 'three'
 import { t } from './i18n'
 import {
@@ -336,6 +336,7 @@ export function attachStelProjector(
     if (!shader.vertexShader.includes('#include <project_vertex>')) return
     if (shader.vertexShader.includes('vec4 stelProject')) return
     shader.uniforms.uStelMode = stelModeUniform
+    if (sky) shader.uniforms.uSkyLift = skyLiftUniform
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${projectGlsl}\n${sky ? SKY_REFRACTION_GLSL : ''}`)
       .replace(

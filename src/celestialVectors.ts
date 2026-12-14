@@ -1,5 +1,5 @@
 import { createSkyGrid } from './skyGrid'
-import { SKY_REFRACTION_GLSL } from './skyRefraction'
+import { SKY_REFRACTION_GLSL, skyLiftUniform } from './skyRefraction'
 import * as THREE from 'three'
 import {
   STEL_FRAGMENT_GLSL,
@@ -284,6 +284,7 @@ function createHygStarPoints(
     fog: false,
     toneMapped: false,
     uniforms: {
+      uSkyLift: skyLiftUniform,
       uStelMode: stelModeUniform,
       uOpacity: { value: 1 },
       uPixelRatio: {
@@ -439,6 +440,7 @@ function createHygStarTrails(
     fog: false,
     toneMapped: false,
     uniforms: {
+      uSkyLift: skyLiftUniform,
       uStelMode: stelModeUniform,
       uOpacity: { value: 1 },
       uTrailArcRad: { value: 0 },

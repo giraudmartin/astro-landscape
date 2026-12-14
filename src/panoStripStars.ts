@@ -18,9 +18,10 @@ const projection = /* glsl */ `
   float wrapped(float a) { return mod(a + TAU * 0.5, TAU) - TAU * 0.5; }
   vec2 cylinder(vec3 p) {
     vec3 d = rotation * p;
-    float alt = atan(d.y, length(d.xz));
+    float horizontal = length(d.xz);
+    float alt = atan(d.y, horizontal);
     #ifndef LOCAL_PATH
-      alt += skyLift(degrees(alt));
+      alt += skyLift(d.y, horizontal, length(d));
     #endif
     return vec2(wrapped(atan(d.x, -d.z) - centerAz), alt);
   }

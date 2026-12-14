@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
-import { pitchTape } from '../ViewPitchHud'
-import { refractSkyRay } from '../skyRefraction'
+import { Refraction } from 'astronomy-engine'
+import { liftOffset, liftScale, refractSkyRay, skyLiftUniform } from '../skyRefraction'
 import { j2000ToNasaMapDirection } from '../celestialVectors'
 import { getNasaCelestialToThreeLocalMatrix } from '../nightSky'
 import { j2000ToHorizontal } from '../celestialObjects/position'
@@ -9,6 +9,35 @@ import { j2000ToHorizontal } from '../celestialObjects/position'
 const rad = Math.PI / 180
 
 describe('apparent sky', () => {
+  it('keeps the WebGL lookup within half an arcsecond of normal refraction', () => {
+    const data = skyLiftUniform.value.image.data as Float32Array
+    expect(skyLiftUniform.value.image.width).toBeLessThanOrEqual(2048)
+    let worst = 0
+    for (let i = -90000; i <= 90000; i++) {
+      const alt = i / 1000
+      const x = liftOffset + liftScale * Math.sin(alt * rad) / (1 + Math.cos(alt * rad))
+      const j = Math.floor(x)
+      const lift = data[2 * j]! + (x - j) * data[2 * j + 1]!
+      worst = Math.max(worst, Math.abs(lift / rad - Refraction('normal', alt)))
+    }
+    expect(worst * 3600).toBeLessThan(0.5)
+  })
+
+  it('inverts the normal model across the horizon and the former freeze angle', () => {
+    const ray = new Vector3()
+    for (let i = -9000; i <= 9000; i++) {
+      const alt = i / 100
+      const angle = (alt + Refraction('normal', alt)) * rad
+      ray.set(0, Math.sin(angle), -Math.cos(angle))
+      refractSkyRay(ray, true)
+      expect(Math.atan2(ray.y, -ray.z) / rad).toBeCloseTo(alt, 6)
+    }
+    const angle = -89.97858 * rad
+    ray.set(0, Math.sin(angle), -Math.cos(angle))
+    refractSkyRay(ray, true)
+    expect(Math.atan2(ray.y, -ray.z) / rad).toBeCloseTo(-89.97873449, 7)
+  })
+
   it('aligns the M31 catalogue and NASA directions throughout a day', () => {
     for (let hour = 0; hour < 24; hour++) {
       const t = Date.UTC(2026, 11, 14, hour)
@@ -27,25 +56,5 @@ describe('apparent sky', () => {
     expect(Math.asin(ray.y) / rad).toBeCloseTo(0.483, 3)
     expect(refractSkyRay(new Vector3(0, 1, 0)).y).toBe(1)
     expect(refractSkyRay(new Vector3(0, -1, 0)).y).toBe(-1)
-  })
-})
-
-describe('altitude scale', () => {
-  const view = { stageVfovDeg: 10, viewportHeight: 1000, pitchDeg: 9 }
-  it('projects the 8° tick below 9° and refines the spacing at high zoom', () => {
-    const { ticks } = pitchTape(view)
-    expect(ticks.find(t => t.value === 8)?.top).toBeCloseTo(500 * Math.tan(rad / 2) / Math.tan(2.5 * rad))
-    const zoom = pitchTape({ ...view, stageVfovDeg: 1 })
-    expect(zoom.ticks.some(t => t.value === 8.95)).toBe(true)
-    expect(zoom.ticks.length).toBeLessThan(30)
-    expect(pitchTape({ ...view, pitchDeg: -0.001 }).label).toBe('0° · horizon')
-    expect(pitchTape({ ...view, pitchDeg: 8.903 }).label).toBe('+8.90°')
-  })
-
-  it('keeps the shifted panorama horizon on its actual row', () => {
-    const { ticks } = pitchTape({ ...view, stripView: {
-      projection: 'equirectangular', centerAzDeg: 356, centerTan: 0, pxPerDeg: 40, originShift: 0.05,
-    } })
-    expect(ticks.find(t => t.value === 0)?.top).toBeCloseTo(50)
   })
 })

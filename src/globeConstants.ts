@@ -16,6 +16,7 @@ export const DEM_MAX_ZOOM = 17
  */
 export const IMAGERY_MAX_ZOOM = 18
 
+/** Keep map and immersive relief at true scale for celestial alignments. */
 export const TERRAIN_EXAGGERATION = 1
 
 /** Mean Earth radius (m) — geometric horizon + ENU curvature drop. */

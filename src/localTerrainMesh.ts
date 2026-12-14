@@ -5,6 +5,7 @@ import {
   DEM_MAX_ZOOM,
   EARTH_RADIUS_M,
   IMAGERY_MAX_ZOOM,
+  TERRAIN_EXAGGERATION as VERTICAL_EXAGGERATION,
 } from './globeConstants'
 import { TRIPOD_HEIGHT_M } from './presets'
 import { t } from './i18n'
@@ -23,7 +24,6 @@ const ESRI =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile'
 
 const TILE_SIZE = 512
-const VERTICAL_EXAGGERATION = 1.1
 // Linear RGB shared by the sea underlay and the offshore ortho repair.
 export const OFFSHORE_ALBEDO = new THREE.Color(0.022, 0.045, 0.066)
 

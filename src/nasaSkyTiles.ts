@@ -54,6 +54,11 @@ type QueuedTile = {
 const DEG = Math.PI / 180
 /** Full-sky low-res level kept resident so the dome never has holes. */
 export const NASA_SKY_COVER_Z = 1
+// Keep all detail levels below the next overlay, even as the manifest grows.
+export function skyTileRenderOrder(base: number, z: number, maxZ: number) {
+  return base + z / (maxZ + 1)
+}
+
 const MAX_INFLIGHT = 4
 const MAX_DETAIL_RESIDENTS = 64
 /** Switch from cover → detail once this fraction of FOV detail tiles is ready. */
@@ -378,7 +383,7 @@ export function createNasaSkyTileLayer(input: {
             material,
           })
           mesh.name = `tile:${next.key}`
-          mesh.renderOrder = input.renderOrder + next.z
+          mesh.renderOrder = skyTileRenderOrder(input.renderOrder, next.z, meta.maxZ)
           root.add(mesh)
           residents.set(next.key, {
             key: next.key,

@@ -78,7 +78,7 @@ function createPath(color: THREE.ColorRepresentation): THREE.LineSegments {
   const line = new THREE.LineSegments(new THREE.BufferGeometry(), material)
   line.frustumCulled = false
   line.visible = false
-  // After MW tiles (20+z) / constellation figures (23) / stars (24); before zodiacal (27).
+  // After constellation figures (23) and stars (24), before zodiacal (27).
   line.renderOrder = 25
   return line
 }

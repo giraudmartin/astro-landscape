@@ -196,9 +196,8 @@ export function createNightSky(opts?: {
       obj.renderOrder = 24
       return
     }
-    if ((obj as THREE.LineSegments).isLineSegments) {
-      // Grid under figures under stars (same parent, after atmosphere @ 10).
-      obj.renderOrder = obj.name === 'celestialRaDecGrid' ? 21 : 23
+    if ((obj as THREE.LineSegments).isLineSegments && obj !== vectorLayers.grid) {
+      obj.renderOrder = 23
     }
   })
   celestialLayers.add(vectorLayers.root)

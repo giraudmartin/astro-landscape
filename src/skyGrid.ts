@@ -120,7 +120,8 @@ export function createSkyGrid(radius: number, equatorial: boolean) {
   const lines = new THREE.LineSegments(new THREE.BufferGeometry(), material)
   lines.name = equatorial ? 'celestialRaDecGrid' : 'horizonAzimuthGrid'
   lines.frustumCulled = false
-  lines.renderOrder = equatorial ? 21 : 19
+  // Above the night veil and all Milky Way tiles [20, 21), below figures (23).
+  lines.renderOrder = equatorial ? 22 : 21
   lines.visible = false
   const labels: HTMLSpanElement[] = []
   let key = ''

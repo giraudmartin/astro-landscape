@@ -1,8 +1,21 @@
 import { PerspectiveCamera } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { createSkyGrid, gridSteps, gridText } from '../skyGrid'
+import { skyTileRenderOrder } from '../nasaSkyTiles'
 
 describe('sky grid', () => {
+  it.each([true, false])('keeps every tile behind the grid (equatorial %s)', eq => {
+    const grid = createSkyGrid(100, eq)
+    const orders = Array.from({ length: 7 }, (_, z) => skyTileRenderOrder(20, z, 6))
+    for (let z = 1; z < orders.length; z++) {
+      expect(orders[z]).toBeGreaterThan(orders[z - 1])
+      expect(orders[z]).toBeLessThan(grid.lines.renderOrder)
+    }
+    expect(grid.lines.renderOrder).toBeLessThan(23)
+    expect(grid.lines.material.depthTest).toBe(true)
+    grid.dispose()
+  })
+
   it.each([[3000, 1440, 85], [390, 700, 89]])('aligns both scales near zenith at %i px', (width, height, pitch) => {
     const camera = new PerspectiveCamera()
     camera.rotation.x = pitch * Math.PI / 180

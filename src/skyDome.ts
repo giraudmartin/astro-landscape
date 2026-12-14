@@ -47,8 +47,7 @@ export type AstroSkyDome = {
 }
 
 /**
- * After MW (20+z) + LP overlay + constellation figures (23); stars sit at 24.
- * Must stay above `renderOrder + tileZ` for milkyway tiles.
+ * After MW tiles [20, 21), LP overlay, constellation figures (23) and stars (24).
  */
 const ZODIACAL_RENDER_ORDER = 27
 
@@ -650,7 +649,7 @@ export function createAstroSkyDome(): AstroSkyDome {
   const lpOverlayCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
   // Separate additive pass so zodiacal glows *over* NASA Milky Way tiles
-  // (those sit at renderOrder 20+z; atmosphere alone was painted underneath).
+  // (those sit at renderOrder [20, 21), above the atmosphere).
   const zodiacalMaterial = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     transparent: true,

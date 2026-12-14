@@ -1,3 +1,4 @@
+import { refractSkyRay } from './skyRefraction'
 import * as THREE from 'three'
 import { attachStelProjector, perspectiveFovDeg, getStageProjection } from './stelProjector'
 
@@ -77,7 +78,9 @@ function ticksOnEdge(horizontal: boolean, fixed: number, view: View,
       ray.set(Math.sin(u) * Math.cos(v), Math.sin(v), -Math.cos(u) * Math.cos(v))
     }
     ray.applyQuaternion(cameraRotation)
-    local.copy(ray).applyQuaternion(toGrid)
+    local.copy(ray)
+    if (equatorial) refractSkyRay(local, true)
+    local.applyQuaternion(toGrid)
     const lat = Math.asin(THREE.MathUtils.clamp(local.y, -1, 1)) / rad
     const lon = (equatorial ? Math.atan2(-local.z, local.x) : Math.atan2(local.x, -local.z)) / rad
     if (i > 0) {
@@ -113,7 +116,7 @@ export function createSkyGrid(radius: number, equatorial: boolean) {
     color: equatorial ? 0x62beff : 0x20dfa8,
     transparent: true, opacity: 0.62, depthWrite: false, fog: false, toneMapped: false,
   })
-  attachStelProjector(material)
+  attachStelProjector(material, { refractSky: equatorial })
   const lines = new THREE.LineSegments(new THREE.BufferGeometry(), material)
   lines.name = equatorial ? 'celestialRaDecGrid' : 'horizonAzimuthGrid'
   lines.frustumCulled = false
@@ -171,7 +174,9 @@ export function createSkyGrid(radius: number, equatorial: boolean) {
     if (lines.visible) {
       lines.getWorldQuaternion(toGrid).invert()
       camera.getWorldQuaternion(cameraRotation)
-      dir.set(0, 0, -1).applyQuaternion(cameraRotation).applyQuaternion(toGrid)
+      dir.set(0, 0, -1).applyQuaternion(cameraRotation)
+      if (equatorial) refractSkyRay(dir, true)
+      dir.applyQuaternion(toGrid)
       const lat = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1)) / rad
       const lon = (equatorial ? Math.atan2(-dir.z, dir.x) : Math.atan2(dir.x, -dir.z)) / rad
       const aspect = width / height

@@ -1,3 +1,4 @@
+import { SKY_REFRACTION_GLSL } from './skyRefraction'
 import * as THREE from 'three'
 import { t } from './i18n'
 import {
@@ -320,7 +321,7 @@ void stelDiscardBow() {
 /** Inject the projection remap into materials that use project_vertex. */
 export function attachStelProjector(
   material: THREE.Material,
-  opts?: { discardBow?: boolean; terrainSafe?: boolean },
+  opts?: { discardBow?: boolean; terrainSafe?: boolean; refractSky?: boolean },
 ): void {
   if (material.userData.stelProjector) return
   material.userData.stelProjector = true
@@ -328,6 +329,7 @@ export function attachStelProjector(
   const terrainSafe = opts?.terrainSafe === true || opts?.discardBow === false
   const discardBow = opts?.discardBow !== false
   const projectGlsl = terrainSafe ? STEL_PROJECT_TERRAIN_GLSL : STEL_PROJECT_GLSL
+  const sky = opts?.refractSky === true
   const previous = material.onBeforeCompile
   material.onBeforeCompile = (shader, renderer) => {
     previous?.call(material, shader, renderer)
@@ -335,10 +337,10 @@ export function attachStelProjector(
     if (shader.vertexShader.includes('vec4 stelProject')) return
     shader.uniforms.uStelMode = stelModeUniform
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${projectGlsl}`)
+      .replace('#include <common>', `#include <common>\n${projectGlsl}\n${sky ? SKY_REFRACTION_GLSL : ''}`)
       .replace(
         '#include <project_vertex>',
-        '#include <project_vertex>\ngl_Position = stelProject(mvPosition);',
+        `#include <project_vertex>\ngl_Position = stelProject(${sky ? 'apparentSkyPosition(mvPosition)' : 'mvPosition'});`,
       )
     if (
       discardBow &&
@@ -355,7 +357,7 @@ export function attachStelProjector(
   }
   const previousKey = material.customProgramCacheKey.bind(material)
   material.customProgramCacheKey = () =>
-    `stel-proj-v39-terrain-ray|t${terrainSafe ? 1 : 0}|d${discardBow ? 1 : 0}|${previousKey()}`
+    `stel-proj-v39-terrain-ray|sky${sky ? 1 : 0}|t${terrainSafe ? 1 : 0}|d${discardBow ? 1 : 0}|${previousKey()}`
 }
 
 /**

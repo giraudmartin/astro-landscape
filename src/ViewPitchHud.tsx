@@ -1,97 +1,72 @@
 import type { PanoStripView } from './panoStripView'
 import { projectSky, skyAt } from './panoProjection'
+import { stelProjectEye } from './stelProjector'
 import { useT } from './i18n'
+import { memo } from 'react'
 
 type ViewPitchHudProps = {
-  /** Look pitch: 0 = horizon, + = up, − = down (deg). */
   pitchDeg: number
+  stageVfovDeg: number
   stripView?: PanoStripView | null
-  viewportHeight?: number
+  viewportHeight: number
 }
 
-const PX_PER_DEG = 2.6
-const TICK_STEP_DEG = 5
-/** Visible ladder span around the caret (±). */
-const HALF_SPAN_DEG = 45
-const PITCH_MIN = -90
-const PITCH_MAX = 90
+const windowH = 234
+const rad = Math.PI / 180
+// Hundredths of a degree keep tick positions stable across zero.
+const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 1500, 3000]
 
-function clampPitch(deg: number): number {
-  return Math.min(PITCH_MAX, Math.max(PITCH_MIN, deg))
+export function pitchTape({ pitchDeg, stageVfovDeg, stripView, viewportHeight: h }: ViewPitchHudProps) {
+  const pitch = stripView ? skyAt(stripView, 0, h, 0, h / 2).alt : pitchDeg
+  const ticks: { value: number; top: number; kind: string }[] = []
+  const rounded = Math.round(pitch * 100) / 100
+  const label = rounded === 0 ? '0° · horizon' : (rounded > 0 ? '+' : '') + rounded.toFixed(2) + '°'
+  if (h <= 0 || !Number.isFinite(pitch)) return { ticks, label }
+
+  // Measure along the meridian through the aim point, not at the curved image edge.
+  function offset(deg: number) {
+    if (stripView) {
+      const p = projectSky(stripView, 0, h, stripView.centerAzDeg, deg)
+      return p.visible ? p.y - h / 2 : NaN
+    }
+    const a = (deg - pitch) * rad
+    const p = stelProjectEye({ x: 0, y: Math.sin(a), z: Math.cos(a) }, stageVfovDeg, 1)
+    return p ? -p.ndcY * h / 2 : NaN
+  }
+
+  const scale = Math.abs(offset(pitch + (pitch > 0 ? -0.01 : 0.01)))
+  // Allow for subpixel differences from the nonlinear projection at the 10 px boundary.
+  const step = steps.find(s => s * scale >= 9.9) ?? 3000
+  const center = Math.round(pitch * 100 / step)
+  const stride = step * scale >= 23 ? 1 : step % 3 === 0 ? 2 : 5
+  for (let i = center - 14; i <= center + 14; i++) {
+    const value = i * step / 100
+    if (Math.abs(value) > 90) continue
+    const top = offset(value)
+    if (!(Math.abs(top) <= windowH / 2)) continue
+    const kind = value === 0 ? 'horizon' : i % stride ? 'minor' : i % (2 * stride) ? 'medium' : 'major'
+    ticks.push({ value, top, kind })
+  }
+  return { ticks, label }
 }
 
-function tickClassName(deg: number): string {
-  if (deg === 0) return 'moon-preview-pitch-tape__mark is-horizon'
-  if (deg % 30 === 0) return 'moon-preview-pitch-tape__mark is-major'
-  if (deg % 15 === 0) return 'moon-preview-pitch-tape__mark is-medium'
-  return 'moon-preview-pitch-tape__mark is-minor'
-}
-
-const tapeDegrees = Array.from({ length: (PITCH_MAX - PITCH_MIN) / TICK_STEP_DEG + 1 }, (_, index) => {
-  return PITCH_MIN + index * TICK_STEP_DEG
-})
-function mark(deg: number, top: number) {
-  const labeled = deg % 15 === 0
-  return (
-    <span
-      key={deg}
-      className={tickClassName(deg)}
-      style={{ top }}
-    >
-      <i />
-      {labeled ? (
-        <em>{deg === 0 ? '0' : deg > 0 ? `+${deg}` : String(deg)}</em>
-      ) : null}
-    </span>
-  )
-}
-const tapeMarks = tapeDegrees.map(deg => mark(deg, -deg * PX_PER_DEG))
-
-function formatPitchLabel(pitchDeg: number): string {
-  const p = Math.round(clampPitch(pitchDeg))
-  if (p === 0) return '0° · horizon'
-  if (p > 0) return `+${p}°`
-  return `${p}°`
-}
-
-/**
- * Vertical pitch ladder (aircraft-style), companion to the heading tape.
- * Track is anchored at mid-window (`top: 50%`); scroll uses px only — absolute
- * marks must not rely on `%` of the track (height collapses to 0).
- */
-export function ViewPitchHud({ pitchDeg, stripView, viewportHeight = 0 }: ViewPitchHudProps) {
+export const ViewPitchHud = memo(function ViewPitchHud(props: ViewPitchHudProps) {
   const t = useT()
-  const pitch = stripView ? skyAt(stripView,0,viewportHeight,0,viewportHeight/2).alt : clampPitch(pitchDeg)
-  const windowH = HALF_SPAN_DEG * 2 * PX_PER_DEG
-
+  const { ticks, label } = pitchTape(props)
   return (
-    <div
-      className="moon-preview-pitch-tape"
-      aria-label={t('immersive.pitch.site', {
-        label: formatPitchLabel(pitch),
-      })}
-    >
-      <div
-        className="moon-preview-pitch-tape__window"
-        style={{ height: windowH }}
-      >
-        <div
-          className="moon-preview-pitch-tape__track"
-          style={{
-            top: '50%',
-            transform: stripView ? undefined : `translateY(${pitch * PX_PER_DEG}px)`,
-          }}
-        >
-          {stripView ? tapeDegrees.map(deg => {
-            const point = projectSky(stripView, 0, viewportHeight, stripView.centerAzDeg, deg)
-            return point.visible ? mark(deg, point.y - viewportHeight / 2) : null
-          }) : tapeMarks}
+    <div className="moon-preview-pitch-tape" aria-label={t('immersive.pitch.site', { label })}>
+      <div className="moon-preview-pitch-tape__window" style={{ height: windowH }}>
+        <div className="moon-preview-pitch-tape__track" style={{ top: '50%' }}>
+          {ticks.map(({ value, top, kind }) => (
+            <span key={value} className={'moon-preview-pitch-tape__mark is-' + kind} style={{ top }}>
+              <i />
+              {kind !== 'minor' && <em>{value > 0 ? '+' : ''}{value}</em>}
+            </span>
+          ))}
         </div>
         <div className="moon-preview-pitch-tape__caret" aria-hidden="true" />
       </div>
-      <span className="moon-preview-pitch-tape__readout">
-        {formatPitchLabel(pitch)}
-      </span>
+      <span className="moon-preview-pitch-tape__readout">{label}</span>
     </div>
   )
-}
+})

@@ -1,3 +1,4 @@
+import { SKY_LIFT_GLSL } from './skyRefraction'
 import { projectionGLSL, projections } from './panoProjection'
 import * as THREE from 'three'
 import { STAR_FRAGMENT_GLSL, STAR_POINT_SIZE_GLSL } from './celestialVectors'
@@ -10,13 +11,18 @@ const projection = /* glsl */ `
   uniform mat3 rotation;
   uniform vec2 viewport;
   ${projectionGLSL}
+  ${SKY_LIFT_GLSL}
   uniform float mode, originShift;
   uniform float pxPerRad, centerAz, centerTan, turn;
   const float TAU = 6.28318530718;
   float wrapped(float a) { return mod(a + TAU * 0.5, TAU) - TAU * 0.5; }
   vec2 cylinder(vec3 p) {
     vec3 d = rotation * p;
-    return vec2(wrapped(atan(d.x, -d.z) - centerAz), atan(d.y, length(d.xz)));
+    float alt = atan(d.y, length(d.xz));
+    #ifndef LOCAL_PATH
+      alt += skyLift(degrees(alt));
+    #endif
+    return vec2(wrapped(atan(d.x, -d.z) - centerAz), alt);
   }
   bool behind(vec2 a) {
     return mode == 3.0 && cos(a.y)*cos(a.x)*cos(centerTan) + sin(a.y)*sin(centerTan) <= 0.000001;
@@ -46,8 +52,9 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
     varying vec3 vColor;
     varying float vBrightness, vHalo;
     void main() {
-      gl_Position = vec4(2.0 * screen(cylinder(position)) / viewport, 0.0, 1.0);
-      if (behind(cylinder(position))) gl_Position = vec4(2.0,2.0,2.0,1.0);
+      vec2 point = cylinder(position);
+      gl_Position = vec4(2.0 * screen(point) / viewport, 0.0, 1.0);
+      if (behind(point)) gl_Position = vec4(2.0,2.0,2.0,1.0);
       vColor = aColor;
       vBrightness = aBrightness * smoothstep(uMagLimit + 0.7, uMagLimit - 0.25, aMag);
       float g = clamp(uGlow, 0.0, 1.0);
@@ -90,7 +97,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
         rotation: local ? { value: new THREE.Matrix3() } : uniforms.rotation,
         tint: { value: local ? (original.material as THREE.LineBasicMaterial).color.clone().convertLinearToSRGB()
           : new THREE.Color(0.78, 0.84, 0.95) }, opacity: { value: 1 } },
-      defines: trail ? { TRAIL: 1 } : {},
+      defines: local ? { LOCAL_PATH: 1 } : trail ? { TRAIL: 1 } : {},
       transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
       vertexShader: `${projection}
         attribute vec3 startDir, endDir;

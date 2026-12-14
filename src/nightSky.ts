@@ -297,7 +297,7 @@ export function createNightSky(opts?: {
     material.customProgramCacheKey = () => 'astro-milky-way-v9'
     material.depthWrite = false
     material.needsUpdate = true
-    attachStelProjector(material)
+    attachStelProjector(material, { refractSky: true })
   }
 
   const remountMilkyFolder = (folder: NasaSkyTileLayerId): boolean => {

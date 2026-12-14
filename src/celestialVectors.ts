@@ -1,4 +1,5 @@
 import { createSkyGrid } from './skyGrid'
+import { SKY_REFRACTION_GLSL } from './skyRefraction'
 import * as THREE from 'three'
 import {
   STEL_FRAGMENT_GLSL,
@@ -300,6 +301,7 @@ function createHygStarPoints(
     },
     vertexShader: /* glsl */ `
       ${STEL_PROJECT_GLSL}
+      ${SKY_REFRACTION_GLSL}
       // Match Mesh*Materials under logarithmicDepthBuffer (Points don't get
       // Three's logdepthbuf chunks — without this they lose the depth test
       // against the sky dome and vanish).
@@ -337,7 +339,7 @@ function createHygStarPoints(
           return;
         }
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = stelProject(mv);
+        gl_Position = stelProject(apparentSkyPosition(mv));
         #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
           vFragDepth = 1.0 + gl_Position.w;
           vIsPerspective = float(isPerspectiveMatrix(projectionMatrix));
@@ -444,6 +446,7 @@ function createHygStarTrails(
     },
     vertexShader: /* glsl */ `
       ${STEL_PROJECT_GLSL}
+      ${SKY_REFRACTION_GLSL}
       #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
         varying float vFragDepth;
         varying float vIsPerspective;
@@ -478,7 +481,7 @@ function createHygStarTrails(
           -position.x * s + position.z * c
         );
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_Position = stelProject(mv);
+        gl_Position = stelProject(apparentSkyPosition(mv));
         #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
           vFragDepth = 1.0 + gl_Position.w;
           vIsPerspective = float(isPerspectiveMatrix(projectionMatrix));
@@ -564,7 +567,7 @@ function createConstellationLines(
     toneMapped: false,
     blending: THREE.AdditiveBlending,
   })
-  attachStelProjector(material)
+  attachStelProjector(material, { refractSky: true })
   const lines = new THREE.LineSegments(geometry, material)
   lines.name = 'iauConstellationFigures'
   lines.frustumCulled = false

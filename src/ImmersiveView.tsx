@@ -4551,7 +4551,7 @@ export function ImmersiveView({
         </div>
       ) : null}
       <div className="moon-preview-pitch-stack">
-        <ViewPitchHud pitchDeg={pitchDeg} stripView={stripOpen ? stripFrameView : null} viewportHeight={size.h} />
+        <ViewPitchHud pitchDeg={pitchDeg} stageVfovDeg={stageVfovDeg} stripView={stripOpen ? stripFrameView : null} viewportHeight={size.h} />
       </div>
 
       <div

@@ -9645,7 +9645,7 @@ html[data-qa-hide-chrome='1'] .render-diag {
 
 .moon-preview-pitch-tape__window {
   position: relative;
-  width: 28px;
+  width: 50px;
   overflow: hidden;
   border: 1px solid rgba(232, 234, 237, 0.22);
   border-radius: 8px;
@@ -9681,6 +9681,7 @@ html[data-qa-hide-chrome='1'] .render-diag {
 }
 
 .moon-preview-pitch-tape__mark em {
+  white-space: nowrap;
   font-style: normal;
   font-size: 0.58rem;
   font-variant-numeric: tabular-nums;

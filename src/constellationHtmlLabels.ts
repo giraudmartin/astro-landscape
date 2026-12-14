@@ -1,3 +1,4 @@
+import { refractSkyRay } from './skyRefraction'
 import * as THREE from 'three'
 import { CELESTIAL_SKY_DISTANCE_M } from './celestialRender'
 import { constellationLabel } from './celestialObjects/liveInfo'
@@ -148,7 +149,7 @@ export function createConstellationHtmlLabels(
         _dir.copy(_world).sub(_camPos)
         const dist = _dir.length()
         if (dist < 1e-3) continue
-        _dir.multiplyScalar(1 / dist)
+        refractSkyRay(_dir.multiplyScalar(1 / dist))
         if (_dir.y < 0.012) continue
         const altitudeDeg = Math.asin(Math.min(1, Math.max(-1, _dir.y))) * (180 / Math.PI)
         const azimuthDeg = Math.atan2(_dir.x, -_dir.z) * (180 / Math.PI)
@@ -201,7 +202,7 @@ export function createConstellationHtmlLabels(
           a.el.style.display = 'none'
           continue
         }
-        _dir.multiplyScalar(1 / dist)
+        refractSkyRay(_dir.multiplyScalar(1 / dist))
 
         // Local ENU: +Y is up — drop names under the mathematical horizon.
         if (_dir.y < 0.012) {

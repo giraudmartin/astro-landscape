@@ -333,11 +333,13 @@ export function sessionTerrainQuality(requested: TerrainQuality): SessionQuality
  * Pixel-ratio steps under sustained slow frames: p95 > 25 ms over 2 s drops a
  * step (min 1); a steady 5 s at vsync climbs back, unless that just failed.
  */
-export function createAdaptivePixelRatio(maxRatio: number) {
+export function createAdaptivePixelRatio(maxRatio: number, initialRatio = maxRatio) {
   const steps: number[] = []
   for (let r = maxRatio; r > 1 + 1e-6; r -= 0.25) steps.push(Math.round(r * 100) / 100)
   steps.push(1)
-  let index = 0
+  let index = initialRatio >= maxRatio
+    ? 0
+    : steps.findIndex((ratio) => ratio <= Math.max(1, initialRatio))
   let samples: Array<{ at: number; dt: number }> = []
   let lastChangeAt = -Infinity
   let lastRaiseAt = -Infinity

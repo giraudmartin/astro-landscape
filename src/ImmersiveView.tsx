@@ -1519,10 +1519,11 @@ export function ImmersiveView({
       : { lat, lon }
     const sceneLoads = new AbortController()
 
-    const mobileTerrain = window.matchMedia(OPERATE_PHONE_MQ).matches ||
-      window.matchMedia('(pointer: coarse)').matches
+    // Narrow desktop windows also use the phone layout. Keep their renderer unchanged.
+    const touchRenderer = window.matchMedia('(pointer: coarse)').matches
+    const mobileTerrain = window.matchMedia(OPERATE_PHONE_MQ).matches || touchRenderer
     const renderer = new THREE.WebGLRenderer({
-      antialias: !mobileTerrain,
+      antialias: !mobileTerrain || (touchRenderer && sessionMaxPixelRatioRef.current !== 1),
       alpha: false,
       powerPreference: 'high-performance',
       // near=0.08 / far=450km without log depth punches white holes through
@@ -1533,15 +1534,17 @@ export function ImmersiveView({
     })
     const nativePixelRatio = Math.min(
       window.devicePixelRatio || 1,
-      mobileTerrain ? 1 : 2,
+      mobileTerrain && !touchRenderer ? 1 : 2,
       sessionMaxPixelRatioRef.current ?? Infinity,
     )
-    renderer.setPixelRatio(nativePixelRatio)
+    const initialRatio = touchRenderer ? Math.min(nativePixelRatio, 1.5) : nativePixelRatio
     // Fill-rate relief under sustained slow frames; never touched mid-capture.
     const adaptiveDpr =
       nativePixelRatio > 1 && deviceGuardEnabled()
-        ? createAdaptivePixelRatio(nativePixelRatio)
+        ? createAdaptivePixelRatio(nativePixelRatio, initialRatio)
         : null
+    const startRatio = touchRenderer && adaptiveDpr ? adaptiveDpr.ratio : initialRatio
+    renderer.setPixelRatio(startRatio)
     let dprLastFrameAt = 0
     let dprHoldUntil = 0
     let qaPixelRatioPinned = false
@@ -2959,7 +2962,7 @@ export function ImmersiveView({
 
     // Resizing clears WebGL even with preserveDrawingBuffer. Commit changes
     // only in a frame that will draw, after any GPU fence wait.
-    let requestedRatio = nativePixelRatio
+    let requestedRatio = startRatio
     let bufferWidth = 0
     let bufferHeight = 0
     let bufferPending = false
@@ -2979,6 +2982,23 @@ export function ImmersiveView({
       requestedRatio = ratio
       bufferPending = true
       invalidate()
+    }
+    // Drop before the first moving frame, without waiting for the two-second
+    // performance window. Keep this override separate from the learned DPR.
+    let gestureUntil = 0
+    const invalidateGesture = () => {
+      invalidate()
+      const now = performance.now()
+      if (touchRenderer && adaptiveDpr && !qaPixelRatioPinned &&
+          !stripWantedRef.current && !timelapsePreviewLookLockedRef.current &&
+          now >= dprHoldUntil) {
+        // Allow the pointer-up event to extend settling without an extra resize.
+        gestureUntil = renderUntil + 150
+        if (requestedRatio > 1) {
+          requestedRatio = 1
+          bufferPending = true
+        }
+      }
     }
     const applyBufferSize = () => {
       if (!bufferPending) return
@@ -3030,7 +3050,7 @@ export function ImmersiveView({
       stageFov = applyStageProjection(camera, pinchStartFov * ratio)
       stageVfovLiveRef.current = stageFov
       setStageVfovDeg(stageFov)
-      invalidate()
+      invalidateGesture()
     }
 
     const onPointerDown = (event: PointerEvent) => {
@@ -3124,7 +3144,7 @@ export function ImmersiveView({
       lookRef.current = { yaw, pitch, roll }
       if (dx !== 0 || dy !== 0) {
         dragLookPending = true
-        invalidate()
+        invalidateGesture()
       }
       // Manual look breaks target follow (timeline lock).
       if (dx !== 0 || dy !== 0) unlockTargetFollowRef.current()
@@ -3269,10 +3289,12 @@ export function ImmersiveView({
       },
       setStageFov: (vfovDeg) => {
         // Persist the framed stage FOV (per-projection cap), not the raw slider.
+        const previousFov = stageFov
         stageFov = applyStageProjection(camera, vfovDeg)
         stageVfovLiveRef.current = stageFov
         setStageVfovDeg(stageFov)
-        invalidate()
+        if (stageFov !== previousFov) invalidateGesture()
+        else invalidate()
       },
       setEyeHeight: (meters) => {
         const h = clampEyeHeightM(meters)
@@ -3980,6 +4002,8 @@ export function ImmersiveView({
         fpsFrames = 0
         fpsLastMs = now
       }
+      const loading = preparing || (activeTerrain != null && !activeTerrain.ready)
+      const animating = walking || adaptBusy || cloudsAnimating || loading
       if (adaptiveDpr && !qaPixelRatioPinned) {
         // Only a settled scene measures fill rate: loads and background
         // builds are CPU stalls a lower DPR would not cure.
@@ -3988,9 +4012,14 @@ export function ImmersiveView({
           !preparing &&
           (!regionPreload || regionPreload.warm) &&
           now >= dprHoldUntil &&
+          now >= gestureUntil &&
           !timelapsePreviewLookLockedRef.current
         const dt = now - dprLastFrameAt
-        if (steady && dprLastFrameAt > 0 && dt < 250) {
+        if (touchRenderer && steady && (animating || now < renderUntil) &&
+            requestedRatio !== adaptiveDpr.ratio) {
+          requestRatio(adaptiveDpr.ratio)
+          adaptiveDpr.reset()
+        } else if (steady && dprLastFrameAt > 0 && dt < 250) {
           const next = adaptiveDpr.frame(dt, now)
           if (next != null) {
             requestRatio(next)
@@ -4010,8 +4039,6 @@ export function ImmersiveView({
       for (const resolve of freshFrameWaiters.splice(0)) resolve()
       scheduleViewPublish()
 
-      const loading = preparing || (activeTerrain != null && !activeTerrain.ready)
-      const animating = walking || adaptBusy || cloudsAnimating || loading
       if (QA_HOOKS_ENABLED) {
         qaKeepAwake = [
           walking && 'walk',
@@ -4022,6 +4049,14 @@ export function ImmersiveView({
         ].filter(Boolean).join(',')
       }
       if (animating || now < renderUntil) {
+        raf = window.requestAnimationFrame(tick)
+        return
+      }
+      // Draw one sharp still without losing the measured motion budget.
+      if (touchRenderer && adaptiveDpr && activeTerrain?.ready && !qaPixelRatioPinned &&
+          requestedRatio < nativePixelRatio && !stripWantedRef.current) {
+        requestedRatio = nativePixelRatio
+        bufferPending = true
         raf = window.requestAnimationFrame(tick)
         return
       }
@@ -4059,7 +4094,7 @@ export function ImmersiveView({
         // the sequence (panorama, trails, thumbnails) has gone quiet.
         dprHoldUntil = performance.now() + 3_000
         if (adaptiveDpr && requestedRatio !== nativePixelRatio) {
-          adaptiveDpr.restoreMax()
+          if (!touchRenderer) adaptiveDpr.restoreMax()
           requestRatio(nativePixelRatio)
         }
         freshFrameWaiters.push(resolve)

@@ -159,6 +159,14 @@ describe('device guard', () => {
     expect(dpr.ratio).toBe(2)
   })
 
+  it('starts mobile at 1.5 and earns higher resolution on sustained fast frames', () => {
+    const dpr = createAdaptivePixelRatio(2, 1.5)
+    expect(dpr.ratio).toBe(1.5)
+    for (let t = 0; t <= 10_000; t += 16) dpr.frame(16, t)
+    expect(dpr.ratio).toBe(2)
+    expect(createAdaptivePixelRatio(1.25, 1.5).ratio).toBe(1.25)
+  })
+
   it('never goes under 1', () => {
     const dpr = createAdaptivePixelRatio(1.5)
     let t = 0

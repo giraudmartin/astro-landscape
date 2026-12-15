@@ -44,6 +44,8 @@ export const en = {
     failed: 'Calculation failed. Try searching again.',
   },
   landscape: {
+    sky: 'Sky target',
+    selectSky: 'Select this sky position',
     title: 'Landscape target',
     point: 'Terrain point',
     place: 'Set landscape target',
@@ -1210,6 +1212,7 @@ export const en = {
       planet: 'Planet',
       sun: 'Sun',
       moon: 'Moon',
+      skyPoint: 'Sky position',
       galacticCenter: 'Galactic center',
     },
     body: {

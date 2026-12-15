@@ -1,14 +1,19 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from './i18n'
-import { CalendarIcon, CameraBodyIcon, CompactCloseIcon, FrameLockIcon } from './psIcons'
+import { CalendarIcon, CameraBodyIcon, CompactCloseIcon, FrameLockIcon, FramingsFocusIcon } from './psIcons'
+import { celestialObjectDisplayName, loadCelestialCatalog, SOLAR_SYSTEM_OBJECTS, type CelestialObject } from './celestialObjects'
+import { nearbyObjects, pickedSkyPoint } from './celestialObjects/skyPick'
 import { useMatchMedia } from './useMatchMedia'
 import { useSwipeToDismiss } from './useSwipeToDismiss'
 import {
   getLandscapeTarget, landscapeMenus, setLandscapeTarget, type LandscapeMenuRequest,
 } from './landscapeTarget'
 
-export function LandscapeMenu({ onFind }: { onFind?: () => void }) {
+export function LandscapeMenu({ onFind, onSelectSky }: {
+  onFind?: () => void
+  onSelectSky: (object: CelestialObject) => void
+}) {
   const t = useT()
   const ref = useRef<HTMLDialogElement>(null)
   const [menu, setMenu] = useState<LandscapeMenuRequest | null>(null)
@@ -20,6 +25,12 @@ export function LandscapeMenu({ onFind }: { onFind?: () => void }) {
     landscapeMenus.addEventListener('open', open)
     return () => landscapeMenus.removeEventListener('open', open)
   }, [])
+  const sky = menu?.sky
+  const [catalog, setCatalog] = useState<readonly CelestialObject[]>(SOLAR_SYSTEM_OBJECTS)
+  const matches = useMemo(() => sky ? nearbyObjects(sky, catalog) : [], [sky, catalog])
+  useEffect(() => {
+    if (sky) void loadCelestialCatalog().then(setCatalog, () => setCatalog(SOLAR_SYSTEM_OBJECTS))
+  }, [sky])
   useLayoutEffect(() => {
     const el = ref.current
     if (!menu || !el) return
@@ -58,12 +69,12 @@ export function LandscapeMenu({ onFind }: { onFind?: () => void }) {
       window.removeEventListener('keydown', key, true)
       window.removeEventListener('resize', close)
     }
-  }, [menu, sheet])
+  }, [menu, sheet, matches.length])
   if (!menu) return null
   const { point, moveTripod } = menu
   const current = getLandscapeTarget()
-  const title = t(menu.existing || !point ? 'landscape.title' : 'landscape.point')
-  const detail = menu.info ?? (point
+  const title = sky ? t('landscape.sky') : t(menu.existing || !point ? 'landscape.title' : 'landscape.point')
+  const detail = sky ? `Az ${sky.az.toFixed(2)}° · Alt ${sky.alt.toFixed(2)}°` : menu.info ?? (point
     ? point.lat.toFixed(5) + '°, ' + point.lon.toFixed(5) + '°'
     : t('landscape.miss'))
   const action = (icon: ReactNode, label: string, run: () => void, variant = '') => (
@@ -80,6 +91,14 @@ export function LandscapeMenu({ onFind }: { onFind?: () => void }) {
         <div><strong>{title}</strong><p>{detail}</p></div>
         <button type="button" aria-label={t('landscape.close')} onClick={close}><CompactCloseIcon /></button>
       </header>
+      {sky && action(<FramingsFocusIcon />, t('landscape.selectSky'), () => onSelectSky(pickedSkyPoint(sky)))}
+      {matches.map(({ object, distance }) => (
+        <button type="button" className="landscape-menu__action" key={object.id}
+          onClick={() => { close(); onSelectSky(object) }}>
+          <span aria-hidden="true">✦</span>
+          {celestialObjectDisplayName(object)} · {distance.toFixed(2)}°
+        </button>
+      ))}
       {point && !menu.existing && action(
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M2 19 10 4l5 9 3-5 5 11H2Zm5-9 3 2 3-2" />
@@ -91,7 +110,7 @@ export function LandscapeMenu({ onFind }: { onFind?: () => void }) {
         t(current.locked ? 'landscape.unlock' : 'landscape.lock'),
         () => setLandscapeTarget({ ...current, locked: !current.locked }), current.locked ? 'is-locked' : '')}
       {menu.existing && onFind && action(<CalendarIcon />, t('alignment.title'), onFind)}
-      {current && action(
+      {!sky && current && action(
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m-9 0 1 14h10l1-14m-8 4v6m4-6v6" /></svg>,
         t('landscape.clear'), () => setLandscapeTarget(null), 'is-remove')}
     </dialog>, document.body,

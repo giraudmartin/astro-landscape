@@ -142,7 +142,7 @@ export function parseShareLink(search: string): ShareLinkState | null {
   const target = params.get('target')
   const landmark = parseAt(params.get('landmark'))
   if (landmark) state.landmark = landmark
-  if (target && /^(body|gc|const|dso|hip|hyg):[A-Za-z0-9. :+-]{1,96}$/.test(target)) {
+  if (target && /^(body|sky|gc|const|dso|hip|hyg):[A-Za-z0-9. :+-]{1,96}$/.test(target)) {
     state.targetId = target
   }
 

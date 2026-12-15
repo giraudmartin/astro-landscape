@@ -19,6 +19,7 @@ export function createLandscapeOverlay(
   siteAt: (east: number, z: number) => GroundPoint,
   terrain: () => { ground: Surface | null; elevation: Surface | null; origin: GroundPoint },
   getStrip: () => PanoStripView | null,
+  skyObserver: () => GroundPoint & { elevationM: number; utcMs: number },
 ) {
   const layer = document.createElement('div')
   layer.className = 'celestial-sky-marker-layer'
@@ -53,16 +54,24 @@ export function createLandscapeOverlay(
       alt: Math.atan2(dir.y, Math.hypot(dir.x, dir.z)) * 180 / Math.PI,
     }
   })
-  const pointAt = (x: number, y: number) => {
-    const { ground } = terrain()
-    if (!ground) return null
-    const dir = rayAt(x, y)
-    if (!dir) return null
-    const hit = pickLandscape(camera.position, dir, ground, radius)
-    return hit ? siteAt(hit.x, hit.z) : null
-  }
   const pick = (x: number, y: number) => {
-    openLandscapeMenu({ x, y, point: pointAt(x, y) })
+    const dir = rayAt(x, y)
+    if (!dir) return
+    const { ground } = terrain()
+    const hit = ground && pickLandscape(camera.position, dir, ground, radius)
+    const point = hit ? siteAt(hit.x, hit.z) : null
+    if (point || dir.y < 0) {
+      openLandscapeMenu({ x, y, point })
+      return
+    }
+    const offset = rayAt(x + 16, y) ?? rayAt(x - 16, y)
+    const sky = {
+      ...skyObserver(),
+      az: (Math.atan2(dir.x, -dir.z) * 180 / Math.PI + 360) % 360,
+      alt: Math.atan2(dir.y, Math.hypot(dir.x, dir.z)) * 180 / Math.PI,
+      toleranceDeg: offset ? Math.min(2, dir.angleTo(offset) * 180 / Math.PI) : 0.5,
+    }
+    openLandscapeMenu({ x, y, point: null, sky })
   }
   let hold: { x: number; y: number; timer: number } | null = null
   const cancelHold = () => {

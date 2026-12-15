@@ -3,6 +3,7 @@ import { t } from '../i18n'
 /** Shared celestial search / target types. */
 
 export type CelestialObjectType =
+  | 'sky_point'
   | 'star'
   | 'constellation'
   | 'nebula'
@@ -72,6 +73,7 @@ export type ObjectLiveInfo = {
 }
 
 const TYPE_KEY: Record<CelestialObjectType, string> = {
+  sky_point: 'skyPoint',
   star: 'star',
   constellation: 'constellation',
   nebula: 'nebula',

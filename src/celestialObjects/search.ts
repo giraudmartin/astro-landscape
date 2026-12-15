@@ -24,6 +24,7 @@ const TYPE_PRIORITY: Record<CelestialObjectType, number> = {
   sun: 0,
   moon: 0,
   planet: 1,
+  sky_point: 1,
   galactic_center: 1,
   constellation: 2,
   nebula: 3,

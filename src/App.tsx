@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { track } from './analytics/umami'
+import { parseSkyPoint } from './celestialObjects/skyPick'
 import { loadCelestialCatalog, SOLAR_SYSTEM_OBJECTS, type CelestialObject } from './celestialObjects'
 import {
   ImmersiveView,
@@ -464,7 +465,7 @@ export default function App() {
   // Keep the shared ID in the URL while the lazy catalogue is loading.
   const [selection, setSelectedCelestial] = useState<CelestialObject | string | null>(() => {
     const id = shareLink?.targetId
-    return id ? SOLAR_SYSTEM_OBJECTS.find((object) => object.id === id) ?? id : null
+    return id ? parseSkyPoint(id) ?? SOLAR_SYSTEM_OBJECTS.find((object) => object.id === id) ?? id : null
   })
   const selectedCelestial = typeof selection === 'string' ? null : selection
   const targetId = typeof selection === 'string' ? selection : selection?.id

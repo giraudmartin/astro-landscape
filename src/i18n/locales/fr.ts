@@ -46,6 +46,8 @@ export const fr = {
     failed: 'Le calcul a échoué. Relance la recherche.',
   },
   landscape: {
+    sky: 'Cible céleste',
+    selectSky: 'Sélectionner ce point du ciel',
     title: 'Cible terrestre',
     point: 'Point sur le terrain',
     place: 'Placer la cible terrestre',
@@ -1222,6 +1224,7 @@ export const fr = {
       planet: 'Planète',
       sun: 'Soleil',
       moon: 'Lune',
+      skyPoint: 'Point du ciel',
       galacticCenter: 'Centre galactique',
     },
     body: {

@@ -2316,6 +2316,11 @@ export function ImmersiveView({
       host, camera, FAR_TERRAIN_RADIUS_M, siteAt,
       () => ({ ground: groundYAt, elevation: groundElevMslAt, origin }),
       () => stripWantedRef.current ? stripSessionRef.current?.view ?? null : null,
+      () => ({
+        ...siteAt(camera.position.x, camera.position.z),
+        elevationM: eyeGroundElevMsl + eyeHeightRef.current,
+        utcMs: latestSkyUtc,
+      }),
     )
     const stopLandscape = subscribeLandscapeTarget(() => {
       if (!getLandscapeTarget()?.locked) return
@@ -4479,7 +4484,11 @@ export function ImmersiveView({
         .filter(Boolean)
         .join(' ')}
     >
-      {active && <LandscapeMenu onFind={openFinder} />}
+      {active && <LandscapeMenu onFind={openFinder} onSelectSky={object => {
+        setCelestialSearchOpen(false)
+        setTargetMinimized(false)
+        onSelectCelestial(object)
+      }} />}
       {active && openFinder && selectedCelestial && landmark && (
         <AlignmentFinder
           key={[selectedCelestial.id, landmark.lat, landmark.lon, observerLat, observerLon, eyeHeightM, flatTerrain, terrainQuality].join('|')}

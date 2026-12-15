@@ -1,3 +1,4 @@
+import type { SkyPick } from './celestialObjects/skyPick'
 import { Vector3 } from 'three'
 import { getStageProjection, perspectiveFovDeg } from './stelProjector'
 import { requestRender } from './renderInvalidation'
@@ -24,6 +25,7 @@ export type LandscapeMenuRequest = {
   x: number
   y: number
   point: GroundPoint | null
+  sky?: SkyPick
   existing?: boolean
   moveTripod?: () => void
   info?: string

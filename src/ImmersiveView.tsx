@@ -2957,14 +2957,33 @@ export function ImmersiveView({
       }
     }
 
+    // Resizing clears WebGL even with preserveDrawingBuffer. Commit changes
+    // only in a frame that will draw, after any GPU fence wait.
+    let requestedRatio = nativePixelRatio
+    let bufferWidth = 0
+    let bufferHeight = 0
+    let bufferPending = false
     const resize = () => {
       const w = host.clientWidth || 1
       const h = host.clientHeight || 1
-      renderer.setSize(w, h, false)
+      if (w === bufferWidth && h === bufferHeight) return
+      bufferWidth = w
+      bufferHeight = h
+      bufferPending = true
       camera.aspect = w / h
       applyStageProjection(camera, stageFov)
       setSize({ w, h })
       invalidate()
+    }
+    const requestRatio = (ratio: number) => {
+      requestedRatio = ratio
+      bufferPending = true
+      invalidate()
+    }
+    const applyBufferSize = () => {
+      if (!bufferPending) return
+      renderer.setDrawingBufferSize(bufferWidth, bufferHeight, requestedRatio)
+      bufferPending = false
     }
 
     const pointerDist = (
@@ -3340,8 +3359,7 @@ export function ImmersiveView({
         },
         setPixelRatio: (ratio) => {
           qaPixelRatioPinned = true
-          renderer.setPixelRatio(ratio)
-          resize()
+          requestRatio(ratio)
         },
         teleport: (east, north) => {
           camera.position.x = east
@@ -3607,6 +3625,7 @@ export function ImmersiveView({
         const viewW = host.clientWidth
         const viewH = host.clientHeight
         syncStripLook(stripNow.view)
+        applyBufferSize()
         stripNow.present(viewW, viewH)
         stripOverlayRef.current?.sync(stripNow.view, viewW, viewH, stripMarksRef.current)
         syncTargetSkyMarker(skyUtcLiveRef.current, stripNow.view)
@@ -3626,6 +3645,7 @@ export function ImmersiveView({
         gl.deleteSync(oldest)
         pendingVolumeFrames.shift()
       }
+      applyBufferSize()
       const walkTime = performance.now()
       const frameMs = walkTime - lastWalkFrame
       const elapsed = Math.min(frameMs, 100) / 1000
@@ -3973,8 +3993,7 @@ export function ImmersiveView({
         if (steady && dprLastFrameAt > 0 && dt < 250) {
           const next = adaptiveDpr.frame(dt, now)
           if (next != null) {
-            renderer.setPixelRatio(next)
-            resize()
+            requestRatio(next)
           }
         } else {
           adaptiveDpr.reset()
@@ -4039,10 +4058,9 @@ export function ImmersiveView({
         // Captures read the canvas: full resolution, and no DPR step until
         // the sequence (panorama, trails, thumbnails) has gone quiet.
         dprHoldUntil = performance.now() + 3_000
-        if (adaptiveDpr && renderer.getPixelRatio() !== nativePixelRatio) {
+        if (adaptiveDpr && requestedRatio !== nativePixelRatio) {
           adaptiveDpr.restoreMax()
-          renderer.setPixelRatio(nativePixelRatio)
-          resize()
+          requestRatio(nativePixelRatio)
         }
         freshFrameWaiters.push(resolve)
         invalidate(0)

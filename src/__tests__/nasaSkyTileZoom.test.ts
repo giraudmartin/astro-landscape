@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chooseTileZoom, createNasaSkyTileLayer } from '../nasaSkyTiles'
 import manifest from '../../public/sky/tiles/manifest.json'
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 function setup(mobile = false) {
   const pending: (() => void)[] = []
@@ -32,6 +35,37 @@ function setup(mobile = false) {
 }
 
 describe('Milky Way texture streaming', () => {
+  it('decodes touch tiles off-thread and recovers pending requests if the worker fails', () => {
+    const urls: string[] = []
+    const terminate = vi.fn()
+    let worker!: Worker
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
+    vi.stubGlobal('document', { baseURI: 'https://example.test/' })
+    vi.stubGlobal('Worker', class {
+      constructor() { worker = this as unknown as Worker }
+      postMessage(url: string) { urls.push(url) }
+      terminate = terminate
+    })
+    const { layer, camera, meshes, pending, drain } = setup(true)
+    layer.update(camera)
+    expect(urls).toHaveLength(2)
+    expect(pending).toHaveLength(0)
+    const tile = {
+      data: new Uint16Array(4), width: 1, height: 1,
+      format: THREE.RGBAFormat, type: THREE.HalfFloatType,
+    }
+    worker.onmessage!(new MessageEvent('message', { data: { url: urls[1], tile } }))
+    const texture = (meshes[0].material as THREE.MeshBasicMaterial).map as THREE.DataTexture
+    expect(texture.type).toBe(THREE.HalfFloatType)
+    expect(texture.image.data).toBe(tile.data)
+    worker.onerror!({} as ErrorEvent)
+    expect(pending).toHaveLength(2)
+    drain()
+    expect(meshes).toHaveLength(6)
+    layer.dispose()
+    expect(terminate).toHaveBeenCalledOnce()
+  })
+
   it('scales with drawing buffer height and clamps to available levels', () => {
     expect(chooseTileZoom(150, 720, 4)).toBe(1)
     expect(chooseTileZoom(45, 1080, 4)).toBe(2)

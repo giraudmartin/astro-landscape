@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
 import { requestRender } from './renderInvalidation'
+import type { SkyTileResult } from './skyTile.worker'
 
 export type NasaSkyTileLayerId = 'milkyway' | 'hiptyc'
 
@@ -259,6 +260,45 @@ export function createNasaSkyTileLayer(input: {
   root.name = `nasaSkyTiles:${input.layer}`
   root.frustumCulled = false
   const loader = new EXRLoader()
+  // EXR inflation can block touch input for over 100 ms per tile. Share one
+  // decoder across the layer's bounded requests and transfer the pixel buffer.
+  const pending = new Map<string, {
+    done: (texture: THREE.DataTexture) => void
+    fail: (error: unknown) => void
+  }>()
+  let decoder: Worker | null = null
+  if (input.mobile && typeof Worker !== 'undefined' && window.matchMedia('(pointer: coarse)').matches) {
+    try {
+      decoder = new Worker(new URL('./skyTile.worker.ts', import.meta.url), { type: 'module' })
+      decoder.onmessage = ({ data }: MessageEvent<SkyTileResult>) => {
+        const job = pending.get(data.url)
+        if (!job) return
+        pending.delete(data.url)
+        if ('error' in data) return job.fail(data.error)
+        const tile = data.tile
+        job.done(new THREE.DataTexture(tile.data, tile.width, tile.height, tile.format, tile.type))
+      }
+      decoder.onerror = () => {
+        decoder?.terminate()
+        decoder = null
+        for (const [url, job] of pending) loader.load(url, job.done, undefined, job.fail)
+        pending.clear()
+      }
+    } catch {
+      // The original loader also works when module workers are restricted.
+      decoder = null
+    }
+  }
+  const loadTile = (
+    path: string,
+    done: (texture: THREE.DataTexture) => void,
+    fail: (error: unknown) => void,
+  ) => {
+    if (!decoder) return loader.load(path, done, undefined, fail)
+    const url = new URL(path, document.baseURI).href
+    pending.set(url, { done, fail })
+    decoder.postMessage(url)
+  }
   const residents = new Map<TileKey, ResidentTile>()
   const inflight = new Map<TileKey, true>()
   const queue: QueuedTile[] = []
@@ -342,7 +382,7 @@ export function createNasaSkyTileLayer(input: {
       const next = queue.shift()!
       if (residents.has(next.key) || inflight.has(next.key)) continue
       inflight.set(next.key, true)
-      loader.load(
+      loadTile(
         pathFor(next.z, next.x, next.y),
         (texture) => {
           inflight.delete(next.key)
@@ -390,7 +430,6 @@ export function createNasaSkyTileLayer(input: {
           requestRender()
           pumpQueue()
         },
-        undefined,
         (err) => {
           inflight.delete(next.key)
           if (disposed) return
@@ -475,6 +514,8 @@ export function createNasaSkyTileLayer(input: {
     },
     dispose: () => {
       disposed = true
+      decoder?.terminate()
+      pending.clear()
       queue.length = 0
       inflight.clear()
       for (const tile of residents.values()) release(tile)

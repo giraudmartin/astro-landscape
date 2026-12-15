@@ -21,8 +21,8 @@ describe('shipping milky-way tiles', () => {
     expect(String(manifest.layers.milkyway.source)).toMatch(/enhanced_6/i)
   })
 
-  it('ships z0+z1 EXRs', () => {
-    for (const z of [0, 1] as const) {
+  it('ships z0 through z4 EXRs', () => {
+    for (const z of [0, 1, 2, 3, 4] as const) {
       const cols = 2 ** (z + 1)
       const rows = 2 ** z
       for (let y = 0; y < rows; y++) {

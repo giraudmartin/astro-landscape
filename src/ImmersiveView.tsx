@@ -1562,7 +1562,7 @@ export function ImmersiveView({
     scene.add(sky.zodiacalMesh)
     const eclipticPoleLocal = new THREE.Vector3()
 
-    const nightSky = createNightSky({ labelHost: host })
+    const nightSky = createNightSky({ labelHost: host, mobile: mobileTerrain })
     scene.add(nightSky.root)
     /** On-sky crosshair for the selected / locked celestial target (VL). */
     const targetSkyMarker = createCelestialTargetSkyMarker(host)
@@ -3735,6 +3735,7 @@ export function ImmersiveView({
           lightPollutionMilkyWayMul: lightPollutionMilkyWayMul(lpBortle, lpAmt)
             / (1 + 4 * cloudMoonStrength * skyToggles.atmosphereAmount
               * (1 - THREE.MathUtils.smoothstep(sunAlt, -14, -3))),
+          drawingHeight: renderer.domElement.height,
           viewSize: {
             width: host.clientWidth,
             height: host.clientHeight,

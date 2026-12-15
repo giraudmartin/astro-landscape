@@ -149,6 +149,7 @@ export type NightSkyHandle = {
     lightPollutionMilkyWayMul?: number
     /** CSS px size of the viewfinder canvas (for HTML constellation names). */
     viewSize?: { width: number; height: number }
+    drawingHeight?: number
     /**
      * Cheap ridge occlusion for constellation HTML names (height samples).
      * Do NOT pass full terrain meshes — Mesh raycasts froze night frames.
@@ -174,6 +175,7 @@ export type NightSkyHandle = {
  * oriented with Astronomy Engine for the observer.
  */
 export function createNightSky(opts?: {
+  mobile?: boolean
   /** Host for crisp HTML constellation names (same font as Paysage / Ciel). */
   labelHost?: HTMLElement | null
 }): NightSkyHandle {
@@ -311,6 +313,7 @@ export function createNightSky(opts?: {
       milkyWayTiles = null
     }
     milkyWayTiles = createNasaSkyTileLayer({
+      mobile: opts?.mobile,
       layer: folder,
       manifest: milkyManifest,
       radius: CELESTIAL_SKY_DISTANCE_M * 0.995,
@@ -318,7 +321,7 @@ export function createNightSky(opts?: {
       blending: THREE.NormalBlending,
       transparent: true,
       depthTest: true,
-      cacheTag: 'milky-v17-exr',
+      cacheTag: 'milky-v19-exr',
       configureMaterial: milkyShaderHook,
     })
     if (!milkyWayTiles) {
@@ -380,6 +383,7 @@ export function createNightSky(opts?: {
       /** Milky Way opacity × local zenith pollution (0 = gone). */
       lightPollutionMilkyWayMul = 1,
       viewSize,
+      drawingHeight,
       terrainOccluded,
       projectLabels = true,
     }) => {
@@ -507,8 +511,7 @@ export function createNightSky(opts?: {
         const showDome = deepEnough && mwVisible
         milkyWayTiles.setVisible(showDome)
         milkyWayTiles.setOpacity(mwOp)
-        // Preload cover tiles as soon as night falls (don't wait for showDome).
-        if (nightOn || showDome) milkyWayTiles.update(camera)
+        if (showDome) milkyWayTiles.update(camera, drawingHeight ?? viewSize?.height)
       }
 
       // Black veil only when the textured MW dome is off.

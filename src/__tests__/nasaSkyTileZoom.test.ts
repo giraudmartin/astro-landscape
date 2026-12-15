@@ -1,0 +1,90 @@
+import * as THREE from 'three'
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { chooseTileZoom, createNasaSkyTileLayer } from '../nasaSkyTiles'
+import manifest from '../../public/sky/tiles/manifest.json'
+
+afterEach(() => vi.restoreAllMocks())
+
+function setup(mobile = false) {
+  const pending: (() => void)[] = []
+  vi.spyOn(EXRLoader.prototype, 'load').mockImplementation((_url, done) => {
+    const texture = new THREE.DataTexture()
+    pending.push(() => done?.(texture, {}))
+    return texture
+  })
+  const layer = createNasaSkyTileLayer({
+    layer: 'milkyway', manifest, mobile, radius: 100, renderOrder: 20,
+    blending: THREE.NormalBlending,
+  })!
+  const camera = new THREE.PerspectiveCamera(20, 16 / 9)
+  camera.userData.stageProjection = 'stereographic'
+  camera.userData.stageVfovDeg = 20
+  camera.lookAt(-1, 0, -0.002)
+  const drain = () => {
+    while (pending.length) pending.shift()!()
+  }
+  const meshes = layer.root.children as THREE.Mesh[]
+  // Identical angular tessellation means refinement preserves triangle count.
+  const indices = () => meshes.reduce((sum, { visible, geometry }) =>
+    sum + (visible ? Math.min(geometry.drawRange.count, geometry.index!.count) : 0), 0)
+  return { layer, camera, drain, pending, meshes, indices }
+}
+
+describe('Milky Way texture streaming', () => {
+  it('scales with drawing buffer height and clamps to available levels', () => {
+    expect(chooseTileZoom(150, 720, 4)).toBe(1)
+    expect(chooseTileZoom(45, 1080, 4)).toBe(2)
+    expect(chooseTileZoom(45, 2160, 4)).toBe(3)
+    expect(chooseTileZoom(5, 1080, 4)).toBe(4)
+  })
+
+  it('refines both sides of RA zero independently without stacking or dropping triangles', () => {
+    const { layer, camera, pending, meshes, indices, drain } = setup()
+    layer.update(camera)
+    for (let i = 0; i < 8; i++) pending.shift()!()
+    const base = indices()
+    expect(base).toBeGreaterThan(0)
+    while (pending.length) {
+      pending.pop()!()
+      expect(indices()).toBe(base)
+    }
+    expect(meshes.slice(8).map(m => m.name).sort()).toEqual([
+      'tile:3/0/3', 'tile:3/0/4', 'tile:3/15/3', 'tile:3/15/4',
+    ])
+    for (const fov of [5, 45, 150]) {
+      camera.userData.stageVfovDeg = fov
+      layer.update(camera)
+      drain()
+      expect(indices()).toBe(base)
+    }
+    layer.dispose()
+  })
+
+  it('bounds mobile residency at the poles and when panning', () => {
+    const { layer, camera, meshes, drain, indices } = setup(true)
+    camera.userData.stageVfovDeg = 5
+    for (const y of [0, 100, -100, 1, -1]) {
+      camera.lookAt(1, y, 0)
+      layer.update(camera)
+      drain()
+      expect(meshes.length).toBeLessThanOrEqual(16)
+      expect(indices()).toBe(512 * 255 * 6)
+    }
+    layer.dispose()
+  })
+
+  it('stops queued work when hidden and recovers when shown again', () => {
+    const { layer, camera, meshes, drain } = setup()
+    layer.update(camera)
+    layer.setVisible(false)
+    drain()
+    expect(meshes).toHaveLength(0)
+    layer.setVisible(true)
+    layer.update(camera)
+    drain()
+    expect(meshes).toHaveLength(12)
+    layer.dispose()
+    expect(meshes).toHaveLength(0)
+  })
+})

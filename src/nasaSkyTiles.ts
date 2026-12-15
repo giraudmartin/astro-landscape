@@ -25,7 +25,7 @@ export type NasaSkyTileLayerHandle = {
   root: THREE.Group
   setOpacity: (opacity: number) => void
   setVisible: (visible: boolean) => void
-  update: (camera: THREE.PerspectiveCamera) => void
+  update: (camera: THREE.PerspectiveCamera, heightPx?: number) => void
   dispose: () => void
 }
 
@@ -39,6 +39,7 @@ type ResidentTile = {
   mesh: THREE.Mesh
   material: THREE.MeshBasicMaterial
   texture: THREE.Texture
+  mask: string
   lastWantedFrame: number
 }
 
@@ -52,62 +53,57 @@ type QueuedTile = {
 }
 
 const DEG = Math.PI / 180
-/** Full-sky low-res level kept resident so the dome never has holes. */
 export const NASA_SKY_COVER_Z = 1
-// Keep all detail levels below the next overlay, even as the manifest grows.
 export function skyTileRenderOrder(base: number, z: number, maxZ: number) {
   return base + z / (maxZ + 1)
 }
-
-const MAX_INFLIGHT = 4
-const MAX_DETAIL_RESIDENTS = 64
-/** Switch from cover → detail once this fraction of FOV detail tiles is ready. */
-const DETAIL_READY_RATIO = 0.55
 
 function tileKey(z: number, x: number, y: number): TileKey {
   return `${z}/${x}/${y}`
 }
 
-function gridForZ(z: number): { cols: number; rows: number } {
+function gridForZ(z: number) {
   return { cols: 2 ** (z + 1), rows: 2 ** z }
 }
 
-function wrap01(value: number): number {
-  return ((value % 1) + 1) % 1
+// Match the atlas texel density to the actual drawing buffer, including DPR.
+export function chooseTileZoom(
+  fovYDeg: number, heightPx: number, maxZ: number, minZ = 1, tileSize = 1024,
+) {
+  const ideal = Math.log2(180 * heightPx / (fovYDeg * tileSize))
+  return THREE.MathUtils.clamp(Math.round(ideal), minZ, maxZ)
 }
 
-/**
- * Zoom level from camera FOV: wide → low z, telephoto → high z.
- */
-export function chooseTileZoom(
-  fovYDeg: number,
-  aspect: number,
-  maxZ: number,
-  minZ = 0,
-): number {
-  const fovXDeg = (2 * Math.atan(Math.tan((fovYDeg * DEG) / 2) * aspect)) / DEG
-  const idealTileDeg = Math.max(fovXDeg / 2.5, 0.05)
-  let best = minZ
-  let bestErr = Number.POSITIVE_INFINITY
-  for (let z = minZ; z <= maxZ; z += 1) {
-    const tileDeg = 360 / gridForZ(z).cols
-    const err = Math.abs(tileDeg - idealTileDeg)
-    if (err < bestErr) {
-      best = z
-      bestErr = err
+// Sample the camera plane in eye space. Transforming rays into the atlas
+// handles roll, the 0/360 seam and fields straddling a celestial pole.
+function viewTiles(camera: THREE.PerspectiveCamera, orientation: THREE.Quaternion,
+  z: number, fov: number, stereo: boolean) {
+  const { rows, cols } = gridForZ(z)
+  const half = stereo ? 2 * Math.tan(fov * DEG / 4) : Math.tan(fov * DEG / 2)
+  const steps = Math.ceil(6 * fov * rows / 180)
+  const nx = Math.min(64, Math.max(4, Math.ceil(steps * camera.aspect)))
+  const ny = Math.min(64, Math.max(4, steps))
+  const ray = new THREE.Vector3()
+  const hits = new Map<number, QueuedTile>()
+  for (let j = -ny; j <= ny; j++) {
+    for (let i = -nx; i <= nx; i++) {
+      const px = i / nx
+      const py = j / ny
+      const dx = px * half * camera.aspect * 1.04
+      const dy = py * half * 1.04
+      ray.set(dx, dy, stereo ? (dx * dx + dy * dy) / 4 - 1 : -1)
+        .normalize().applyQuaternion(orientation)
+      const u = -Math.atan2(ray.z, -ray.x) / (2 * Math.PI)
+      const x = (Math.floor(u * cols) + cols) % cols
+      const y = Math.min(rows - 1, Math.floor(Math.acos(THREE.MathUtils.clamp(ray.y, -1, 1)) * rows / Math.PI))
+      const id = y * cols + x
+      const priority = px * px + py * py
+      const hit = hits.get(id)
+      if (hit) hit.priority = Math.min(hit.priority, priority)
+      else hits.set(id, { z, x, y, key: tileKey(z, x, y), priority })
     }
   }
-  return best
-}
-
-/** Three.js SphereGeometry: phi=0 at -X, +Z at u=0.25, +Y = north (v=0). */
-export function directionToEquirectUV(dir: THREE.Vector3): { u: number; v: number } {
-  const d = dir.clone().normalize()
-  const phi = Math.atan2(d.z, -d.x)
-  return {
-    u: wrap01(phi / (Math.PI * 2)),
-    v: Math.acos(THREE.MathUtils.clamp(d.y, -1, 1)) / Math.PI,
-  }
+  return [...hits.values()].sort((a, b) => a.priority - b.priority)
 }
 
 export function allTilesAtZoom(z: number): Array<{ x: number; y: number }> {
@@ -117,73 +113,6 @@ export function allTilesAtZoom(z: number): Array<{ x: number; y: number }> {
     for (let x = 0; x < cols; x += 1) out.push({ x, y })
   }
   return out
-}
-
-export function tilesForView(input: {
-  centerU: number
-  centerV: number
-  fovYDeg: number
-  aspect: number
-  z: number
-  pad?: number
-  spanScale?: number
-}): Array<{ x: number; y: number }> {
-  const { cols, rows } = gridForZ(input.z)
-  const fovXDeg =
-    (2 * Math.atan(Math.tan((input.fovYDeg * DEG) / 2) * input.aspect)) / DEG
-  const pad = input.pad ?? 2
-  const spanScale = input.spanScale ?? 2.4
-  const spanU = Math.min(1, (fovXDeg / 360) * spanScale)
-  const spanV = Math.min(1, (input.fovYDeg / 180) * spanScale)
-  const u0 = input.centerU - spanU / 2
-  const u1 = input.centerU + spanU / 2
-  const v0 = Math.max(0, input.centerV - spanV / 2)
-  const v1 = Math.min(1, input.centerV + spanV / 2)
-
-  const yStart = Math.max(0, Math.floor(v0 * rows) - pad)
-  const yEnd = Math.min(rows - 1, Math.ceil(v1 * rows) - 1 + pad)
-  const result: Array<{ x: number; y: number }> = []
-  const seen = new Set<string>()
-
-  const addColumnRange = (xStart: number, xEnd: number) => {
-    for (let y = yStart; y <= yEnd; y += 1) {
-      for (let x = xStart; x <= xEnd; x += 1) {
-        const xx = ((x % cols) + cols) % cols
-        const id = `${xx},${y}`
-        if (seen.has(id)) continue
-        seen.add(id)
-        result.push({ x: xx, y })
-      }
-    }
-  }
-
-  const x0 = Math.floor(u0 * cols) - pad
-  const x1 = Math.ceil(u1 * cols) - 1 + pad
-  if (u0 < 0 || u1 > 1) {
-    addColumnRange(x0, cols - 1)
-    addColumnRange(0, x1)
-  } else {
-    addColumnRange(x0, x1)
-  }
-  return result
-}
-
-/** Priority: cover first, then mid, then detail; center of view before edges. */
-export function tileLoadPriority(
-  z: number,
-  x: number,
-  y: number,
-  coverZ: number,
-  targetZ: number,
-  centerU: number,
-  centerV: number,
-): number {
-  const { cols, rows } = gridForZ(z)
-  const du = x / cols + 0.5 / cols - centerU
-  const dv = y / rows + 0.5 / rows - centerV
-  const dist = du * du + dv * dv
-  const tier = z === coverZ ? 0 : z < targetZ ? 1000 : 2000
-  return tier + dist * 100
 }
 
 function configureTileTexture(texture: THREE.Texture): void {
@@ -231,11 +160,11 @@ function createTileMesh(input: {
   const v0 = input.y / rows
   const v1 = (input.y + 1) / rows
   // Stereo chords shred coarse patches into visible sky “tuiles”.
-  const segs = Math.max(48, 128 >> Math.min(input.z, 2))
+  const segs = 256 >> input.z
   const geometry = new THREE.SphereGeometry(
     input.radius,
     segs,
-    Math.max(24, segs >> 1),
+    segs,
     u0 * Math.PI * 2,
     (u1 - u0) * Math.PI * 2,
     v0 * Math.PI,
@@ -245,6 +174,46 @@ function createTileMesh(input: {
   const mesh = new THREE.Mesh(geometry, input.material)
   mesh.frustumCulled = false
   return mesh
+}
+
+// Reuse the sphere's index buffer. Mirror X just as createTileMesh does.
+// At either pole SphereGeometry omits the degenerate triangle in each cell.
+function updateTileCutouts(tile: ResidentTile, children: ResidentTile[]) {
+  const geometry = tile.mesh.geometry as THREE.SphereGeometry
+  const n = geometry.parameters.widthSegments
+  const hidden = new Uint8Array(n * n)
+  for (const child of children) {
+    const scale = 2 ** (child.z - tile.z)
+    const size = n / scale
+    const left = n - (child.x % scale + 1) * size
+    const top = child.y % scale * size
+    for (let row = top; row < top + size; row++) {
+      hidden.fill(1, row * n + left, row * n + left + size)
+    }
+  }
+  const index = geometry.getIndex()!
+  const indices = index.array
+  const south = tile.y === 2 ** tile.z - 1
+  let count = 0
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      if (hidden[y * n + x]) continue
+      const b = y * (n + 1) + x
+      const c = b + n + 1
+      if (y || tile.y) {
+        indices[count++] = b + 1
+        indices[count++] = b
+        indices[count++] = c + 1
+      }
+      if (y < n - 1 || !south) {
+        indices[count++] = b
+        indices[count++] = c
+        indices[count++] = c + 1
+      }
+    }
+  }
+  geometry.setDrawRange(0, count)
+  index.needsUpdate = true
 }
 
 export async function loadNasaSkyTilesManifest(
@@ -263,11 +232,10 @@ export async function loadNasaSkyTilesManifest(
  * Zoom-level LOD for one NASA celestial map.
  *
  * - Always keep a full-sky low zoom (cover) so there are never holes.
- * - Load a sharper zoom only in the camera FOV (and one parent level).
- * - Additive layers (stars) show either cover OR detail, never both stacked.
- * - Diffuse layers (milky way) keep cover under detail.
+ * - Request only the target detail, keeping coarser pixels until replaced.
  */
 export function createNasaSkyTileLayer(input: {
+  mobile?: boolean
   layer: NasaSkyTileLayerId
   manifest: NasaSkyTilesManifest
   radius: number
@@ -292,13 +260,23 @@ export function createNasaSkyTileLayer(input: {
   const queue: QueuedTile[] = []
   let opacity = 1
   let disposed = false
-  let frame = 0
-  let lastFootprintKey = ''
+  // EXRLoader produces RGBA16F (8 MiB per 1024² tile). Include the
+  // permanent cover in the resident limit. Bound concurrent decodes too.
+  const tileSize = meta.tileSize || input.manifest.tileSize || 1024
+  const maxInflight = input.mobile ? 2 : 4
+  const capacity = Math.floor((input.mobile ? 128 : 256) * 1024 ** 2 / (8 * tileSize ** 2))
+  const cover = allTilesAtZoom(coverZ)
+  const wanted = new Set<TileKey>()
   let targetZ = coverZ
-  let fovDetailKeys: TileKey[] = []
-  let lastView: { u: number; v: number; fov: number; aspect: number } | undefined
-  const wanted = new Map<TileKey, QueuedTile>()
-  const lookLocal = new THREE.Vector3()
+  let frame = 0
+  const orientation = new THREE.Quaternion()
+  const previous = new THREE.Quaternion()
+  const world = new THREE.Quaternion()
+  let lastFov = 0
+  let lastAspect = 0
+  let lastStereo = false
+  const failures = new Map<TileKey, number>()
+  let retryAfter = Infinity
 
   const pathFor = (z: number, x: number, y: number): string => {
     const base = input.manifest.pathTemplate
@@ -318,37 +296,45 @@ export function createNasaSkyTileLayer(input: {
     tile.texture.dispose()
   }
 
+  // A loaded tile owns its rectangle immediately. Cut that rectangle out
+  // of every coarser mesh, so transparent layers never overlap. All LODs
+  // share edge vertices (same angular step), even across the RA seam.
   const refreshVisibility = () => {
-    const detailWanted = fovDetailKeys.length
-    const detailReady =
-      detailWanted === 0
-        ? 0
-        : fovDetailKeys.reduce(
-            (n, key) => n + (residents.has(key) ? 1 : 0),
-            0,
-          ) / detailWanted
-    const showDetail = targetZ > coverZ && detailReady >= DETAIL_READY_RATIO
-
+    const active = [...residents.values()].filter(tile => tile.z <= targetZ)
     for (const tile of residents.values()) {
-      if (tile.z === coverZ) {
-        // Never stack cover + detail: two NormalBlending milky-way layers at
-        // opacity 0.34 make the FOV look suddenly darker once sharp tiles land.
-        // Same rule for additive stars (would double-bright otherwise).
-        tile.mesh.visible = !showDetail
+      if (tile.z > targetZ) {
+        tile.mesh.visible = false
         continue
       }
-      if (tile.z === targetZ) {
-        tile.mesh.visible = showDetail
-        continue
+      const children = active.filter(child => {
+        const shift = child.z - tile.z
+        return shift > 0 && (child.x >> shift) === tile.x && (child.y >> shift) === tile.y
+      })
+      const mask = children.map(child => child.key).join(',')
+      const geometry = tile.mesh.geometry
+      if (mask !== tile.mask) {
+        tile.mask = mask
+        updateTileCutouts(tile, children)
       }
-      // Parent bridge (targetZ-1): only while detail is still loading.
-      tile.mesh.visible = !showDetail && tile.z > coverZ
+      tile.mesh.visible = geometry.drawRange.count !== 0
     }
   }
 
+  const makeRoom = () => {
+    if (residents.size < capacity) return true
+    let victim: ResidentTile | undefined
+    for (const tile of residents.values()) {
+      if (wanted.has(tile.key) || tile.z === coverZ) continue
+      if (!victim || tile.lastWantedFrame < victim.lastWantedFrame) victim = tile
+    }
+    if (!victim) return false
+    residents.delete(victim.key)
+    release(victim)
+    return true
+  }
+
   const pumpQueue = () => {
-    while (inflight.size < MAX_INFLIGHT && queue.length > 0) {
-      queue.sort((a, b) => a.priority - b.priority)
+    while (inflight.size < maxInflight && queue.length > 0) {
       const next = queue.shift()!
       if (residents.has(next.key) || inflight.has(next.key)) continue
       inflight.set(next.key, true)
@@ -356,7 +342,7 @@ export function createNasaSkyTileLayer(input: {
         pathFor(next.z, next.x, next.y),
         (texture) => {
           inflight.delete(next.key)
-          if (disposed) {
+          if (disposed || !root.visible || !wanted.has(next.key) || !makeRoom()) {
             texture.dispose()
             pumpQueue()
             return
@@ -379,7 +365,7 @@ export function createNasaSkyTileLayer(input: {
             z: next.z,
             imageX: next.x,
             y: next.y,
-            tileSize: meta.tileSize || input.manifest.tileSize || 1024,
+            tileSize,
             material,
           })
           mesh.name = `tile:${next.key}`
@@ -393,6 +379,7 @@ export function createNasaSkyTileLayer(input: {
             mesh,
             material,
             texture,
+            mask: '',
             lastWantedFrame: frame,
           })
           refreshVisibility()
@@ -402,6 +389,10 @@ export function createNasaSkyTileLayer(input: {
         undefined,
         (err) => {
           inflight.delete(next.key)
+          if (disposed) return
+          const retryAt = performance.now() + 5000
+          failures.set(next.key, retryAt)
+          retryAfter = Math.min(retryAfter, retryAt)
           console.warn(
             '[nasaSkyTiles] EXR load failed',
             pathFor(next.z, next.x, next.y),
@@ -413,18 +404,6 @@ export function createNasaSkyTileLayer(input: {
     }
   }
 
-  const enqueue = (
-    z: number,
-    x: number,
-    y: number,
-    priority: number,
-  ) => {
-    const key = tileKey(z, x, y)
-    if (residents.has(key) || inflight.has(key)) return
-    if (queue.some((item) => item.key === key)) return
-    queue.push({ z, x, y, key, priority })
-  }
-
   return {
     root,
     setOpacity: (next) => {
@@ -432,136 +411,58 @@ export function createNasaSkyTileLayer(input: {
       opacity = next
       for (const tile of residents.values()) {
         tile.material.opacity = next
-        tile.material.needsUpdate = true
       }
     },
     setVisible: (visible) => {
       root.visible = visible
+      if (!visible) {
+        queue.length = 0
+        lastFov = 0
+      }
     },
-    update: (camera) => {
-      if (disposed) return
-      frame += 1
-
-      const stageFov = camera.userData.stageVfovDeg
-      // chooseTileZoom uses tan(fov/2), which breaks as the field nears 180°.
-      const fovYDeg = Math.min(
-        150,
-        Math.max(
-          1,
-          typeof stageFov === 'number' && Number.isFinite(stageFov)
-            ? stageFov
-            : camera.fov,
-        ),
-      )
-      camera.getWorldDirection(lookLocal)
-      const parent = root.parent
-      if (parent) {
-        parent.updateWorldMatrix(true, false)
-        lookLocal.transformDirection(parent.matrixWorld.clone().invert())
-      }
-      const { u, v } = directionToEquirectUV(lookLocal)
-      const imageU = wrap01(1 - u)
-      targetZ = chooseTileZoom(fovYDeg, camera.aspect, meta.maxZ, coverZ)
-      const footprintKey = `${targetZ}:${imageU.toFixed(2)}:${v.toFixed(2)}`
-
-      if (!lastView || lastView.u !== imageU || lastView.v !== v ||
-          lastView.fov !== fovYDeg || lastView.aspect !== camera.aspect) {
-        lastView = { u: imageU, v, fov: fovYDeg, aspect: camera.aspect }
-        wanted.clear()
-        const addWanted = (z: number, x: number, y: number) => {
-          const key = tileKey(z, x, y)
-          const priority = tileLoadPriority(
-            z,
-            x,
-            y,
-            coverZ,
-            targetZ,
-            imageU,
-            v,
-          )
-          const prev = wanted.get(key)
-          if (!prev || priority < prev.priority) {
-            wanted.set(key, { z, x, y, key, priority })
-          }
-        }
-
-        // Level A — full sky, low zoom (always).
-        for (const tile of allTilesAtZoom(coverZ)) {
-          addWanted(coverZ, tile.x, tile.y)
-        }
-
-        // Level B/C — sharper zooms only where the camera looks.
-        fovDetailKeys = []
-        if (targetZ > coverZ) {
-          const detail = tilesForView({
-            centerU: imageU,
-            centerV: v,
-            fovYDeg,
-            aspect: camera.aspect,
-            z: targetZ,
-            pad: 2,
-            spanScale: 2.4,
-          })
-          for (const tile of detail) {
-            addWanted(targetZ, tile.x, tile.y)
-            fovDetailKeys.push(tileKey(targetZ, tile.x, tile.y))
-          }
-          if (targetZ - 1 > coverZ) {
-            const mid = tilesForView({
-              centerU: imageU,
-              centerV: v,
-              fovYDeg,
-              aspect: camera.aspect,
-              z: targetZ - 1,
-              pad: 1,
-              spanScale: 2.4,
-            })
-            for (const tile of mid) addWanted(targetZ - 1, tile.x, tile.y)
+    update: (camera, heightPx = 1080) => {
+      if (disposed || !root.visible) return
+      const stereo = camera.userData.stageProjection === 'stereographic'
+      const fov = Math.max(0.01, stereo ? camera.userData.stageVfovDeg : camera.getEffectiveFOV())
+      const zoom = chooseTileZoom(fov, heightPx, meta.maxZ, coverZ, tileSize)
+      camera.getWorldQuaternion(world)
+      root.getWorldQuaternion(orientation).invert().multiply(world)
+      const now = performance.now()
+      if (lastFov === fov && lastAspect === camera.aspect && lastStereo === stereo &&
+          zoom === targetZ && now < retryAfter &&
+          Math.abs(previous.dot(orientation)) > Math.cos(fov * DEG * 0.002)) return
+      previous.copy(orientation)
+      lastFov = fov
+      lastAspect = camera.aspect
+      lastStereo = stereo
+      retryAfter = Infinity
+      frame++
+      const changedLevel = targetZ !== zoom
+      targetZ = zoom
+      queue.length = 0
+      wanted.clear()
+      const want = (spec: QueuedTile) => {
+        if (wanted.has(spec.key) || wanted.size >= capacity) return
+        wanted.add(spec.key)
+        const tile = residents.get(spec.key)
+        if (tile) tile.lastWantedFrame = frame
+        else if (!inflight.has(spec.key)) {
+          const retryAt = failures.get(spec.key) ?? 0
+          if (retryAt > now) retryAfter = Math.min(retryAfter, retryAt)
+          else {
+            failures.delete(spec.key)
+            queue.push(spec)
           }
         }
       }
-
-      for (const spec of wanted.values()) {
-        const resident = residents.get(spec.key)
-        if (resident) resident.lastWantedFrame = frame
-        else enqueue(spec.z, spec.x, spec.y, spec.priority)
+      for (const spec of viewTiles(camera, orientation, coverZ, fov, stereo)) want(spec)
+      for (const { x, y } of cover) {
+        want({ z: coverZ, x, y, key: tileKey(coverZ, x, y), priority: 3 })
       }
-
-      if (footprintKey !== lastFootprintKey) {
-        lastFootprintKey = footprintKey
-        for (let i = queue.length - 1; i >= 0; i -= 1) {
-          if (!wanted.has(queue[i]!.key)) queue.splice(i, 1)
-        }
+      if (zoom > coverZ) {
+        for (const spec of viewTiles(camera, orientation, zoom, fov, stereo)) want(spec)
       }
-
-      // Evict old detail tiles; never evict the cover level.
-      if (residents.size > MAX_DETAIL_RESIDENTS) {
-        const detailResidents = [...residents.values()]
-          .filter((tile) => tile.z > coverZ)
-        if (detailResidents.length > MAX_DETAIL_RESIDENTS) {
-          detailResidents.sort((a, b) => a.lastWantedFrame - b.lastWantedFrame)
-          const excess = detailResidents.length - MAX_DETAIL_RESIDENTS
-          for (let i = 0; i < excess; i++) {
-            const victim = detailResidents[i]!
-            if (wanted.has(victim.key)) continue
-            if (frame - victim.lastWantedFrame < 45) continue
-            residents.delete(victim.key)
-            release(victim)
-          }
-        }
-      }
-      for (const [key, tile] of [...residents]) {
-        if (
-          tile.z > coverZ &&
-          !wanted.has(key) &&
-          frame - tile.lastWantedFrame > 120
-        ) {
-          residents.delete(key)
-          release(tile)
-        }
-      }
-
-      refreshVisibility()
+      if (changedLevel) refreshVisibility()
       pumpQueue()
     },
     dispose: () => {

@@ -790,6 +790,7 @@ export const en = {
       hint: 'Right-click to place the tripod · drag the cone to aim',
       hintTouch: 'Long-press to place the tripod · drag the cone to aim',
       dragTripod: 'Drag to move the tripod',
+      waitForTerrain: 'Please wait, terrain is loading…',
       dropTripod: 'Release to place',
       dropFar: 'Terrain reload required',
       cancelDrop: 'Move cancelled',

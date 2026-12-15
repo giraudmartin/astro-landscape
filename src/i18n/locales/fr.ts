@@ -798,6 +798,7 @@ export const fr = {
       hint: 'Clic droit pour placer le trépied · glisser le cône pour viser',
       hintTouch: 'Appui long pour placer le trépied · glisser le cône pour viser',
       dragTripod: 'Glisser pour déplacer le trépied',
+      waitForTerrain: 'Patientez, le terrain se charge…',
       dropTripod: 'Relâcher pour placer',
       dropFar: 'Relief à recharger',
       cancelDrop: 'Déplacement annulé',

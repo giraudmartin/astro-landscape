@@ -354,7 +354,7 @@ function createTripodHandle(
   }
   const update = (event: PointerEvent) => {
     const view = getView()
-    if (!start || !view || view.teleportPending) return
+    if (!start || !view?.canMoveTripod) return
     const dx = event.clientX - start.x
     const dy = event.clientY - start.y
     const length = Math.hypot(dx, dy)
@@ -398,13 +398,17 @@ function createTripodHandle(
   el.onclick = (event) => {
     if (dragged) event.stopPropagation() // A plain tap still expands the mini.
   }
-  el.onpointerenter = () => {
-    el.dataset.hint = t('immersive.mapDock.dragTripod')
+  const syncHint = () => {
+    const ready = getView()?.canMoveTripod
+    el.classList.toggle('is-loading', !ready)
+    el.dataset.hint = ready ? t('immersive.mapDock.dragTripod') : t('immersive.mapDock.waitForTerrain')
   }
+  el.onpointerenter = syncHint
   el.onpointerdown = (event) => {
-    if (!event.isPrimary || event.button !== 0 || getView()?.teleportPending) return
-    map.stop()
+    if (!event.isPrimary || event.button !== 0) return
     dragged = false
+    if (!getView()?.canMoveTripod) return
+    map.stop()
     start = { id: event.pointerId, x: event.clientX, y: event.clientY }
     el.setPointerCapture(event.pointerId)
     el.classList.add('is-moving')
@@ -429,6 +433,7 @@ function createTripodHandle(
   el.onlostpointercapture = el.onpointercancel = cancel
   return {
     sync(view: ImmersiveViewSnapshot) {
+      syncHint()
       marker.setLngLat([view.lon, view.lat])
       if (!el.isConnected) marker.addTo(map)
     },
@@ -1241,7 +1246,7 @@ export function attachImmersiveMapDock(
         ),
       )
     }
-    const tripodKey = `${view.lat.toFixed(6)}|${view.lon.toFixed(6)}`
+    const tripodKey = `${view.lat.toFixed(6)}|${view.lon.toFixed(6)}|${view.canMoveTripod}`
     if (force || tripodKey !== lastTripodKey) {
       lastTripodKey = tripodKey
       tripodHandle.sync(view)

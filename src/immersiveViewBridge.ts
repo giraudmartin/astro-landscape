@@ -34,6 +34,8 @@ export type ImmersiveViewSnapshot = {
   nearRadiusM: number
   /** True while a far place reloads terrain behind the immersive loader. */
   teleportPending: boolean
+  /** The terrain preview is enough to place the tripod. */
+  canMoveTripod: boolean
 }
 
 export type TeleportOutcome = 'moved' | 'loading' | 'ignored'

@@ -2703,6 +2703,7 @@ export function ImmersiveView({
     let publishTimer = 0
     let lastPublishAt = 0
     let lastPublishKey = ''
+    const canMoveTripod = () => !disposed && !preparing && !!activeTerrain
     const publishViewNow = () => {
       publishTimer = 0
       if (disposed || !activeRef.current) return
@@ -2731,6 +2732,7 @@ export function ImmersiveView({
         regionLon: origin.lon,
         nearRadiusM: NEAR_TERRAIN_RADIUS_M,
         teleportPending: preparing,
+        canMoveTripod: canMoveTripod(),
       }
       const key = [
         snap.lat.toFixed(6),
@@ -2750,6 +2752,7 @@ export function ImmersiveView({
         snap.regionLat,
         snap.regionLon,
         snap.teleportPending,
+        snap.canMoveTripod,
         activeTerrain?.ready,
       ].join('|')
       if (key === lastPublishKey) return
@@ -2782,7 +2785,7 @@ export function ImmersiveView({
      * no-op (dialog closed, pin stuck) until far rings finished.
      */
     const teleportTo = (lat: number, lon: number): TeleportOutcome => {
-      if (disposed || preparing || !activeTerrain) return 'ignored'
+      if (!canMoveTripod()) return 'ignored'
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'ignored'
       const dLon = ((((lon - origin.lon) % 360) + 540) % 360) - 180
       const x = dLon * 111320 * Math.cos((origin.lat * Math.PI) / 180)

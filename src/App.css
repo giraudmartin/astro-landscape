@@ -551,6 +551,7 @@ body:has(.immersive--tlapse-playing) .map-host.is-docked--mini {
 }
 
 .map-tripod-handle.is-moving { cursor: grabbing; }
+.map-tripod-handle.is-loading { cursor: wait; }
 
 .map-tripod-preview {
   position: absolute;
@@ -578,15 +579,20 @@ body:has(.immersive--tlapse-playing) .map-host.is-docked--mini {
   transform: translateY(-50%);
 }
 
+.map-tripod-handle::after {
+  color: white;
+  pointer-events: none;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+@media (hover: none) {
+  .map-tripod-handle.is-loading::after { content: attr(data-hint); }
+}
+
 @media (hover: hover) {
-  .map-tripod-handle:hover:not(.is-moving)::after {
-    content: attr(data-hint);
-    color: white;
-    pointer-events: none;
-    top: -22px;
-    left: 50%;
-    transform: translate(-50%, -50%);
-  }
+  .map-tripod-handle:hover:not(.is-moving)::after { content: attr(data-hint); }
 }
 
 .map-dock-target {

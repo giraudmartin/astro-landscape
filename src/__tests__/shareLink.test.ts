@@ -35,6 +35,7 @@ describe('parseShareLink', () => {
     const state = shareStateFromView({
       lat: 45, lon: 6, regionLat: 45, regionLon: 6, nearRadiusM: 5000,
       groundElevM: 1000, eyeHeightM: 1.7, teleportPending: false,
+      canMoveTripod: true,
       yawDeg: 210, pitchDeg: 0, stageVfovDeg: 72, hfovDeg: 100, focalMm: 35,
       projection: 'stereographic', panoMode: true, stripProjection: 'panini',
       stripRequested: true, cylindrical: false,

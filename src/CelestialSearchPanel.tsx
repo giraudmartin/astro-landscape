@@ -19,6 +19,7 @@ import {
   type CelestialObject,
   type SearchHit,
 } from './celestialObjects'
+import { readRecentCelestialIds, rememberCelestialId } from './celestialObjects/recent'
 import { useT } from './i18n'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 import {
@@ -48,6 +49,7 @@ export function CelestialSearchPanel({
   const rootRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [query, setQuery] = useState('')
+  const [recentIds, setRecentIds] = useState<string[]>([])
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>(
     'idle',
   )
@@ -91,6 +93,7 @@ export function CelestialSearchPanel({
 
   useEffect(() => {
     if (!open) return
+    setRecentIds(readRecentCelestialIds())
     const frame = window.requestAnimationFrame(() =>
       inputRef.current?.focus({ preventScroll: true }),
     )
@@ -147,16 +150,22 @@ export function CelestialSearchPanel({
     }
   }, [open, index])
 
-  const hits: SearchHit[] = useMemo(() => {
-    if (!index || !query.trim()) return []
-    return searchCelestialObjects(index, query, 12)
-  }, [index, query])
+  const showRecent = !query.trim()
+  const hits = useMemo<Pick<SearchHit, 'object' | 'matchedOn'>[]>(() => {
+    if (!index) return []
+    if (!showRecent) return searchCelestialObjects(index, query, 12)
+    return recentIds.flatMap((id) => {
+      const entry = index.find(({ object }) => object.id === id)
+      return entry ? [{ object: entry.object, matchedOn: '' }] : []
+    })
+  }, [index, query, recentIds, showRecent])
 
   useEffect(() => {
     setActiveIndex(hits.length ? 0 : -1)
   }, [hits])
 
   const pick = (object: CelestialObject) => {
+    rememberCelestialId(object.id)
     onSelect(object)
     onOpenChange(false)
     setQuery('')
@@ -284,11 +293,17 @@ export function CelestialSearchPanel({
 
       {hits.length ? (
         <div className="celestial-search__results">
+          {showRecent ? (
+            <p className="map-address-search__section-label" id={`${listId}-recent`}>
+              {t('map.searchRecent')}
+            </p>
+          ) : null}
           <ul
             id={listId}
             className="celestial-search__list"
             role="listbox"
             aria-label={t('celestial.search.resultsAria')}
+            aria-labelledby={showRecent ? `${listId}-recent` : undefined}
           >
             {hits.map((hit, i) => {
               const active = i === activeIndex

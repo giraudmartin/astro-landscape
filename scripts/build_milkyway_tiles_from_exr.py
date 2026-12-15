@@ -163,6 +163,12 @@ def main() -> None:
   parser.add_argument("--layer", default="milkyway")
   parser.add_argument("--max-z", type=int, default=1)
   parser.add_argument(
+    "--min-z",
+    type=int,
+    default=0,
+    help="first zoom to write (skip existing coarser levels)",
+  )
+  parser.add_argument(
     "--manifest",
     type=Path,
     default=DEFAULT_MANIFEST,
@@ -186,8 +192,11 @@ def main() -> None:
     flush=True,
   )
 
+  if args.min_z < 0 or args.min_z > args.max_z:
+    raise SystemExit(f"--min-z {args.min_z} outside 0..{args.max_z}")
+
   args.out.mkdir(parents=True, exist_ok=True)
-  for z in range(0, args.max_z + 1):
+  for z in range(args.min_z, args.max_z + 1):
     print(f"slicing z{z}…", flush=True)
     slice_level(src, args.out, z)
 

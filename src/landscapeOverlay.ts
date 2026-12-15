@@ -8,6 +8,7 @@ import { projectSky, skyAt } from './panoProjection'
 import { stripClip, type PanoStripView } from './panoStripView'
 import { stelProjectEye } from './stelProjector'
 import { sunDirectionFromAltAz } from './skyDome'
+import { createAlignmentGuide, type AlignmentGuideState } from './alignmentGuide'
 
 type Surface = (east: number, north: number) => number
 
@@ -29,9 +30,7 @@ export function createLandscapeOverlay(
   layer.append(pin)
   host.append(layer)
   const fov = () => Number(camera.userData.stageVfovDeg) || camera.fov
-  const pointAt = (x: number, y: number) => {
-    const { ground } = terrain()
-    if (!ground) return null
+  const rayAt = (x: number, y: number) => {
     const { width, height, left, top } = host.getBoundingClientRect()
     const strip = getStrip()
     let dir
@@ -44,6 +43,21 @@ export function createLandscapeOverlay(
       if (!dir) return null
       dir.applyQuaternion(camera.quaternion)
     }
+    return dir
+  }
+  const guide = createAlignmentGuide(layer, (x, y) => {
+    const dir = rayAt(x, y)
+    if (!dir) return null
+    return {
+      az: Math.atan2(dir.x, -dir.z) * 180 / Math.PI,
+      alt: Math.atan2(dir.y, Math.hypot(dir.x, dir.z)) * 180 / Math.PI,
+    }
+  })
+  const pointAt = (x: number, y: number) => {
+    const { ground } = terrain()
+    if (!ground) return null
+    const dir = rayAt(x, y)
+    if (!dir) return null
     const hit = pickLandscape(camera.position, dir, ground, radius)
     return hit ? siteAt(hit.x, hit.z) : null
   }
@@ -93,25 +107,36 @@ export function createLandscapeOverlay(
     const d = landscapeDirection(origin, point, camera.position, ground, radius)
     if (d) return { ...d, elevation: elevation(d.east, d.north) }
   }
-  function update(strip: PanoStripView | null) {
+  function update(strip: PanoStripView | null, box: AlignmentGuideState | null) {
     const d = direction()
-    if (!d) { pin.hidden = true; return }
+    if (!d) { pin.hidden = true; guide.hide(); return }
     const w = host.clientWidth
     const h = host.clientHeight
+    layer.style.clipPath = strip ? stripClip(strip, w, h) : ''
+    if (box) {
+      const inverse = camera.quaternion.clone().invert()
+      guide.draw(d.az, d.alt, box, (az, alt) => {
+        if (strip) {
+          const point = projectSky(strip, w, h, az, alt)
+          return point.visible ? point : null
+        }
+        const eye = sunDirectionFromAltAz(alt, az).applyQuaternion(inverse)
+        const p = stelProjectEye({ x: eye.x, y: eye.y, z: -eye.z }, fov(), w / h)
+        return p && { x: (1 + p.ndcX) * w / 2, y: (1 - p.ndcY) * h / 2 }
+      }, w, h)
+    } else guide.hide()
     let x, y
     if (strip) {
       const p = projectSky(strip, w, h, d.az, d.alt)
       if (!p.visible) { pin.hidden = true; return }
       x = p.x
       y = p.y
-      layer.style.clipPath = stripClip(strip, w, h)
     } else {
       const eye = d.dir.applyQuaternion(camera.quaternion.clone().invert())
       const p = stelProjectEye({ x: eye.x, y: eye.y, z: -eye.z }, fov(), w / h)
       if (!p) { pin.hidden = true; return }
       x = (1 + p.ndcX) * w / 2
       y = (1 - p.ndcY) * h / 2
-      layer.style.clipPath = ''
     }
     pin.hidden = !(x >= 0 && x <= w && y >= 0 && y <= h)
     if (pin.hidden) return

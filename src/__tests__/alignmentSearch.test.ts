@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { findAlignments, sampleAlignmentHorizon, type AlignmentQuery } from '../alignmentSearch'
+import { Body, Illumination, MoonPhase } from 'astronomy-engine'
+import { findAlignments, sampleAlignmentHorizon, searchAlignments, type AlignmentQuery } from '../alignmentSearch'
 import { SOLAR_SYSTEM_OBJECTS } from '../celestialObjects/solarSystem'
 import { objectHorizontalAt } from '../celestialObjects/position'
 import type { CelestialObject } from '../celestialObjects/types'
@@ -22,6 +23,27 @@ const query: AlignmentQuery = {
 }
 
 describe('alignment search', () => {
+  it('explains a low M31 pass relative to the lower edge and landscape point', () => {
+    const result = searchAlignments({ ...query, start: Date.UTC(2026, 10, 16), end: Date.UTC(2026, 10, 19),
+      site: { ...site, lat: -39.413, lon: 174.08, az: 354.4, alt: 9.16, meters: 13100 },
+      tolerance: 0.5, vertical: 0.5, offset: 0.5 })
+    expect(result.hits).toEqual([])
+    expect(result.diagnostic?.reason).toBe('low')
+    if (result.diagnostic && 'gap' in result.diagnostic) {
+      expect(result.diagnostic.above).toBeCloseTo(-0.12, 1)
+      expect(result.diagnostic.gap).toBeCloseTo(-result.diagnostic.above)
+    }
+  })
+
+  it('reports the last filter reached, without changing valid passes', () => {
+    expect(searchAlignments(query).diagnostic).toBeUndefined()
+    expect(searchAlignments({ ...query, site: { ...site, az: 180 } }).diagnostic?.reason).toBe('azimuth')
+    expect(searchAlignments({ ...query, offset: 0 }).diagnostic?.reason).toBe('high')
+    expect(searchAlignments({ ...query, site: { ...site, horizons: [12] } }).diagnostic?.reason).toBe('relief')
+    expect(searchAlignments({ ...query, light: 'blue' }).diagnostic?.reason).toBe('light')
+    expect(searchAlignments({ ...query, maxMoonIlluminationPct: 0 }).diagnostic?.reason).toBe('moon')
+  })
+
   it('resolves narrow north crossings across midnight without duplicates', () => {
     const hits = findAlignments(query)
     expect(hits).toHaveLength(3)
@@ -34,6 +56,30 @@ describe('alignment search', () => {
       expect(hit.sun).toBeLessThanOrEqual(-18)
     }
     expect(hits[1]!.utc - hits[0]!.utc).toBeCloseTo(86164000, -4)
+  })
+
+  it('filters passes by lunar illumination, apparent horizon and separation', () => {
+    const month = { ...query, end: start + 30 * day }
+    const all = findAlignments(month)
+    const moon = SOLAR_SYSTEM_OBJECTS.find(o => o.type === 'moon')!
+    for (const hit of all) {
+      const date = new Date(hit.utc)
+      const pos = objectHorizontalAt(moon, site.lat, site.lon, site.elevationM, hit.utc)!
+      expect(hit.moonBelow).toBe(pos.altitudeDeg < 0)
+      expect(hit.illuminationFraction).toBeCloseTo(Illumination(Body.Moon, date).phase_fraction, 8)
+      expect(hit.waxing).toBe(MoonPhase(date) < 180)
+      expect(hit.moonSeparationDeg).toBeGreaterThan(0)
+      expect(hit.moonSeparationDeg).toBeLessThan(180)
+    }
+    for (const filter of [{ maxMoonIlluminationPct: 50 }, { minMoonSeparationDeg: 90 }, { moonBelowOnly: true }]) {
+      const hits = findAlignments({ ...month, ...filter })
+      expect(hits.length).toBeGreaterThan(0)
+      expect(hits.length).toBeLessThan(all.length)
+      expect(hits).toEqual(all.filter(hit =>
+        hit.illuminationFraction * 100 <= (filter.maxMoonIlluminationPct ?? 100) &&
+        hit.moonSeparationDeg! >= (filter.minMoonSeparationDeg ?? 0) &&
+        (!filter.moonBelowOnly || hit.moonBelow)))
+    }
   })
 
   it('rejects terrain occultation, incorrect heights and incompatible lighting', () => {
@@ -51,6 +97,7 @@ describe('alignment search', () => {
       site: { ...site, az: p.azimuthDeg, alt: p.altitudeDeg - 0.3, horizons: [-90, -90] } })
     expect(hits).toHaveLength(1)
     expect(hits[0]!.utc).toBe(utc)
+    expect(hits[0]!.moonSeparationDeg === null).toBe(body === 'moon')
     expect(hits[0]!.sun).toBeCloseTo(sunAltitudeDegAt(site.lat, site.lon, site.elevationM, utc))
   })
 

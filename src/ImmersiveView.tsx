@@ -1,3 +1,4 @@
+import { LoaderProgress } from './LoaderProgress'
 import { isStripProjection, projections, skyAt, type StripProjection } from './panoProjection'
 import { sphereHeight } from './panoProjectionMath'
 import { panoStripPixelsPerDegree } from './panoStrip'
@@ -134,6 +135,7 @@ import { getLandscapeTarget, landscapeDirection, setLandscapeTarget, subscribeLa
 import { LandscapeMenu } from './LandscapeMenu'
 import { AlignmentFinder } from './AlignmentFinder'
 import { sampleAlignmentHorizon, type AlignmentSite } from './alignmentSearch'
+import type { AlignmentGuideState } from './alignmentGuide'
 import {
   compositionGuideLabel,
   nextCompositionGuideMode,
@@ -600,6 +602,11 @@ export function ImmersiveView({
    * `settleMs` 0 draws one frame; the default rides out an input.
    */
   const wakeRenderLoopRef = useRef<(settleMs?: number) => void>(() => {})
+  const alignmentWindow = useRef<AlignmentGuideState | null>(null)
+  const showAlignmentWindow = useCallback((box: AlignmentGuideState | null) => {
+    alignmentWindow.current = box
+    wakeRenderLoopRef.current()
+  }, [])
   /** Re-publish the view to the bridge (map dock, share link). */
   const publishViewRef = useRef<() => void>(() => {})
   /** Resolves once a frame reflecting the current state is on the canvas. */
@@ -1203,6 +1210,8 @@ export function ImmersiveView({
     setEyeHeight: (meters: number) => void
   } | null>(null)
 
+  const getAlignmentSite = useCallback((tolerance: number, signal: AbortSignal) =>
+    apiRef.current?.alignmentSite(tolerance, signal) ?? Promise.resolve(null), [])
   const cropFactor = SENSOR_CROP_FACTOR[sensorFormat]
   const optical = useMemo(() => {
     const v = verticalFovDegFromFocalMm(focalMm, orientation, cropFactor)
@@ -3526,7 +3535,7 @@ export function ImmersiveView({
       utc: number,
       stripView: PanoStripView | null,
     ) => {
-      landscape.update(stripView)
+      landscape.update(stripView, alignmentWindow.current)
       const selected = selectedCelestialRef.current
       targetSkyMarker.setTarget(selected)
       targetSkyMarker.setLocked(Boolean(selected && targetLockedRef.current))
@@ -4477,7 +4486,11 @@ export function ImmersiveView({
           isPhone={isPhone} railWidthPx={railWidthPx} onRailWidthChange={onRailWidthChange}
           open={finding} object={selectedCelestial} utcMs={skyUtcMs} lon={observerLon}
           flat={flatTerrain}
-          getSite={(tolerance, signal) => apiRef.current?.alignmentSite(tolerance, signal) ?? Promise.resolve(null)}
+          terrainPending={!terrainReady || reloadingRegion}
+          terrainProgress={terrainProgress}
+          terrainFailed={!!sceneFailure}
+          onWindowChange={showAlignmentWindow}
+          getSite={getAlignmentSite}
           onClose={() => setFinding(false)}
           onPreview={(utc) => {
             if (isPhone) setFinding(false)
@@ -4621,18 +4634,11 @@ export function ImmersiveView({
                   <span className="immersive__loader-pct-unit">%</span>
                 </p>
               </div>
-              <div
-                className="immersive__loader-track"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(terrainProgress * 100)}
-                role="progressbar"
-              >
-                <div
-                  className={`immersive__loader-fill${terrainReady ? '' : ' immersive__loader-fill--active'}`}
-                  style={{ width: `${Math.round(terrainProgress * 100)}%` }}
-                />
-              </div>
+              <LoaderProgress
+                progress={terrainProgress}
+                label={t('immersive.terrain.eyebrow')}
+                active={!terrainReady}
+              />
             </div>
             {loaderTip ? (
               <div

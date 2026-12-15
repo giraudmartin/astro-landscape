@@ -1,4 +1,5 @@
-import { objectHorizontalAt } from './celestialObjects/position'
+import { Body, Illumination, MoonPhase } from 'astronomy-engine'
+import { bodyToHorizontal, objectHorizontalAt } from './celestialObjects/position'
 import type { CelestialObject } from './celestialObjects/types'
 import { sunAltitudeDegAt } from './solarPosition'
 
@@ -20,15 +21,28 @@ export type AlignmentQuery = {
   tolerance: number
   offset: number
   vertical: number
+  maxMoonIlluminationPct?: number
+  minMoonSeparationDeg?: number
+  moonBelowOnly?: boolean
   light: 'any' | 'night' | 'blue' | 'dark'
 }
-export type AlignmentHit = {
+type Candidate = {
   utc: number
   deltaAz: number
   above: number
   sun: number
 }
-export type AlignmentUpdate = { progress: number; hits?: AlignmentHit[] }
+export type AlignmentHit = Candidate & {
+  illuminationFraction: number
+  waxing: boolean
+  moonBelow: boolean
+  moonSeparationDeg: number | null
+}
+export type AlignmentWindow = Pick<AlignmentQuery, 'offset' | 'vertical' | 'tolerance'>
+export type AlignmentDiagnostic =
+  | { reason: 'azimuth' | 'relief' | 'light' | 'moon' }
+  | { reason: 'low' | 'high'; above: number; gap: number }
+export type AlignmentUpdate = { progress: number; hits?: AlignmentHit[]; diagnostic?: AlignmentDiagnostic }
 
 /** Sample the same curved surface used to place the reticle, across the search cone. */
 export function sampleAlignmentHorizon(
@@ -56,24 +70,61 @@ function visibleLight(light: AlignmentQuery['light'], sun: number) {
 
 /** One closest visible centre per continuous passage. All times are UTC. */
 export function findAlignments(q: AlignmentQuery, progress?: (fraction: number) => void) {
+  return searchAlignments(q, progress).hits
+}
+
+export function searchAlignments(q: AlignmentQuery, progress?: (fraction: number) => void):
+  { hits: AlignmentHit[]; diagnostic?: AlignmentDiagnostic } {
   const { site, object, tolerance, offset, vertical, start, end } = q
   const { lat, lon, elevationM, az, alt, horizons } = site
   const hits: AlignmentHit[] = []
-  if (site.foregroundBlocked) return hits
-  let best: AlignmentHit | undefined
+  if (site.foregroundBlocked) return { hits, diagnostic: { reason: 'relief' } }
+  // Keep the last filter reached by any sample, independent of traversal order.
+  let closestAbove: number | undefined
+  let inWindow = false
+  let clearsTerrain = false
+  let matchesLight = false
+  const targetIsMoon = object.type === 'moon'
+  const rad = Math.PI / 180
+  function moonPosition(utc: number, deltaAz: number, above: number) {
+    if (targetIsMoon) return { moonBelow: alt + above < 0, moonSeparationDeg: null }
+    const moon = bodyToHorizontal(Body.Moon, lat, lon, elevationM, utc)
+    const a = (alt + above) * rad
+    const b = moon.altitudeDeg * rad
+    const dot = Math.sin(a) * Math.sin(b) +
+      Math.cos(a) * Math.cos(b) * Math.cos((az + deltaAz - moon.azimuthDeg) * rad)
+    return {
+      moonBelow: moon.altitudeDeg < 0,
+      moonSeparationDeg: Math.acos(Math.max(-1, Math.min(1, dot))) / rad,
+    }
+  }
+  let best: Candidate | undefined
   let score = Infinity
   let lastProgress = 0
 
   function consider(utc: number, deltaAz: number, above: number) {
-    if (Math.abs(deltaAz) > tolerance || Math.abs(above - offset) > vertical) return false
+    if (Math.abs(deltaAz) > tolerance) return false
+    if (closestAbove == null || Math.abs(above - offset) < Math.abs(closestAbove - offset)) closestAbove = above
+    if (Math.abs(above - offset) > vertical) return false
+    inWindow = true
     const index = Math.max(0, Math.min(horizons.length - 1,
       (deltaAz / tolerance + 1) * (horizons.length - 1) / 2))
     const i = Math.floor(index)
     const a = horizons[i]!
     const horizon = a + ((horizons[i + 1] ?? a) - a) * (index - i)
     if (above + alt < horizon) return false
+    clearsTerrain = true
     const sun = sunAltitudeDegAt(lat, lon, elevationM, utc)
     if (!visibleLight(q.light, sun)) return false
+    matchesLight = true
+    // Filter before ranking so a nearby valid instant can still win the pass.
+    if (q.maxMoonIlluminationPct != null &&
+      Illumination(Body.Moon, new Date(utc)).phase_fraction * 100 > q.maxMoonIlluminationPct) return false
+    if (!targetIsMoon && (q.moonBelowOnly || q.minMoonSeparationDeg != null)) {
+      const moon = moonPosition(utc, deltaAz, above)
+      if (q.moonBelowOnly && !moon.moonBelow) return false
+      if (q.minMoonSeparationDeg != null && moon.moonSeparationDeg! < q.minMoonSeparationDeg) return false
+    }
     const error = (deltaAz / tolerance) ** 2 + ((above - offset) / vertical) ** 2
     if (error < score) {
       best = { utc, deltaAz, above, sun }
@@ -88,7 +139,13 @@ export function findAlignments(q: AlignmentQuery, progress?: (fraction: number) 
       const p = objectHorizontalAt(object, lat, lon, elevationM, t)
       if (p) consider(t, ((p.azimuthDeg - az + 540) % 360) - 180, p.altitudeDeg - alt)
     }
-    hits.push(best)
+    const date = new Date(best.utc)
+    hits.push({
+      ...best,
+      ...moonPosition(best.utc, best.deltaAz, best.above),
+      illuminationFraction: Illumination(Body.Moon, date).phase_fraction,
+      waxing: MoonPhase(date) < 180,
+    })
     best = undefined
     score = Infinity
   }
@@ -104,7 +161,9 @@ export function findAlignments(q: AlignmentQuery, progress?: (fraction: number) 
     const azGap = Math.max(0, Math.abs(deltaAz) - tolerance)
     const crossTrack = Math.asin(Math.cos(pos.altitudeDeg * Math.PI / 180) *
       Math.sin(Math.min(90, azGap) * Math.PI / 180)) * 180 / Math.PI
-    const gap = Math.max(crossTrack, Math.abs(above - offset) - vertical)
+    // Until we have a height in the horizontal band, do not jump over a
+    // narrow azimuth crossing just because the object is far above/below it.
+    const gap = closestAbove == null ? crossTrack : Math.max(crossTrack, Math.abs(above - offset) - vertical)
     // Conservative 0.5°/minute approach speed, down to 5s inside the box.
     utc += Math.max(5, Math.min(600, Math.floor(gap * 120))) * 1000
     const fraction = (utc - start) / (end - start)
@@ -114,5 +173,12 @@ export function findAlignments(q: AlignmentQuery, progress?: (fraction: number) 
     }
   }
   finish()
-  return hits
+  if (hits.length) return { hits }
+  if (inWindow) return { hits, diagnostic: { reason: matchesLight ? 'moon' : clearsTerrain ? 'light' : 'relief' } }
+  if (closestAbove == null) return { hits, diagnostic: { reason: 'azimuth' } }
+  return { hits, diagnostic: {
+    reason: closestAbove < offset ? 'low' : 'high',
+    above: closestAbove,
+    gap: Math.abs(closestAbove - offset) - vertical,
+  } }
 }

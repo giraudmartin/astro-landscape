@@ -39,17 +39,30 @@ describe('Milky Way texture streaming', () => {
     expect(chooseTileZoom(5, 1080, 4)).toBe(4)
   })
 
+  it('pins only Z0 and loads visible Z1 tiles even at wide angles', () => {
+    const { layer, camera, meshes, pending, drain } = setup(true)
+    camera.userData.stageVfovDeg = 90
+    layer.update(camera)
+    expect(pending).toHaveLength(2)
+    drain()
+    expect(meshes.slice(0, 2).map(m => m.name)).toEqual(['tile:0/0/0', 'tile:0/1/0'])
+    expect(meshes.slice(2).map(m => m.name).sort()).toEqual([
+      'tile:1/0/0', 'tile:1/0/1', 'tile:1/3/0', 'tile:1/3/1',
+    ])
+    layer.dispose()
+  })
+
   it('refines both sides of RA zero independently without stacking or dropping triangles', () => {
     const { layer, camera, pending, meshes, indices, drain } = setup()
     layer.update(camera)
-    for (let i = 0; i < 8; i++) pending.shift()!()
+    for (let i = 0; i < 2; i++) pending.shift()!()
     const base = indices()
     expect(base).toBeGreaterThan(0)
     while (pending.length) {
       pending.pop()!()
       expect(indices()).toBe(base)
     }
-    expect(meshes.slice(8).map(m => m.name).sort()).toEqual([
+    expect(meshes.slice(2).map(m => m.name).sort()).toEqual([
       'tile:3/0/3', 'tile:3/0/4', 'tile:3/15/3', 'tile:3/15/4',
     ])
     for (const fov of [5, 45, 150]) {
@@ -83,7 +96,7 @@ describe('Milky Way texture streaming', () => {
     layer.setVisible(true)
     layer.update(camera)
     drain()
-    expect(meshes).toHaveLength(12)
+    expect(meshes).toHaveLength(6)
     layer.dispose()
     expect(meshes).toHaveLength(0)
   })

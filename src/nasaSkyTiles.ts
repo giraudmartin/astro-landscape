@@ -53,7 +53,10 @@ type QueuedTile = {
 }
 
 const DEG = Math.PI / 180
-export const NASA_SKY_COVER_Z = 1
+// Only the two Z0 hemispheres are pinned. Z1 remains the minimum
+// display resolution even for ultra-wide views.
+export const NASA_SKY_COVER_Z = 0
+const MIN_DISPLAY_Z = 1
 export function skyTileRenderOrder(base: number, z: number, maxZ: number) {
   return base + z / (maxZ + 1)
 }
@@ -68,7 +71,7 @@ function gridForZ(z: number) {
 
 // Match the atlas texel density to the actual drawing buffer, including DPR.
 export function chooseTileZoom(
-  fovYDeg: number, heightPx: number, maxZ: number, minZ = 1, tileSize = 1024,
+  fovYDeg: number, heightPx: number, maxZ: number, minZ = MIN_DISPLAY_Z, tileSize = 1024,
 ) {
   const ideal = Math.log2(180 * heightPx / (fovYDeg * tileSize))
   return THREE.MathUtils.clamp(Math.round(ideal), minZ, maxZ)
@@ -250,7 +253,8 @@ export function createNasaSkyTileLayer(input: {
   const meta = input.manifest.layers[input.layer]
   if (!meta) return null
 
-  const coverZ = Math.min(NASA_SKY_COVER_Z, meta.maxZ)
+  const coverZ = Math.max(NASA_SKY_COVER_Z, meta.minZ)
+  const minDisplayZ = Math.min(meta.maxZ, Math.max(coverZ, MIN_DISPLAY_Z))
   const root = new THREE.Group()
   root.name = `nasaSkyTiles:${input.layer}`
   root.frustumCulled = false
@@ -424,7 +428,7 @@ export function createNasaSkyTileLayer(input: {
       if (disposed || !root.visible) return
       const stereo = camera.userData.stageProjection === 'stereographic'
       const fov = Math.max(0.01, stereo ? camera.userData.stageVfovDeg : camera.getEffectiveFOV())
-      const zoom = chooseTileZoom(fov, heightPx, meta.maxZ, coverZ, tileSize)
+      const zoom = chooseTileZoom(fov, heightPx, meta.maxZ, minDisplayZ, tileSize)
       camera.getWorldQuaternion(world)
       root.getWorldQuaternion(orientation).invert().multiply(world)
       const now = performance.now()
@@ -455,7 +459,11 @@ export function createNasaSkyTileLayer(input: {
           }
         }
       }
-      for (const spec of viewTiles(camera, orientation, coverZ, fov, stereo)) want(spec)
+      // Both hemispheres fit in the first batch, including on mobile.
+      // No need to sample the viewport twice for a two-tile cover.
+      if (cover.length > maxInflight) {
+        for (const spec of viewTiles(camera, orientation, coverZ, fov, stereo)) want(spec)
+      }
       for (const { x, y } of cover) {
         want({ z: coverZ, x, y, key: tileKey(coverZ, x, y), priority: 3 })
       }

@@ -11464,6 +11464,10 @@ button.ov-capsule:hover {
   color: #e8f5ee;
 }
 
+.celestial-dock__toggle.is-active[aria-expanded="false"] {
+  color: var(--ui-accent);
+}
+
 .celestial-search {
   position: absolute;
   top: calc(100% + 8px);

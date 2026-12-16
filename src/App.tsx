@@ -113,7 +113,7 @@ import {
 import { useLocale } from './i18n'
 import { useDockSkyOverlay } from './useDockSkyOverlay'
 import { setLandscapeTarget } from './landscapeTarget'
-import { AppToast } from './AppToast'
+import { ToastHost } from './AppToast'
 import { useAppToast } from './useAppToast'
 import { ShareLinkIcon } from './psIcons'
 import { sampleElevationM } from './lightPollution/sampleElevation'
@@ -1445,7 +1445,7 @@ export default function App() {
     map: mapShareMode,
     targetId,
   })
-  const { message: toastMessage, show: showToast, clear: clearToast } = useAppToast()
+  const { show: showToast } = useAppToast()
   const shareCurrentView = useCallback(async () => {
     const url = currentShareUrl(playheadUtcMsRef.current, mapShareMode, targetId)
     if (!url) return
@@ -2114,7 +2114,7 @@ export default function App() {
         />
       ) : null}
 
-      <AppToast message={toastMessage} onDone={clearToast} />
+      <ToastHost />
 
       <CoachHost
         scope={

@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -96,6 +97,8 @@ type ViewfinderSkyControlProps = {
   onStarZoomSpanChange: (value: number) => void
   onStarBrightnessChange: (value: number) => void
   onStarGlowChange: (value: number) => void
+  /** Pulse the pollution intensity block (opened from the site warning). */
+  highlightPollution?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onBack?: () => void
@@ -124,12 +127,21 @@ function rangeProgressStyle(
 function SkySection({
   title,
   children,
+  className,
+  sectionRef,
 }: {
   title: string
   children: ReactNode
+  className?: string
+  sectionRef?: RefObject<HTMLElement | null>
 }) {
   return (
-    <section className="vf-sky-panel__section">
+    <section
+      ref={sectionRef}
+      className={
+        className ? `vf-sky-panel__section ${className}` : 'vf-sky-panel__section'
+      }
+    >
       <h3 className="vf-sky-panel__section-title">{title}</h3>
       <div className="vf-sky-panel__section-body">{children}</div>
     </section>
@@ -176,10 +188,16 @@ function SkyPanelBody({
   onStarZoomSpanChange,
   onStarBrightnessChange,
   onStarGlowChange,
+  highlightPollution = false,
 }: SkyPanelBodyProps) {
   const t = useT()
   const showAirglowDetails = airglowAmount > 0.001
   const showHaloDetails = !flatTerrain && localHalo.enabled
+  const pollutionRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!highlightPollution) return
+    pollutionRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [highlightPollution])
 
   return (
     <>
@@ -361,7 +379,11 @@ function SkyPanelBody({
         </label>
       </SkySection>
 
-      <SkySection title={t('viewfinder.sky.section.pollution')}>
+      <SkySection
+        title={t('viewfinder.sky.section.pollution')}
+        className={highlightPollution ? 'is-pollution-focus' : undefined}
+        sectionRef={pollutionRef}
+      >
         <label className="vf-landscape-menu__field">
           <span className="vf-landscape-menu__label">
             <span>{t('viewfinder.sky.pollutionIntensity')}</span>

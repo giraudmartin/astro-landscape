@@ -183,6 +183,7 @@ import {
   CLOSE_CELESTIAL_SEARCH_EVENT,
   openImmersiveScenePanel,
 } from './onboarding/immersiveTourUi'
+import { dismissToast, pushToast } from './toastStore'
 import { fetchWeatherForecast } from './weatherForecast'
 import {
   DEFAULT_VIEWFINDER_WEATHER,
@@ -471,6 +472,12 @@ export function ImmersiveView({
   const [stripFrameView, setStripFrameView] = useState<PanoStripView | null>(null)
   const [preferStrip, setPreferStrip] = useState(initialView?.panoMode === true && initialView.strip === true)
   const immersiveRootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    return () => {
+      dismissToast('pl-site')
+      dismissToast('quality-cap')
+    }
+  }, [])
   /**
    * Desktop cramped Three pane (map dock): drop bearing under the top bar,
    * hide bottom-left hints, and park move/elevation behind the mobile toggle.
@@ -893,6 +900,74 @@ export function ImmersiveView({
     siteBortle,
     airglowUserAdjusted,
   )
+  /** Bortle 5+ is suburban or brighter: warn, do not change the pollution look. */
+  const plSiteKey = `${lat.toFixed(3)},${lon.toFixed(3)}`
+  const [plNoticeDismissed, setPlNoticeDismissed] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  )
+  const showPlNotice =
+    siteBortle != null && siteBortle >= 5 && !plNoticeDismissed.has(plSiteKey)
+  const plNoticeSettings = t('viewfinder.sky.pollutionNoticeSettings')
+  const plToastLead = t('viewfinder.sky.pollutionNotice')
+  useLayoutEffect(() => {
+    if (!showPlNotice || loaderVisible) {
+      dismissToast('pl-site')
+      return
+    }
+    pushToast({
+      id: 'pl-site',
+      tone: 'info',
+      message: plToastLead,
+      action: {
+        label: plNoticeSettings,
+        onClick: () => openImmersiveScenePanel('sky', 'pollution'),
+      },
+      durationMs: null,
+      onClose: () => {
+        setPlNoticeDismissed((prev) => {
+          const next = new Set(prev)
+          next.add(plSiteKey)
+          return next
+        })
+      },
+    })
+  }, [showPlNotice, loaderVisible, plSiteKey, plToastLead, plNoticeSettings])
+  useEffect(() => {
+    const visible =
+      qualityNoticeVisible &&
+      sessionQuality.reason &&
+      !sceneFailure &&
+      !loaderVisible
+    if (!visible || !sessionQuality.reason) {
+      dismissToast('quality-cap')
+      return
+    }
+    const reason = sessionQuality.reason
+    pushToast({
+      id: 'quality-cap',
+      tone: 'warning',
+      message: t(`immersive.terrain.qualityCap.${reason}`, {
+        quality: t(`terrainQuality.level.${sessionQuality.quality}`),
+      }),
+      action: {
+        label: t('immersive.terrain.qualityCap.settings'),
+        onClick: () => {
+          setDismissedQualityNotice(qualityNoticeKey)
+          openImmersiveScenePanel('quality')
+        },
+      },
+      durationMs: null,
+      onClose: () => setDismissedQualityNotice(qualityNoticeKey),
+    })
+  }, [
+    qualityNoticeVisible,
+    qualityNoticeKey,
+    sessionQuality.reason,
+    sessionQuality.quality,
+    sceneFailure,
+    loaderVisible,
+    t,
+  ])
   const setAirglowAmountFromUser = (value: number) => {
     airglowUserAdjustedRef.current = true
     setAirglowUserAdjusted(true)
@@ -4640,35 +4715,6 @@ export function ImmersiveView({
           m: Math.round(observerElevation + eyeHeightM),
         })}
       />
-      {qualityNoticeVisible && sessionQuality.reason && !sceneFailure && !loaderVisible ? (
-        <div className="immersive__quality-cap" role="status">
-          <p className="immersive__quality-cap-text">
-            {t(`immersive.terrain.qualityCap.${sessionQuality.reason}`, {
-              quality: t(`terrainQuality.level.${sessionQuality.quality}`),
-            })}
-          </p>
-          <button
-            type="button"
-            className="immersive__quality-cap-link"
-            onClick={() => {
-              setDismissedQualityNotice(qualityNoticeKey)
-              openImmersiveScenePanel('quality')
-            }}
-          >
-            {t('immersive.terrain.qualityCap.settings')}
-          </button>
-          <button
-            type="button"
-            className="immersive__quality-cap-close"
-            aria-label={t('common.close')}
-            onClick={() => setDismissedQualityNotice(qualityNoticeKey)}
-          >
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-      ) : null}
       {sceneFailure ? (
         <div className="immersive__graphics-error" role="alert">
           <div className="immersive__loader-card">

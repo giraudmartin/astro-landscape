@@ -1103,6 +1103,8 @@ export const en = {
       zodiacalAria: 'Zodiacal light intensity',
       zodiacalTip:
         'Interplanetary dust along the ecliptic: twilight cone, band, Gegenschein. Visible at night.',
+      pollutionNotice: 'High light pollution. Adjust it to see the stars.',
+      pollutionNoticeSettings: 'Adjust',
       pollutionIntensity: 'Intensity',
       pollutionAria: 'Light pollution intensity',
       pollutionTip:
@@ -1472,5 +1474,12 @@ export const en = {
       /* 149 */ 'When a mount tracks the stars, the landscape moves across the frame and blurs if the exposure is long enough.',
       /* 150 */ 'A sky mosaic stitches together overlapping neighboring fields to cover a wider region.',
     ],
+  },
+  toast: {
+    dismiss: {
+      info: 'Dismiss information',
+      warning: 'Dismiss warning',
+      error: 'Dismiss error',
+    },
   },
 } satisfies Messages

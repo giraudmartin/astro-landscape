@@ -6500,6 +6500,7 @@ html.is-rail-resizing .immersive-host {
 html[data-qa-hide-chrome='1'] .immersive__chrome,
 html[data-qa-hide-chrome='1'] .immersive__top-bar,
 html[data-qa-hide-chrome='1'] .immersive__hint,
+html[data-qa-hide-chrome='1'] .app-toast-region,
 html[data-qa-hide-chrome='1'] .immersive__exit,
 html[data-qa-hide-chrome='1'] .immersive__loader,
 html[data-qa-hide-chrome='1'] .move-stack,
@@ -8467,6 +8468,31 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   padding-top: 16px;
 }
 
+.vf-sky-panel__section.is-pollution-focus {
+  margin-inline: -6px;
+  padding-inline: 8px;
+  border-radius: 12px;
+  background: rgba(229, 208, 106, 0.14);
+  animation: pl-focus-pulse 1.4s ease-in-out 2;
+}
+
+@keyframes pl-focus-pulse {
+  0%,
+  100% {
+    background: rgba(229, 208, 106, 0.08);
+  }
+  50% {
+    background: rgba(229, 208, 106, 0.22);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vf-sky-panel__section.is-pollution-focus {
+    animation: none;
+    outline: 1px solid rgba(229, 208, 106, 0.75);
+  }
+}
+
 .vf-sky-panel__section-title {
   margin: 0;
   padding: 0;
@@ -9526,68 +9552,6 @@ html[data-qa-hide-chrome='1'] .render-diag {
     animation: none;
     opacity: 0.6;
   }
-}
-
-/* Device-guard ceiling notice: under the bearing tape, never over the loader. */
-.immersive__quality-cap {
-  position: absolute;
-  top: calc(var(--vf-chrome-top) + var(--vf-chrome-control-h) + 30px);
-  left: 50%;
-  z-index: 8;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: max-content;
-  max-width: min(520px, calc(100% - 32px));
-  padding: 8px 8px 8px 14px;
-  border: 1px solid var(--ui-border-strong);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--ui-card-elevated) 92%, transparent);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  color: var(--ui-text);
-  font-size: 0.82rem;
-  line-height: 1.35;
-  transform: translateX(-50%);
-}
-
-.immersive__quality-cap-text {
-  margin: 0;
-}
-
-.immersive__quality-cap-link {
-  flex: none;
-  padding: 6px 10px;
-  border: 1px solid var(--ui-accent-border);
-  border-radius: 8px;
-  background: var(--ui-accent-soft);
-  color: var(--ui-accent-muted);
-  font: inherit;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.immersive__quality-cap-link:hover {
-  background: var(--ui-accent-soft-strong);
-}
-
-.immersive__quality-cap-close {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ui-text-muted);
-  cursor: pointer;
-}
-
-.immersive__quality-cap-close:hover {
-  color: var(--ui-text);
-  background: var(--ui-stroke-soft);
 }
 
 .immersive__loader {
@@ -14571,30 +14535,6 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     z-index: 7;
   }
 
-  /* Ceiling notice under the compass; text wraps above its actions. */
-  .immersive__quality-cap {
-    top: calc(var(--imm-phone-top) + var(--imm-phone-bar-h) + 62px);
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    width: calc(100vw - 24px);
-    max-width: 420px;
-    padding: 10px 8px 8px 12px;
-    font-size: 0.78rem;
-  }
-
-  .immersive__quality-cap-text {
-    flex: 1 1 100%;
-  }
-
-  .immersive__quality-cap-link {
-    min-height: 36px;
-  }
-
-  .immersive__quality-cap-close {
-    width: 36px;
-    height: 36px;
-  }
-
   /* Terrain loader up: only the loader card — hide every other control. */
   .immersive.immersive--loading .immersive__chrome,
   .immersive.immersive--loading .immersive__top-bar,
@@ -15085,45 +15025,236 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   background: #10141b;
 }
 
-/* Status toast (link copied, ...): above every overlay, never blocks input. */
+/* Toasts. Slide down (prototype 02): transform + opacity only on the card.
+   The slot's grid row keeps the stack from jumping when one leaves. */
 .app-toast-region {
   position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + var(--vf-chrome-top) + var(--vf-chrome-control-h) + 14px);
-  left: 50%;
-  z-index: 1400;
+  z-index: 60;
+  top: var(
+    --toast-top,
+    calc(env(safe-area-inset-top, 0px) + var(--vf-chrome-top) + var(--vf-chrome-control-h) + 48px)
+  );
+  left: var(--toast-anchor-x, 50%);
+  right: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(540px, var(--toast-max, calc(100vw - 28px)));
   transform: translateX(-50%);
   pointer-events: none;
 }
 
-.app-toast {
-  padding: 9px 16px;
-  border: 1px solid var(--ui-accent-border);
-  border-radius: 999px;
-  background: var(--surface-float);
-  color: var(--ui-action-primary-text);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  white-space: nowrap;
-  box-shadow: var(--ui-shadow);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  animation: app-toast-in 180ms ease-out;
+/* Scene panels stay at z-index 14 inside the 3D view. Drop the toast into that
+   same layer, under the panel, while one is open. */
+.app-toast-region.is-below-panel {
+  z-index: 12;
 }
 
-.app-toast--error {
-  border-color: rgba(244, 63, 94, 0.45);
-  color: var(--ui-action-danger-text);
+.app-toast-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-top: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows 190ms cubic-bezier(0.4, 0, 1, 1),
+    margin-top 190ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.app-toast-slot + .app-toast-slot {
+  margin-top: 8px;
+}
+
+.app-toast-slot.is-out {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  transition-duration: 190ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+}
+
+.app-toast-slot.is-out + .app-toast-slot {
+  margin-top: 0;
+  transition-duration: 190ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+}
+
+.app-toast-slot__clip {
+  overflow: visible;
+}
+
+.app-toast-slot.is-out .app-toast-slot__clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-toast {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: fit-content;
+  max-width: min(540px, 100%);
+  min-height: 46px;
+  margin: 0 auto;
+  padding: 8px 9px 8px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 11px;
+  background: rgba(29, 34, 43, 0.93);
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: #eef1f5;
+  font-family: var(--font-ui);
+  pointer-events: auto;
+  animation: app-toast-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes app-toast-in {
   from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(-10px);
   }
 }
 
+.app-toast.is-out {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+  animation: none;
+  transition:
+    opacity 190ms cubic-bezier(0.4, 0, 1, 1),
+    transform 190ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.app-toast__symbol {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.app-toast--info .app-toast__symbol,
+.app-toast--info .app-toast__action {
+  color: #9bd9bf;
+}
+
+.app-toast--warning .app-toast__symbol,
+.app-toast--warning .app-toast__action {
+  color: #e7bf80;
+}
+
+.app-toast--error .app-toast__symbol,
+.app-toast--error .app-toast__action {
+  color: #ef9395;
+}
+
+.app-toast__message {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.app-toast__action {
+  flex: none;
+  margin-left: 4px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.app-toast__action:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.app-toast__separator {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.app-toast__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #9da5b0;
+  cursor: pointer;
+}
+
+.app-toast__close svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.app-toast__close:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.app-toast__action:focus-visible,
+.app-toast__close:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .app-toast {
+  .app-toast,
+  .app-toast.is-out,
+  .app-toast-slot,
+  .app-toast-slot.is-out {
     animation: none;
+    transform: none;
+    transition-duration: 1ms;
+    transition-timing-function: linear;
   }
 }
+
+/* Phone + phone-landscape. After the base toast rules so these win.
+   Keep the query in sync with OPERATE_PHONE_MQ. */
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+  .app-toast {
+    gap: 7px;
+    padding: 8px 6px 8px 9px;
+  }
+
+  .app-toast__message {
+    font-size: 12px;
+  }
+
+  .app-toast__separator {
+    display: none;
+  }
+
+  .app-toast__action {
+    max-width: 9.5rem;
+    min-height: 44px;
+    padding: 8px 10px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .app-toast__close {
+    width: 44px;
+    height: 44px;
+  }
+}
+

@@ -1115,6 +1115,8 @@ export const fr = {
       zodiacalAria: 'Intensité de la lumière zodiacale',
       zodiacalTip:
         'Poussière interplanétaire sur l’écliptique : cône crépusculaire, bande, Gegenschein. Visible la nuit.',
+      pollutionNotice: 'Forte pollution lumineuse. Ajuste-la pour voir les étoiles.',
+      pollutionNoticeSettings: 'Régler',
       pollutionIntensity: 'Intensité',
       pollutionAria: 'Intensité de la pollution lumineuse',
       pollutionTip:
@@ -1484,5 +1486,12 @@ export const fr = {
       /* 149 */ 'Quand une monture suit les étoiles, le paysage se déplace dans le cadre et devient flou si la pose est assez longue.',
       /* 150 */ 'Une mosaïque du ciel assemble des champs voisins qui se chevauchent pour couvrir une région plus large.',
     ],
+  },
+  toast: {
+    dismiss: {
+      info: 'Fermer l’information',
+      warning: 'Fermer l’avertissement',
+      error: 'Fermer l’erreur',
+    },
   },
 } as const

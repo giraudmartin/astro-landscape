@@ -24,6 +24,7 @@ import type { TerrainQuality } from './terrainQuality'
 import {
   CLOSE_CELESTIAL_SEARCH_EVENT,
   OPEN_SCENE_PANEL_EVENT,
+  type ImmersiveScenePanelFocus,
   type ImmersiveScenePanelId,
 } from './onboarding/immersiveTourUi'
 import { requestCoachTip } from './onboarding/coach/coachEvents'
@@ -116,6 +117,7 @@ export function ViewfinderSceneSettingsControl({
   const t = useT()
   const [menuOpen, setMenuOpen] = useState(false)
   const [panel, setPanel] = useState<ScenePanelId | null>(null)
+  const [skyFocus, setSkyFocus] = useState<ImmersiveScenePanelFocus | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const menuListRef = useRef<HTMLDivElement | null>(null)
@@ -131,6 +133,7 @@ export function ViewfinderSceneSettingsControl({
   const closeAll = useCallback(() => {
     clearFloatPos(SCENE_SETTINGS_FLOAT_STORAGE_KEY)
     setPanel(null)
+    setSkyFocus(null)
     setMenuOpen(false)
   }, [])
 
@@ -154,13 +157,19 @@ export function ViewfinderSceneSettingsControl({
 
   useEffect(() => {
     const onOpen = (event: Event) => {
-      const next = (event as CustomEvent<{ panel: ImmersiveScenePanelId | null }>)
-        .detail?.panel
+      const detail = (
+        event as CustomEvent<{
+          panel: ImmersiveScenePanelId | null
+          focus?: ImmersiveScenePanelFocus
+        }>
+      ).detail
+      const next = detail?.panel
       if (next === undefined) return
       if (next == null || next === 'weather') {
         // null = dismiss all; weather is a dedicated toolbar card now.
         clearFloatPos(SCENE_SETTINGS_FLOAT_STORAGE_KEY)
         setPanel(null)
+        setSkyFocus(null)
         setMenuOpen(false)
         return
       }
@@ -170,6 +179,7 @@ export function ViewfinderSceneSettingsControl({
         return
       }
       setMenuOpen(false)
+      setSkyFocus(next === 'sky' ? (detail?.focus ?? null) : null)
       setPanel(next)
     }
     window.addEventListener(OPEN_SCENE_PANEL_EVENT, onOpen)
@@ -183,6 +193,7 @@ export function ViewfinderSceneSettingsControl({
       if (!(target instanceof Element)) return
       if (rootRef.current?.contains(target)) return
       if (target.closest('[data-scene-settings-panel]')) return
+      if (target.closest('.app-toast')) return
       // "Compris" on the coach card explaining this panel must not close it.
       if (target.closest('.coach-card')) return
       closeAll()
@@ -206,6 +217,7 @@ export function ViewfinderSceneSettingsControl({
   }, [showingMenu])
 
   const openPanel = (id: ScenePanelId) => {
+    setSkyFocus(null)
     setPanel(id)
     setMenuOpen(true)
   }
@@ -321,6 +333,7 @@ export function ViewfinderSceneSettingsControl({
           {...sky}
           flatTerrain={flatTerrain}
           open={panel === 'sky'}
+          highlightPollution={panel === 'sky' && skyFocus === 'pollution'}
           embed
         />
         {milkyWayNeb ? (

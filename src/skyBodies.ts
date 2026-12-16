@@ -9,6 +9,7 @@ import {
   civilDayStartUtcMs,
   shiftIsoDate,
 } from './celestial'
+import { timeZoneEngineEpoch } from './timeZone'
 import {
   CELESTIAL_SKY_DISTANCE_M,
   LUNAR_TRAJECTORY_COLOR,
@@ -235,13 +236,15 @@ export function createSkyBodies(): SkyBodiesHandle {
     lon: number,
     elevationM: number,
   ): void => {
-    const civilDate = civilDateFromUtc(utcMs, lon)
-    const key = pathKey(lat, lon, elevationM, civilDate)
+    const place = { lat, lon }
+    const zoneEpoch = timeZoneEngineEpoch()
+    const civilDate = civilDateFromUtc(utcMs, place)
+    const key = `${pathKey(lat, lon, elevationM, civilDate)}|tz${zoneEpoch}`
     if (key === cachedPathKey) return
-    const dayStart = civilDayStartUtcMs(civilDate, lon)
+    const dayStart = civilDayStartUtcMs(civilDate, place)
     const nextDate = shiftIsoDate(civilDate, 1) ?? civilDate
-    const dayEnd = civilDayStartUtcMs(nextDate, lon)
-    const exactKey = JSON.stringify([lat, lon, elevationM, dayStart, dayEnd])
+    const dayEnd = civilDayStartUtcMs(nextDate, place)
+    const exactKey = JSON.stringify([lat, lon, elevationM, dayStart, dayEnd, zoneEpoch])
     const pathSamples = recentPaths.get(exactKey) ?? sampleMoonSkyPath({
       latitude: lat,
       longitude: lon,

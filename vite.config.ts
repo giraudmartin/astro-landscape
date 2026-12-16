@@ -9,11 +9,20 @@ const rootDir = dirname(fileURLToPath(import.meta.url))
 const rootPkg = JSON.parse(
   readFileSync(resolve(rootDir, 'package.json'), 'utf8'),
 ) as { version: string }
+const tzfPkg = JSON.parse(
+  readFileSync(resolve(rootDir, 'node_modules/tzf-wasm/package.json'), 'utf8'),
+) as { version: string }
 
 // Photo Sightline uses 5173–5175 (web) and 3000 (api) — keep clear of those.
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(rootPkg.version),
+    __TZF_WASM_VERSION__: JSON.stringify(tzfPkg.version),
+  },
+  resolve: {
+    alias: {
+      '#tzf-wasm-bytes': resolve(rootDir, 'src/tzfWasmBytes.ts'),
+    },
   },
   plugins: [react(), mapterhornProxyPlugin()],
   server: {

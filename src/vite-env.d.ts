@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 declare const __APP_VERSION__: string
+/** Installed `tzf-wasm` version. Cache key for the timezone polygon file. */
+declare const __TZF_WASM_VERSION__: string
 
 interface ImportMetaEnv {
   readonly VITE_LIGHT_POLLUTION_COG_URL?: string

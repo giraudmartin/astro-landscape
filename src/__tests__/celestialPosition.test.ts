@@ -5,7 +5,7 @@ import {
   Horizon,
   Observer,
 } from 'astronomy-engine'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import {
   canPlotTimelineAltitude,
   j2000ToHorizontal,
@@ -14,6 +14,7 @@ import {
 } from '../celestialObjects/position'
 import { computeDayVisibility } from '../celestialObjects/visibility'
 import type { CelestialObject } from '../celestialObjects/types'
+import { ensureTimeZoneEngine } from '../timeZone'
 
 /** Sirius J2000 from in-repo HYG extract. */
 const SIRIUS: CelestialObject = {
@@ -111,6 +112,9 @@ describe('j2000ToHorizontal', () => {
 })
 
 describe('computeDayVisibility', () => {
+  beforeAll(async () => {
+    await ensureTimeZoneEngine()
+  })
   it('marks Polaris circumpolar from Paris', () => {
     const vis = computeDayVisibility(POLARIS, '2024-12-15', 48.8566, 2.3522, 35)
     expect(vis.status).toBe('circumpolar')

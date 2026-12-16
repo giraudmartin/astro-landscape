@@ -46,6 +46,12 @@ import {
   civilDateFromUtc,
   civilDayStartUtcMs,
 } from './celestial'
+import { useTimeZoneEngineStatus } from './useTimeZoneEngine'
+import {
+  civilClockAuthoritative,
+  ensureTimeZoneEngine,
+  utcMsFromCivil,
+} from './timeZone'
 import type { BasemapMode } from './basemapMode'
 import { loadAppSettings, patchAppSettings } from './appSettings'
 import { TerrainQualityDialog } from './TerrainQualityDialog'
@@ -73,6 +79,7 @@ import {
   framingNightGroupDay,
   framingMonthFromDay,
   loadPersonalFramings,
+  peakLocalFromDatetimeLocal,
   peakUtcFromCivilLocal,
   removePersonalFraming,
   savePersonalFramings,
@@ -143,6 +150,14 @@ type PendingSave = {
   heightM: number
   bearingDeg: number
   pitchDeg: number
+}
+
+/** Wall clock written while the timezone dataset was down: the stamp is UTC. */
+function utcIsoFromWallClock(peakLocal: string): string {
+  const local = peakLocalFromDatetimeLocal(peakLocal)
+  const date = local.slice(0, 10)
+  const [hh, mm, ss] = (local.slice(11, 19) || '00:00:00').split(':').map(Number)
+  return new Date(utcMsFromCivil(date, hh ?? 0, mm ?? 0, ss ?? 0, null)).toISOString()
 }
 
 export default function App() {
@@ -333,10 +348,10 @@ export default function App() {
   )
   const [framingsFilterSpotId, setFramingsFilterSpotId] = useState('all')
   const [framingsCalendarDay, setFramingsCalendarDay] = useState(() =>
-    civilDateFromUtc(Date.now(), 0),
+    civilDateFromUtc(Date.now(), null),
   )
   const [framingsCalendarMonth, setFramingsCalendarMonth] = useState(() =>
-    civilDateFromUtc(Date.now(), 0).slice(0, 7),
+    civilDateFromUtc(Date.now(), null).slice(0, 7),
   )
   const [activeFramingId, setActiveFramingId] = useState<string | null>(null)
   const [framingsEditor, setFramingsEditor] =
@@ -433,12 +448,25 @@ export default function App() {
       />
     ) : null
 
-  /** No spot → UTC clock; with spot → civil clock at that lon (same UTC instant). */
+  /** No spot → UTC clock; with a spot → legal time there, including daylight saving. */
+  const spotLat = spot?.lat
+  const spotLon = spot?.lon
+  const civilPlace = useMemo(
+    () => (spotLat == null || spotLon == null ? null : { lat: spotLat, lon: spotLon }),
+    [spotLat, spotLon],
+  )
   const timelineLon = spot ? spot.lon : 0
+  const zoneStatus = useTimeZoneEngineStatus()
   const clockIsUtc = spot == null
+  const zoneUnavailable = spot != null && (
+    zoneStatus !== 'ready' || !civilClockAuthoritative(civilPlace)
+  )
+  const civilKey = civilPlace
+    ? `${civilPlace.lat.toFixed(5)},${civilPlace.lon.toFixed(5)}`
+    : ''
 
   const [date, setDate] = useState(() =>
-    civilDateFromUtc(shareLink?.utcMs ?? Date.now(), timelineLon),
+    civilDateFromUtc(shareLink?.utcMs ?? Date.now(), civilPlace),
   )
   /** Wall-clock UTC (minute floor) — never a fixed 18:00, or globe/map disagree with “now”. */
   const [playheadUtcMs, setPlayheadUtcMs] = useState(() => {
@@ -454,14 +482,19 @@ export default function App() {
     const timer = window.setInterval(() => setMapPreviewTime(playheadUtcMsRef.current), 125)
     return () => window.clearInterval(timer)
   }, [scrubbingMapTime])
-  const prevTimelineLonRef = useRef(timelineLon)
+  const prevCivilKeyRef = useRef(civilKey)
+  const prevZoneStatusRef = useRef(zoneStatus)
+  const civilPlaceRef = useRef(civilPlace)
+  civilPlaceRef.current = civilPlace
 
-  // Spot (or clear): keep the UTC instant, only refresh the civil date label.
+  // Spot (or clear) and zone dataset: keep the UTC instant, only refresh the civil date label.
   useEffect(() => {
-    if (prevTimelineLonRef.current === timelineLon) return
-    prevTimelineLonRef.current = timelineLon
-    setDate(civilDateFromUtc(playheadUtcMsRef.current, timelineLon))
-  }, [timelineLon])
+    const zoneChanged = prevZoneStatusRef.current !== zoneStatus
+    prevZoneStatusRef.current = zoneStatus
+    if (!zoneChanged && prevCivilKeyRef.current === civilKey) return
+    prevCivilKeyRef.current = civilKey
+    setDate(civilDateFromUtc(playheadUtcMsRef.current, civilPlaceRef.current))
+  }, [civilKey, zoneStatus])
   // Keep the shared ID in the URL while the lazy catalogue is loading.
   const [selection, setSelectedCelestial] = useState<CelestialObject | string | null>(() => {
     const id = shareLink?.targetId
@@ -567,7 +600,7 @@ export default function App() {
           () => {
             setDate(opts.date)
             setPlayheadUtcMs(
-              qaUtcForSite(opts.date, opts.lon, opts.localHour),
+              qaUtcForSite(opts.date, opts.lon, opts.localHour, opts.lat),
             )
             setSpot({
               lat: opts.lat,
@@ -640,15 +673,15 @@ export default function App() {
 
   const onDateChange = useCallback(
     (nextDate: string) => {
-      const prevStart = civilDayStartUtcMs(date, timelineLon)
+      const prevStart = civilDayStartUtcMs(date, civilPlace)
       const timeOfDay = playheadUtcMs - prevStart
       setDate(nextDate)
-      const nextStart = civilDayStartUtcMs(nextDate, timelineLon)
+      const nextStart = civilDayStartUtcMs(nextDate, civilPlace)
       setPlayheadUtcMs(
         nextStart + Math.min(Math.max(timeOfDay, 0), 24 * 3600_000 - 1),
       )
     },
-    [date, timelineLon, playheadUtcMs],
+    [date, civilPlace, playheadUtcMs],
   )
 
   /** Timeline scrub (PS-style): unbounded UTC — civil date follows the playhead. */
@@ -656,11 +689,11 @@ export default function App() {
     (utcMs: number) => {
       setPlayheadUtcMs(utcMs)
       setDate((prev) => {
-        const next = civilDateFromUtc(utcMs, timelineLon)
+        const next = civilDateFromUtc(utcMs, civilPlaceRef.current)
         return next === prev ? prev : next
       })
     },
-    [timelineLon],
+    [],
   )
 
   const findSpotAt = useCallback(
@@ -1050,19 +1083,27 @@ export default function App() {
     const api = framingApiRef.current
     const place = currentFramingSpot
     if (!api || !place || !spot) return
-    const view = api.getSnapshot()
-    if (!view) return
-    const peakLocal = formatCivilLocalTimestamp(playheadUtcMs, spot.lon)
-    const existingNames = personalFramings
-      .filter((row) => row.spotId === place.id)
-      .map((row) => row.name)
-    setFramingsEditor({
-      name: suggestFramingName(view, existingNames),
-      peakLocal,
-      view,
-      spotId: place.id,
-      spotName: place.name,
-    })
+    const lat = spot.lat
+    const lon = spot.lon
+    const utcMs = playheadUtcMs
+    void (async () => {
+      await ensureTimeZoneEngine()
+      const view = api.getSnapshot()
+      if (!view) return
+      const utcClock = !civilClockAuthoritative({ lat, lon })
+      const peakLocal = formatCivilLocalTimestamp(utcMs, lat, lon)
+      const existingNames = personalFramings
+        .filter((row) => row.spotId === place.id)
+        .map((row) => row.name)
+      setFramingsEditor({
+        name: suggestFramingName(view, existingNames),
+        peakLocal,
+        utcClock,
+        view,
+        spotId: place.id,
+        spotName: place.name,
+      })
+    })()
   }, [currentFramingSpot, spot, playheadUtcMs, personalFramings])
 
   const submitFramingEditor = useCallback(
@@ -1071,8 +1112,17 @@ export default function App() {
       const lat = spot?.lat ?? personalFramings.find((f) => f.id === draft.id)?.lat
       const lon = spot?.lon ?? personalFramings.find((f) => f.id === draft.id)?.lon
       if (lat == null || lon == null) return
+      await ensureTimeZoneEngine()
       const peakLocal = draft.peakLocal
-      const peakUtc = peakUtcFromCivilLocal(peakLocal, lon)
+      const zoneOk = civilClockAuthoritative({ lat, lon })
+      const previous = draft.id
+        ? personalFramings.find((f) => f.id === draft.id)
+        : undefined
+      const peakUtc = draft.utcClock
+        ? utcIsoFromWallClock(peakLocal)
+        : zoneOk
+          ? peakUtcFromCivilLocal(peakLocal, lat, lon)
+          : previous?.peakUtc ?? utcIsoFromWallClock(peakLocal)
       const localDate = peakLocal.slice(0, 10)
       let thumbId: string | null = null
       if (!draft.id) {
@@ -2022,6 +2072,7 @@ export default function App() {
           date={date}
           playheadUtcMs={playheadUtcMs}
           clockIsUtc={clockIsUtc}
+          zoneUnavailable={zoneUnavailable}
           coveredByLegend={plHeatmapEnabled && plLegendOpen}
           selectedCelestial={selectedCelestial}
           forceCompact={dockLayout === 'half' || (dockLayout === 'mini' && mapDockPhoneBand)}

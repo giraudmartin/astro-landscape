@@ -70,3 +70,9 @@ The 32K layers use the ESO publication TIFF, reprojected from its embedded astro
 ## MapLibre GL JS
 
 - Map rendering — [MapLibre](https://maplibre.org/) (BSD).
+
+## Time zones
+
+- Boundaries via [tzf-wasm](https://github.com/ringsaturn/tzf-wasm) (MIT) and [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) (Evan Siroky), derived from OpenStreetMap.
+- Data license: [ODbL](https://opendatacommons.org/licenses/odbl/). Commercial use of Sphere is allowed. The timezone database stays under ODbL. Sphere’s own code is separate.
+- Update the polygons with `npm install tzf-wasm@latest`, then rebuild. The in-app cache key is that package version.

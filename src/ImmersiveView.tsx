@@ -4546,7 +4546,7 @@ export function ImmersiveView({
         <AlignmentFinder
           key={[selectedCelestial.id, landmark.lat, landmark.lon, observerLat, observerLon, eyeHeightM, flatTerrain, terrainQuality].join('|')}
           isPhone={isPhone} railWidthPx={railWidthPx} onRailWidthChange={onRailWidthChange}
-          open={finding} object={selectedCelestial} utcMs={skyUtcMs} lon={observerLon}
+          open={finding} object={selectedCelestial} utcMs={skyUtcMs} lat={observerLat} lon={observerLon}
           flat={flatTerrain}
           terrainPending={!terrainReady || reloadingRegion}
           terrainProgress={terrainProgress}

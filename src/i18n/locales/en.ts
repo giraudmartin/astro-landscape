@@ -158,6 +158,7 @@ export const en = {
       osm: 'Basemap / address search',
       openMeteo: 'Weather (Open-Meteo)',
       maplibre: 'MapLibre GL JS',
+      timeZones: 'Time zones',
     },
     privacy: {
       hint: 'Summary of what the app reads, stores and sends. No account. Minimal first-party analytics.',
@@ -655,7 +656,8 @@ export const en = {
     utcExact: 'UTC time: set exact time',
     localExact: 'Spot local time: set exact time',
     noSpotUtc: 'No spot: world time (UTC)',
-    civilApprox: 'Approximate civil time at the spot',
+    zoneUnavailable: 'Time zone unavailable: UTC',
+    civilApprox: 'Local time at the spot',
     utc: 'UTC',
     local: 'local',
     calendar: 'Calendar',

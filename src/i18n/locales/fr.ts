@@ -160,6 +160,7 @@ export const fr = {
       osm: 'Plan / recherche d’adresses',
       openMeteo: 'Météo (Open-Meteo)',
       maplibre: 'MapLibre GL JS',
+      timeZones: 'Fuseaux horaires',
     },
     privacy: {
       hint: 'Résumé de ce que l’app lit, stocke et envoie. Pas de compte. Mesure d’audience minimale sur nos serveurs.',
@@ -662,7 +663,8 @@ export const fr = {
     utcExact: 'Heure UTC : régler l’heure exacte',
     localExact: 'Heure locale du spot : régler l’heure exacte',
     noSpotUtc: 'Pas de spot : heure mondiale UTC',
-    civilApprox: 'Heure civile approximative au spot',
+    zoneUnavailable: 'Fuseau indisponible : heure UTC',
+    civilApprox: 'Heure locale du spot',
     utc: 'UTC',
     local: 'locale',
     calendar: 'Calendrier',

@@ -59,7 +59,7 @@ export function skyPositionAt(
  */
 export function flatCrossings(date: string, site: ObserverSite): FlatCrossing[] {
   const observer = observerOf(site)
-  const searchFrom = civilDayStartUtcMs(date, site.lon) - 3 * 3600_000
+  const searchFrom = civilDayStartUtcMs(date, { lat: site.lat, lon: site.lon }) - 3 * 3600_000
   const searches: Array<[FlatCrossing['body'], CrossingKind, number]> = [
     ['sun', 'rise', searchFrom],
     ['sun', 'set', searchFrom + 6 * 3600_000],

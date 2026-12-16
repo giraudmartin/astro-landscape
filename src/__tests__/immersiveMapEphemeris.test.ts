@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import {
   flatCrossings,
   reliefCrossingUtcMs,
   skyPositionAt,
   type FlatCrossing,
 } from '../immersiveMapEphemeris'
+import { ensureTimeZoneEngine } from '../timeZone'
 
 const SITE = { lat: 45.2, lon: 6.1, elevationM: 1500 }
 const DATE = '2026-06-21'
@@ -17,6 +18,9 @@ function crossing(body: 'sun' | 'moon', kind: 'rise' | 'set'): FlatCrossing {
 }
 
 describe('flatCrossings', () => {
+  beforeAll(async () => {
+    await ensureTimeZoneEngine()
+  })
   it('finds sun and moon rise / set on the civil day', () => {
     const list = flatCrossings(DATE, SITE)
     const sunRise = list.find((c) => c.body === 'sun' && c.kind === 'rise')!

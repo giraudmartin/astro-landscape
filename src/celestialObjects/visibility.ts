@@ -4,7 +4,7 @@ import {
   SearchHourAngle,
   SearchRiseSet,
 } from 'astronomy-engine'
-import { civilClockFromUtc, civilDayStartUtcMs } from '../celestial'
+import { civilClockFromUtc, civilDayEndUtcMs, civilDayStartUtcMs } from '../celestial'
 import { objectAltitudeDegAt } from './position'
 import {
   horizonNote,
@@ -26,10 +26,13 @@ const BODY_BY_ID: Record<string, Body> = {
   neptune: Body.Neptune,
 }
 
-function toCrossing(utcMs: number, lon: number): HorizonCrossing {
+function toCrossing(
+  utcMs: number,
+  place: { lat: number; lon: number },
+): HorizonCrossing {
   return {
     datetimeUtc: new Date(utcMs).toISOString(),
-    datetimeLocal: civilClockFromUtc(utcMs, lon).slice(0, 5),
+    datetimeLocal: civilClockFromUtc(utcMs, place).slice(0, 5),
   }
 }
 
@@ -147,8 +150,9 @@ function fixedTargetVisibility(
   lon: number,
   elevationM: number,
 ): ObjectDayVisibility {
-  const dayStart = civilDayStartUtcMs(date, lon)
-  const dayEnd = dayStart + 24 * 3600_000
+  const place = { lat, lon }
+  const dayStart = civilDayStartUtcMs(date, place)
+  const dayEnd = civilDayEndUtcMs(date, place)
   const samples = sampleDayAltitudes(
     object,
     lat,
@@ -183,13 +187,13 @@ function fixedTargetVisibility(
     horizonNote: horizonNote(),
     rise:
       status === 'rises_and_sets' && rises[0] != null
-        ? toCrossing(rises[0], lon)
+        ? toCrossing(rises[0], place)
         : null,
     set:
       status === 'rises_and_sets' && sets[0] != null
-        ? toCrossing(sets[0], lon)
+        ? toCrossing(sets[0], place)
         : null,
-    culmination: culMs != null ? toCrossing(culMs, lon) : null,
+    culmination: culMs != null ? toCrossing(culMs, place) : null,
     multiplePassages: rises.length > 1 || sets.length > 1,
   }
 }
@@ -207,8 +211,9 @@ function bodyVisibility(
   elevationM: number,
 ): ObjectDayVisibility {
   const observer = new Observer(lat, lon, elevationM / 1000)
-  const dayStart = civilDayStartUtcMs(date, lon)
-  const dayEnd = dayStart + 24 * 3600_000
+  const place = { lat, lon }
+  const dayStart = civilDayStartUtcMs(date, place)
+  const dayEnd = civilDayEndUtcMs(date, place)
   const searchFrom = dayStart - 3 * 3600_000
 
   const riseEvent = SearchRiseSet(body, observer, +1, new Date(searchFrom), 1.2)
@@ -265,9 +270,9 @@ function bodyVisibility(
   return {
     status,
     horizonNote: horizonNote(),
-    rise: riseInDay != null ? toCrossing(riseInDay, lon) : null,
-    set: setInDay != null ? toCrossing(setInDay, lon) : null,
-    culmination: culMs != null ? toCrossing(culMs, lon) : null,
+    rise: riseInDay != null ? toCrossing(riseInDay, place) : null,
+    set: setInDay != null ? toCrossing(setInDay, place) : null,
+    culmination: culMs != null ? toCrossing(culMs, place) : null,
     multiplePassages: false,
   }
 }

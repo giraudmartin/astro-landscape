@@ -3,7 +3,7 @@
  * Fixed Mirador scene — do not rely on live map clicks.
  */
 
-import { civilDateFromUtc, civilDayStartUtcMs } from './celestial'
+import { civilDateFromUtc, utcMsFromCivil } from './celestial'
 import type { RenderDiagSettings, RenderDiagStats } from './renderDiagnostic'
 import type { StageProjection } from './stelProjector'
 
@@ -167,8 +167,8 @@ const SUPPORTED = new Set([
   'mirador-pan-south',
 ])
 
-function qaUtcMs(date: string, lon: number, localHour: number): number {
-  return civilDayStartUtcMs(date, lon) + localHour * 3600_000
+function qaUtcMs(date: string, lat: number, lon: number, localHour: number): number {
+  return utcMsFromCivil(date, localHour, 0, 0, { lat, lon })
 }
 
 function waitFor(
@@ -209,7 +209,7 @@ async function ensureMiradorBase(): Promise<void> {
     })
   } else {
     app.setDate(QA_DATE)
-    app.setPlayheadUtcMs(qaUtcMs(QA_DATE, QA_SITE.lon, QA_LOCAL_HOUR))
+    app.setPlayheadUtcMs(qaUtcMs(QA_DATE, QA_SITE.lat, QA_SITE.lon, QA_LOCAL_HOUR))
   }
 
   await waitFor(() => !!window.__astroQaImmersive, 15_000, 'immersive api')
@@ -284,13 +284,15 @@ export function qaUtcForSite(
   date: string = QA_DATE,
   lon: number = QA_SITE.lon,
   localHour: number = QA_LOCAL_HOUR,
+  lat: number = QA_SITE.lat,
 ): number {
-  return qaUtcMs(date, lon, localHour)
+  return qaUtcMs(date, lat, lon, localHour)
 }
 
 export function qaCivilDateLabel(
   utcMs: number,
   lon: number = QA_SITE.lon,
+  lat: number = QA_SITE.lat,
 ): string {
-  return civilDateFromUtc(utcMs, lon)
+  return civilDateFromUtc(utcMs, { lat, lon })
 }

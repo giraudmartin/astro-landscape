@@ -43,14 +43,14 @@ export function buildDemoSpot(): PersonalSpot {
 
 /** Night composition at the Mirador (Milky Way over the valley). */
 export function buildDemoFraming(spot: PersonalSpot): PersonalFraming {
-  const utcMs = tourDemoUtcMs(spot.lon)
+  const utcMs = tourDemoUtcMs()
   return createPersonalFraming({
     name: t('onboarding.tour.exampleFramingName'),
     lat: spot.lat,
     lon: spot.lon,
     peakUtc: new Date(utcMs).toISOString(),
-    peakLocal: formatCivilLocalTimestamp(utcMs, spot.lon),
-    localDate: civilDateFromUtc(utcMs, spot.lon),
+    peakLocal: formatCivilLocalTimestamp(utcMs, spot.lat, spot.lon),
+    localDate: civilDateFromUtc(utcMs, { lat: spot.lat, lon: spot.lon }),
     spotId: spot.id,
     spotName: spot.name,
     heightM: spot.heightM,

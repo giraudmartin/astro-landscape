@@ -4,9 +4,12 @@ import {
   buildDayInfo,
   buildMonthCalendar,
   civilClockFromUtc,
+  civilDayEndUtcMs,
   civilDayStartUtcMs,
   isMorningAt,
   shiftIsoDate,
+  utcMsFromCivil,
+  type CivilPlace,
   galacticCenterAltitudeDegAt,
   moonAltitudeDegAt,
   sunAltitudeDegAt,
@@ -45,6 +48,11 @@ type TimelineDockProps = {
   playheadUtcMs: number
   /** When true, clock/day are UTC (no spot yet). */
   clockIsUtc?: boolean
+  /**
+   * Spot is set, but its legal zone is not loaded. The clock stays on UTC
+   * and says so, instead of guessing a local hour.
+   */
+  zoneUnavailable?: boolean
   /** PL Bortle legend is docking in this slot — slide the timeline away. */
   coveredByLegend?: boolean
   /** Immersive / search selection → optional 4th altitude curve. */
@@ -82,6 +90,7 @@ export function TimelineDock({
   date,
   playheadUtcMs,
   clockIsUtc = false,
+  zoneUnavailable = false,
   coveredByLegend = false,
   selectedCelestial = null,
   forceCompact = false,
@@ -115,10 +124,18 @@ export function TimelineDock({
   const [clockDraft, setClockDraft] = useState('12:00:00')
   const calendarBtnRef = useRef<HTMLButtonElement | null>(null)
 
+  const showUtc = clockIsUtc || zoneUnavailable
+  const civil: CivilPlace | null = showUtc ? null : { lat, lon }
   const dayInfo: DayInfo = useMemo(
-    () => buildDayInfo(date, lat, lon, elevationM),
+    () => buildDayInfo(
+      date,
+      lat,
+      lon,
+      elevationM,
+      showUtc ? null : { lat, lon },
+    ),
     // appLocale: phase labels are baked in via module-level t()
-    [date, lat, lon, elevationM, appLocale],
+    [date, lat, lon, elevationM, appLocale, showUtc],
   )
 
   const calKey = date.slice(0, 7)
@@ -180,7 +197,7 @@ export function TimelineDock({
     TIMELINE_VISIBLE_RADIUS_STEPS_MS[zoomIndex]! / 60_000,
   )
 
-  const playheadClock = civilClockFromUtc(playheadUtcMs, lon)
+  const playheadClock = civilClockFromUtc(playheadUtcMs, civil)
   const sunAlt = sunAltitudeDegAt(lat, lon, elevationM, playheadUtcMs)
   const moonAlt = advanced
     ? moonAltitudeDegAt(lat, lon, elevationM, playheadUtcMs)
@@ -202,7 +219,7 @@ export function TimelineDock({
     ? celestialObjectDisplayName(overlayObject)
     : null
   const phase = skyEventFromSunAltitude(sunAlt, {
-    morning: isMorningAt(playheadUtcMs, lon),
+    morning: isMorningAt(playheadUtcMs, civil),
   })
 
   const focusUtc =
@@ -218,8 +235,8 @@ export function TimelineDock({
   // Do NOT depend on lon: selecting a spot must keep the UTC instant
   // (App syncs the civil date label instead).
   useEffect(() => {
-    const start = civilDayStartUtcMs(date, lon)
-    const end = start + 24 * 60 * 60_000
+    const start = civilDayStartUtcMs(date, civil)
+    const end = civilDayEndUtcMs(date, civil)
     if (playheadUtcMs >= start && playheadUtcMs < end) return
     if (focusUtc) {
       onPlayheadChange(Date.parse(focusUtc))
@@ -234,8 +251,7 @@ export function TimelineDock({
     const parts = nextClock.split(':').map(Number)
     if (parts.length < 2 || parts.some((n) => !Number.isFinite(n))) return
     const [h, m, s = 0] = parts
-    const start = civilDayStartUtcMs(date, lon)
-    onPlayheadChange(start + ((h! * 60 + m!) * 60 + s!) * 1000)
+    onPlayheadChange(utcMsFromCivil(date, h!, m!, s!, civil))
   }
 
   const onHorizon = (kind: HorizonKind) => {
@@ -247,7 +263,7 @@ export function TimelineDock({
 
   if (showCollapsed) {
     const timeHm = playheadClock.slice(0, 5)
-    const zoneLabel = clockIsUtc ? t('timeline.utc') : t('timeline.local')
+    const zoneLabel = showUtc ? t('timeline.utc') : t('timeline.local')
     return (
       <div
         className={[
@@ -390,7 +406,7 @@ export function TimelineDock({
                   step="1"
                   value={clockDraft}
                   aria-label={
-                    clockIsUtc ? t('timeline.setUtc') : t('timeline.setLocal')
+                    showUtc ? t('timeline.setUtc') : t('timeline.setLocal')
                   }
                   onChange={(event) => applyClockDraft(event.currentTarget.value)}
                   onBlur={() => setEditingClock(false)}
@@ -405,7 +421,7 @@ export function TimelineDock({
                 <span
                   className="moon-timeline-dock__time-main"
                   title={
-                    clockIsUtc
+                    showUtc
                       ? t('timeline.utcExact')
                       : t('timeline.localExact')
                   }
@@ -417,7 +433,7 @@ export function TimelineDock({
                   type="button"
                   className="moon-timeline-dock__time-main"
                   title={
-                    clockIsUtc
+                    showUtc
                       ? t('timeline.utcExact')
                       : t('timeline.localExact')
                   }
@@ -434,10 +450,12 @@ export function TimelineDock({
                 title={
                   clockIsUtc
                     ? t('timeline.noSpotUtc')
-                    : t('timeline.civilApprox')
+                    : zoneUnavailable
+                      ? t('timeline.zoneUnavailable')
+                      : t('timeline.civilApprox')
                 }
               >
-                {clockIsUtc ? t('timeline.utc') : t('timeline.local')}
+                {showUtc ? t('timeline.utc') : t('timeline.local')}
               </span>
             </span>
           </div>

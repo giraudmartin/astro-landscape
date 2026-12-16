@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { civilClockFromUtc, civilDateFromUtc } from './celestial'
+import { useTimeZoneEngineStatus } from './useTimeZoneEngine'
 import { useT } from './i18n'
 import { celestialObjectDisplayName, objectHorizontalAt, type CelestialObject } from './celestialObjects'
 import type { DockRaySpec, DockSkyOverlay, MapDockLayout } from './immersiveMapDock'
@@ -80,11 +81,14 @@ export function useDockSkyOverlay(
     enabled ? subscribeImmersiveView : noSubscribe,
     enabled ? readSite : noSite,
   )
-  const date = expanded && site ? civilDateFromUtc(utcMs, site.lon) : null
-  const key = site && date ? siteKey(site, date) : ''
+  const zoneStatus = useTimeZoneEngineStatus()
+  const date = expanded && site
+    ? civilDateFromUtc(utcMs, { lat: site.lat, lon: site.lon })
+    : null
+  const key = site && date ? `${siteKey(site, date)}|${zoneStatus}` : ''
   const crossings = useMemo(
     () => (site && date ? flatCrossings(date, site) : []),
-    [site, date],
+    [site, date, zoneStatus],
   )
   const [relief, setRelief] = useState<ReliefState | null>(null)
 
@@ -124,7 +128,8 @@ export function useDockSkyOverlay(
 
   const sky = useMemo(() => {
     if (!site || !expanded) return null
-    const clock = (ms: number) => civilClockFromUtc(ms, site.lon).slice(0, 5)
+    const clock = (ms: number) =>
+      civilClockFromUtc(ms, { lat: site.lat, lon: site.lon }).slice(0, 5)
     const bodyName = (body: DockSkyBody) => t(`immersive.mapDock.body.${body}`)
     const currentRelief = relief?.key === key ? relief : null
     const rays: DockRaySpec[] = []
@@ -198,7 +203,7 @@ export function useDockSkyOverlay(
       // to the original site, so relief times must wait for the actual move.
       previewAt(lat: number, lon: number) {
         const point = { lat, lon, elevationM: site.elevationM }
-        const day = civilDateFromUtc(targetTime, lon)
+        const day = civilDateFromUtc(targetTime, { lat, lon })
         const rays: DockRaySpec[] = flatCrossings(day, point).map((crossing) => ({
           id: crossingId(crossing),
           azimuthDeg: crossing.azimuthDeg,

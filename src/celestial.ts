@@ -10,7 +10,23 @@ import {
 } from 'astronomy-engine'
 import { t } from './i18n'
 import { sunAltitudeDegAt } from './solarPosition'
+import {
+  civilClockFromUtc,
+  civilDayStartUtcMs,
+  civilFractionFromUtc,
+  civilOffsetHoursAt,
+  type CivilPlace,
+} from './timeZone'
 export { sunAltitudeDegAt, sunPositionAt } from './solarPosition'
+export type { CivilPlace }
+export {
+  civilClockFromUtc,
+  civilDateFromUtc,
+  civilDayEndUtcMs,
+  civilDayStartUtcMs,
+  civilFractionFromUtc,
+  utcMsFromCivil,
+} from './timeZone'
 
 export type LightingBand = 'night' | 'day' | 'near_sunset' | 'near_sunrise'
 
@@ -39,6 +55,8 @@ export type DayInfo = {
   /** Galactic center (Sgr A*) rise / set for the civil day. */
   galacticCenterRise: HorizonEvent | null
   galacticCenterSet: HorizonEvent | null
+  /** Legal zone used for the clocks on this day. Null means UTC. */
+  civil: CivilPlace | null
 }
 
 /** J2000 equatorial of the Galactic Center (Sgr A*). RA in sidereal hours. */
@@ -72,38 +90,6 @@ export type CalendarDay = {
 
 export type HorizonKind = 'sunrise' | 'sunset' | 'moonrise' | 'moonset'
 
-/** Approximate civil offset from longitude (15° ≈ 1 h). */
-export function offsetHoursFromLon(lon: number): number {
-  return Math.max(-12, Math.min(14, Math.round(lon / 15)))
-}
-
-export function civilOffsetMs(lon: number): number {
-  return offsetHoursFromLon(lon) * 3600_000
-}
-
-export function civilDateFromUtc(utcMs: number, lon: number): string {
-  return new Date(utcMs + civilOffsetMs(lon)).toISOString().slice(0, 10)
-}
-
-export function civilClockFromUtc(utcMs: number, lon: number): string {
-  return new Date(utcMs + civilOffsetMs(lon)).toISOString().slice(11, 19)
-}
-
-export function civilFractionFromUtc(utcMs: number, lon: number): number {
-  const iso = new Date(utcMs + civilOffsetMs(lon)).toISOString()
-  const h = Number(iso.slice(11, 13))
-  const m = Number(iso.slice(14, 16))
-  const s = Number(iso.slice(17, 19))
-  return (h * 3600 + m * 60 + s) / 86400
-}
-
-/** Start of civil YYYY-MM-DD at observer lon, as UTC ms. */
-export function civilDayStartUtcMs(date: string, lon: number): number {
-  const [y, mo, d] = date.split('-').map(Number)
-  const asIfUtc = Date.UTC(y!, mo! - 1, d!, 0, 0, 0)
-  return asIfUtc - civilOffsetMs(lon)
-}
-
 export function shiftIsoDate(isoDate: string, deltaDays: number): string | null {
   const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/)
   if (!match) return null
@@ -113,8 +99,8 @@ export function shiftIsoDate(isoDate: string, deltaDays: number): string | null 
   return next.toISOString().slice(0, 10)
 }
 
-function isMorningCivil(utcMs: number, lon: number): boolean {
-  return civilFractionFromUtc(utcMs, lon) < 0.5
+function isMorningCivil(utcMs: number, place: CivilPlace | null): boolean {
+  return civilFractionFromUtc(utcMs, place) < 0.5
 }
 
 export function phaseLabelFromFraction(frac: number, waxing: boolean): string {
@@ -167,14 +153,14 @@ function searchEvent(
 
 function toEvent(
   date: Date | null,
-  lon: number,
+  place: CivilPlace | null,
   lighting?: LightingBand,
 ): HorizonEvent | null {
   if (!date) return null
   const utcMs = date.getTime()
   return {
     datetimeUtc: date.toISOString(),
-    datetimeLocal: civilClockFromUtc(utcMs, lon).slice(0, 5),
+    datetimeLocal: civilClockFromUtc(utcMs, place).slice(0, 5),
     lighting,
   }
 }
@@ -184,9 +170,10 @@ export function buildDayInfo(
   lat: number,
   lon: number,
   elevationM = 0,
+  civil: CivilPlace | null = { lat, lon },
 ): DayInfo {
   const observer = new Observer(lat, lon, elevationM / 1000)
-  const dayStart = civilDayStartUtcMs(date, lon)
+  const dayStart = civilDayStartUtcMs(date, civil)
   // Search from slightly before civil midnight so overnight events are caught.
   const searchFrom = dayStart - 3 * 3600_000
 
@@ -238,18 +225,19 @@ export function buildDayInfo(
     date,
     lat,
     lon,
-    offsetHours: offsetHoursFromLon(lon),
+    offsetHours: civilOffsetHoursAt(dayStart + 12 * 3_600_000, civil),
+    civil,
     illuminationPercent: Math.round(frac * 100),
     phaseLabel: phaseLabelFromFraction(frac, waxing),
     waxing,
-    sunrise: toEvent(sunriseDate, lon),
-    sunset: toEvent(sunsetDate, lon),
-    moonrise: toEvent(moonriseDate, lon, moonriseLighting),
-    moonset: toEvent(moonsetDate, lon, moonsetLighting),
+    sunrise: toEvent(sunriseDate, civil),
+    sunset: toEvent(sunsetDate, civil),
+    moonrise: toEvent(moonriseDate, civil, moonriseLighting),
+    moonset: toEvent(moonsetDate, civil, moonsetLighting),
     nightMinutes: night.nightMinutes,
     moonInNightMinutes: night.moonInNightMinutes,
-    galacticCenterRise: toEvent(gcRiseDate, lon),
-    galacticCenterSet: toEvent(gcSetDate, lon),
+    galacticCenterRise: toEvent(gcRiseDate, civil),
+    galacticCenterSet: toEvent(gcSetDate, civil),
   }
 }
 
@@ -462,8 +450,8 @@ export function shiftMonth(
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 }
 }
 
-export function isMorningAt(utcMs: number, lon: number): boolean {
-  return isMorningCivil(utcMs, lon)
+export function isMorningAt(utcMs: number, place: CivilPlace | null): boolean {
+  return isMorningCivil(utcMs, place)
 }
 
 export function lightingSlug(band: LightingBand): string {

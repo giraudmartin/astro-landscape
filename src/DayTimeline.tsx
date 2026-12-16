@@ -1,7 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
+  civilClockFromUtc,
+  civilDateFromUtc,
+  civilDayEndUtcMs,
   civilDayStartUtcMs,
   civilFractionFromUtc,
+  type CivilPlace,
   galacticCenterAltitudeDegAt,
   moonAltitudeDegAt,
   sunAltitudeDegAt,
@@ -60,13 +64,14 @@ function pickTickStepMs(pxPerMs: number): number {
   return TIMELINE_TICK_STEPS_MS[TIMELINE_TICK_STEPS_MS.length - 1]!
 }
 
-function formatTick(utcMs: number, lon: number, stepMs: number): string {
-  const iso = new Date(utcMs + Math.round(lon / 15) * 3600_000).toISOString()
-  const hour = iso.slice(11, 13)
-  const minute = iso.slice(14, 16)
+function formatTick(utcMs: number, place: CivilPlace | null, stepMs: number): string {
+  const clock = civilClockFromUtc(utcMs, place)
+  const hour = clock.slice(0, 2)
+  const minute = clock.slice(3, 5)
   // Midnight: show the civil date so multi-day scrub reads like Photo Sightline.
   if (hour === '00' && minute === '00') {
-    return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+    const date = civilDateFromUtc(utcMs, place)
+    return `${date.slice(8, 10)}/${date.slice(5, 7)}`
   }
   if (stepMs >= 60 * 60_000) return hour
   return `${hour}:${minute}`
@@ -196,8 +201,9 @@ export function DayTimeline({
     return () => ro.disconnect()
   }, [])
 
-  const dayStart = civilDayStartUtcMs(dayInfo.date, dayInfo.lon)
-  const dayEnd = dayStart + 24 * 60 * 60_000
+  const place = dayInfo.civil
+  const dayStart = civilDayStartUtcMs(dayInfo.date, place)
+  const dayEnd = civilDayEndUtcMs(dayInfo.date, place)
   const lon = dayInfo.lon
   const lat = dayInfo.lat
 
@@ -218,10 +224,10 @@ export function DayTimeline({
   }, [dayInfo, dayStart, dayEnd])
 
   const sunriseFrac = dayInfo.sunrise
-    ? civilFractionFromUtc(Date.parse(dayInfo.sunrise.datetimeUtc), lon)
+    ? civilFractionFromUtc(Date.parse(dayInfo.sunrise.datetimeUtc), place)
     : null
   const sunsetFrac = dayInfo.sunset
-    ? civilFractionFromUtc(Date.parse(dayInfo.sunset.datetimeUtc), lon)
+    ? civilFractionFromUtc(Date.parse(dayInfo.sunset.datetimeUtc), place)
     : null
 
   const windowStart = playheadUtcMs - radius
@@ -236,16 +242,16 @@ export function DayTimeline({
         windowEnd,
         sunriseFrac,
         sunsetFrac,
-        (utcMs) => civilFractionFromUtc(utcMs, lon),
+        (utcMs) => civilFractionFromUtc(utcMs, place),
       ),
-    [windowStart, windowEnd, sunriseFrac, sunsetFrac, lon],
+    [windowStart, windowEnd, sunriseFrac, sunsetFrac, place],
   )
 
   const tickStep = pickTickStepMs(pxPerMs)
   const ticks: Array<{ utcMs: number; label: string; major: boolean }> = []
   const firstTick = Math.ceil(windowStart / tickStep) * tickStep
   for (let t = firstTick; t <= windowEnd; t += tickStep) {
-    const label = formatTick(t, lon, tickStep)
+    const label = formatTick(t, place, tickStep)
     const isMidnight = label.includes('/')
     ticks.push({
       utcMs: t,

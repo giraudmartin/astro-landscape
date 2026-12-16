@@ -95,4 +95,12 @@ export const APP_ATTRIBUTIONS: readonly AttributionEntry[] = [
     credit: 'Map rendering powered by MapLibre GL JS (BSD).',
     url: 'https://maplibre.org/',
   },
+  {
+    id: 'time-zones',
+    nameKey: 'settings.attr.timeZones',
+    credit:
+      'Timezone boundaries via tzf-wasm (MIT) and timezone-boundary-builder (Evan Siroky), derived from OpenStreetMap. ODbL: commercial use is allowed. The timezone database stays under ODbL. Sphere’s own code is separate.',
+    url: 'https://github.com/evansiroky/timezone-boundary-builder',
+    license: { name: 'ODbL', url: 'https://opendatacommons.org/licenses/odbl/' },
+  },
 ]

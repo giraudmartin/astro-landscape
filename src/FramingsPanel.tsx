@@ -24,6 +24,11 @@ export type FramingsEditorDraft = {
   id?: string
   name: string
   peakLocal: string
+  /**
+   * The form clock was the UTC fallback because the timezone dataset was
+   * unavailable. Submit must keep reading this stamp as UTC.
+   */
+  utcClock?: boolean
   view: FramingViewSnapshot
   spotId: string
   spotName: string

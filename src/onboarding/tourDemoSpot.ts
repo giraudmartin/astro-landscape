@@ -1,5 +1,3 @@
-import { civilDayStartUtcMs } from '../celestial'
-
 /**
  * Demo spot seeded on first launch: Mirador de Los Andenes (La Palma).
  * Look matches the example framing (valley to the south, Milky Way up).
@@ -13,15 +11,14 @@ export const TOUR_DEMO_SPOT = {
   zoom: 13.5,
 } as const
 
-/** Civil night of the example framing (local at Mirador). */
-export const TOUR_DEMO_DATE = '2027-05-08'
-export const TOUR_DEMO_LOCAL_HOUR = 1
-
-/** UTC ms for TOUR_DEMO_DATE at TOUR_DEMO_LOCAL_HOUR, civil local at lon. */
-export function tourDemoUtcMs(lon: number = TOUR_DEMO_SPOT.lon): number {
-  return (
-    civilDayStartUtcMs(TOUR_DEMO_DATE, lon) + TOUR_DEMO_LOCAL_HOUR * 3600_000
-  )
+/**
+ * Example night at the Mirador, pinned in UTC.
+ * This used to be 01:00 on a longitude meridian (UTC−1). Legal Canary time
+ * in May is UTC+1, so the same sky now reads 03:00. Keeping the instant
+ * leaves the Milky Way where the tour framed it.
+ */
+export function tourDemoUtcMs(): number {
+  return Date.UTC(2027, 4, 8, 2, 0, 0)
 }
 
 /** ~11 m — same place as rounded UI coords, not a whole cliff neighborhood. */

@@ -3,6 +3,7 @@ import {
   civilClockFromUtc,
   civilDateFromUtc,
   shiftIsoDate,
+  utcMsFromCivil,
 } from './celestial'
 import {
   DEFAULT_FOCAL_LENGTH_MM,
@@ -87,8 +88,9 @@ function newId(prefix = 'framing'): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
 }
 
-export function formatCivilLocalTimestamp(utcMs: number, lon: number): string {
-  return `${civilDateFromUtc(utcMs, lon)}T${civilClockFromUtc(utcMs, lon)}`
+export function formatCivilLocalTimestamp(utcMs: number, lat: number, lon: number): string {
+  const place = { lat, lon }
+  return `${civilDateFromUtc(utcMs, place)}T${civilClockFromUtc(utcMs, place)}`
 }
 
 export function framingMonthFromDay(day: string): string {
@@ -597,15 +599,11 @@ export function peakLocalFromDatetimeLocal(value: string): string {
   return value
 }
 
-/** Convert civil local stamp at lon → UTC ISO. */
-export function peakUtcFromCivilLocal(peakLocal: string, lon: number): string {
+/** Convert a legal civil stamp at this pin → UTC ISO. */
+export function peakUtcFromCivilLocal(peakLocal: string, lat: number, lon: number): string {
   const local = peakLocalFromDatetimeLocal(peakLocal)
   const date = local.slice(0, 10)
   const clock = local.slice(11, 19) || '00:00:00'
-  const [y, mo, d] = date.split('-').map(Number)
   const [hh, mm, ss] = clock.split(':').map(Number)
-  const asIfUtc = Date.UTC(y!, mo! - 1, d!, hh ?? 0, mm ?? 0, ss ?? 0)
-  const offsetMs =
-    Math.max(-12, Math.min(14, Math.round(lon / 15))) * 3600_000
-  return new Date(asIfUtc - offsetMs).toISOString()
+  return new Date(utcMsFromCivil(date, hh ?? 0, mm ?? 0, ss ?? 0, { lat, lon })).toISOString()
 }

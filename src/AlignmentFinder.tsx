@@ -4,6 +4,7 @@ import { MobileRailChrome } from './MobileRailChrome'
 import { LoaderProgress } from './LoaderProgress'
 import { CalendarPopover } from './CalendarPopover'
 import { civilClockFromUtc, civilDateFromUtc, civilDayStartUtcMs, phaseLabelFromFraction, shiftIsoDate } from './celestial'
+import { useTimeZoneEngineStatus } from './useTimeZoneEngine'
 import { MoonPhaseDisc } from './moonVisuals'
 import { celestialObjectDisplayName, type CelestialObject } from './celestialObjects'
 import { intlLocale, useLocale } from './i18n'
@@ -19,6 +20,7 @@ type Props = {
   onRailWidthChange: (width: number) => void
   object: CelestialObject
   utcMs: number
+  lat: number
   lon: number
   flat: boolean
   terrainPending: boolean
@@ -79,7 +81,7 @@ function AlignmentCard({ hit, target, date, clock, current, onPreview }: {
 }
 
 export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
-  object, utcMs, lon, getSite, flat, terrainPending, terrainProgress, terrainFailed, onWindowChange, onClose, onPreview }: Props) {
+  object, utcMs, lat, lon, getSite, flat, terrainPending, terrainProgress, terrainFailed, onWindowChange, onClose, onPreview }: Props) {
   const { t, locale } = useLocale()
   const fieldDate = (date: string) => new Date(date + 'T12:00Z').toLocaleDateString(
     intlLocale(locale), { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' },
@@ -88,7 +90,9 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
   const bodyRef = useRef<HTMLDivElement>(null)
   const task = useRef<AbortController | null>(null)
   const resume = useRef<((ready: boolean) => void) | null>(null)
-  const [startDate, setStart] = useState(() => civilDateFromUtc(utcMs, lon))
+  const place = { lat, lon }
+  const zoneStatus = useTimeZoneEngineStatus()
+  const [startDate, setStart] = useState(() => civilDateFromUtc(utcMs, place))
   const [period, setPeriod] = useState<number>(30)
   const [endDate, setEnd] = useState(() => shiftIsoDate(startDate, 29)!)
   const startButton = useRef<HTMLButtonElement>(null)
@@ -168,9 +172,16 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
     if (!open) {
       setCompact(false)
       setProgress(null)
-      if (hits == null) setStart(civilDateFromUtc(utcMs, lon))
+      if (hits == null) setStart(civilDateFromUtc(utcMs, { lat, lon }))
     }
-  }, [open, utcMs, lon, hits])
+  }, [open, utcMs, lat, lon, hits])
+  const zonePlaceRef = useRef({ utcMs, lat, lon, hits })
+  zonePlaceRef.current = { utcMs, lat, lon, hits }
+  useEffect(() => {
+    const current = zonePlaceRef.current
+    if (current.hits != null) return
+    setStart(civilDateFromUtc(current.utcMs, { lat: current.lat, lon: current.lon }))
+  }, [zoneStatus])
   if (!open) return null
 
   const stop = () => {
@@ -182,8 +193,9 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
     event.preventDefault()
     if (busy || terrainFailed) return
     reset()
-    const start = civilDayStartUtcMs(startDate, lon)
-    const end = period ? start + day * period : civilDayStartUtcMs(until, lon) + day
+    const start = civilDayStartUtcMs(startDate, place)
+    const endDate = period ? shiftIsoDate(startDate, period) : shiftIsoDate(until, 1)
+    const end = endDate ? civilDayStartUtcMs(endDate, place) : start
     if (!Number.isFinite(end - start) || end <= start || end - start > 366 * day) {
       setError('dates')
       return
@@ -243,7 +255,7 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
     } catch (error) { fail(error) }
   }
   const target = object.catalogIds.messier ? 'M' + object.catalogIds.messier : celestialObjectDisplayName(object)
-  const dateLabel = (utc: number) => new Date(civilDateFromUtc(utc, lon) + 'T12:00Z')
+  const dateLabel = (utc: number) => new Date(civilDateFromUtc(utc, place) + 'T12:00Z')
     .toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
   return createPortal(
     <dialog ref={ref} className={`my-events-rail alignment${isPhone ? ' is-phone' : ''}${previewing ? ' is-previewing' : ''}`} aria-labelledby="alignment-title"
@@ -376,7 +388,7 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
             {!!hits.length && <>
               <p>{t('alignment.preview')}</p>
               {hits.slice(0, limit).map(hit => <AlignmentCard key={hit.utc} hit={hit}
-                target={target} date={dateLabel(hit.utc)} clock={civilClockFromUtc(hit.utc, lon)}
+                target={target} date={dateLabel(hit.utc)} clock={civilClockFromUtc(hit.utc, place)}
                 current={Math.floor(utcMs / 1000) === Math.floor(hit.utc / 1000)} onPreview={onPreview} />)}
               {hits.length > limit && <button className="alignment-open" onClick={() => setLimit(limit + 24)}>{t('alignment.more')}</button>}
             </>}

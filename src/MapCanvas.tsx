@@ -610,6 +610,7 @@ export function MapCanvas({
       maxPitch: 85,
       minZoom: 0.8,
       // Keep imagery zoomable to 18 while the map overzooms the z16 relief.
+      // The docked map raises this temporarily (see DOCK_MAX_ZOOM).
       maxZoom: 18,
       // Instant paint — night dim must not ease from noon ortho after flyTo.
       fadeDuration: 0,

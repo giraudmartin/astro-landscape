@@ -13,6 +13,8 @@ export const DEM_MAX_ZOOM = 17
 /**
  * Allow high Esri zooms where Maxar exists. Stub plates are handled by the
  * esri-safe protocol (parent crop fallback).
+ * The globe and the 3D relief stay on this cap. The docked map raises the
+ * live imagery source to z20 only while it is open (z21 is a gray stub).
  */
 export const IMAGERY_MAX_ZOOM = 18
 

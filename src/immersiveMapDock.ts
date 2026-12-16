@@ -122,7 +122,15 @@ const RAY_REACH = { event: 1.55, live: 1.2 } as const
 const ZOOM_LARGE = 14.5
 const ZOOM_MINI = 13.6
 const ZOOM_MINI_MIN = 11.5
-const ZOOM_MINI_MAX = 16.5
+/**
+ * Docked 2D map ceiling. About 4× closer than the globe's z18 cap, enough to
+ * frame a road intersection the way Planit Earth does. z20 is the last real
+ * Esri zoom here; z21 is the gray "Map data not yet available" plate.
+ * Applied only while docked (camera + imagery source). Both are restored on leave
+ * so a pitched globe at z18 does not start fetching z19–z20.
+ */
+const DOCK_MAX_ZOOM = 20
+const ZOOM_MINI_MAX = DOCK_MAX_ZOOM
 /** Tripod outside this inner box (fraction of each side) ? gentle recenter. */
 const FOLLOW_MARGIN = 0.22
 /** Chrome may claim at most this share of each map axis as camera padding. */
@@ -177,6 +185,9 @@ type MapStateSnapshot = {
   bearing: number
   padding: DockPadding
   maxPitch: number
+  maxZoom: number
+  /** Imagery source cap before the dock raised it. */
+  imagerySourceMaxZoom: number
   terrain: ReturnType<MapLibreMap['getTerrain']>
   projection: ReturnType<MapLibreMap['getProjection']>
   handlers: Record<string, boolean>
@@ -974,6 +985,8 @@ export function attachImmersiveMapDock(
       bearing: map.getBearing(),
       padding: { ...ZERO_PADDING, ...map.getPadding() },
       maxPitch: map.getMaxPitch(),
+      maxZoom: map.getMaxZoom(),
+      imagerySourceMaxZoom: map.getSource('imagery')?.maxzoom ?? 18,
       terrain: map.getTerrain(),
       projection: map.getProjection(),
       handlers,
@@ -1001,6 +1014,13 @@ export function attachImmersiveMapDock(
     } catch {
       // style mid-reload
     }
+  }
+
+  /** Globe source stays at z18. Raise it only while this dock is open. */
+  const setImagerySourceMaxZoom = (zoom: number) => {
+    const source = map.getSource('imagery')
+    if (!source || source.maxzoom === zoom) return
+    source.maxzoom = zoom
   }
 
   const applyInteractivity = () => {
@@ -1546,6 +1566,8 @@ export function attachImmersiveMapDock(
     // Snapshot while still in orbit-globe state (3D terrain / globe projection).
     snapshot = takeSnapshot()
     active = true
+    map.setMaxZoom(DOCK_MAX_ZOOM)
+    setImagerySourceMaxZoom(DOCK_MAX_ZOOM)
     map.stop()
     // MapLibre drops its first ResizeObserver callback: a container docked
     // right after the map was created keeps the full-screen transform.
@@ -1641,6 +1663,9 @@ export function attachImmersiveMapDock(
         bearing: snap.bearing,
         padding: snap.padding,
       })
+      // After jumpTo so a dock framed at the close zoom is not clamped on the way out.
+      map.setMaxZoom(snap.maxZoom)
+      setImagerySourceMaxZoom(snap.imagerySourceMaxZoom)
       for (const name of HANDLERS) {
         if (snap.handlers[name]) map[name].enable()
         else map[name].disable()
@@ -1662,6 +1687,7 @@ export function attachImmersiveMapDock(
     if (destroyed || !active) return
     forceFlatMap()
     applyInteractivity()
+    setImagerySourceMaxZoom(DOCK_MAX_ZOOM)
     setVisibility(NIGHT_SHADE_LAYER_ID, 'none')
     setVisibility(GLOBE_MILKY_WAY_LAYER_ID, 'none')
   }

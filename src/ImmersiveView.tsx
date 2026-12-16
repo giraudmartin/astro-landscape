@@ -252,6 +252,7 @@ import {
 } from './stelProjector'
 import { createStereoCubemapPass } from './stereoCubemapPass'
 import {
+  airglowSceneAmount,
   clampAirglowAmount,
   clampAirglowHue,
   clampAirglowWaves,
@@ -881,6 +882,28 @@ export function ImmersiveView({
   const [airglowAmount, setAirglowAmount] = useState(() =>
     clampAirglowAmount(savedImmersive.airglowAmount),
   )
+  /** Estimated class for this site. Null until the VIIRS sample returns. */
+  const [siteBortle, setSiteBortle] = useState<number | null>(null)
+  /** True after the airglow slider moves on the current site. */
+  const [airglowUserAdjusted, setAirglowUserAdjusted] = useState(false)
+  const siteBortleRef = useRef<number | null>(null)
+  const airglowUserAdjustedRef = useRef(false)
+  const airglowShown = airglowSceneAmount(
+    airglowAmount,
+    siteBortle,
+    airglowUserAdjusted,
+  )
+  const setAirglowAmountFromUser = (value: number) => {
+    airglowUserAdjustedRef.current = true
+    setAirglowUserAdjusted(true)
+    setAirglowAmount(value)
+  }
+  useLayoutEffect(() => {
+    siteBortleRef.current = null
+    airglowUserAdjustedRef.current = false
+    setSiteBortle(null)
+    setAirglowUserAdjusted(false)
+  }, [lat, lon])
   const [airglowHue, setAirglowHue] = useState(() =>
     clampAirglowHue(savedImmersive.airglowHue),
   )
@@ -1931,8 +1954,10 @@ export function ImmersiveView({
         skyTogglesRef.current.atmosphereAmount,
       )
       const atmosphereOn = atmosphereAmountLive > 0.04
-      const airglowAmountLive = clampAirglowAmount(
+      const airglowAmountLive = airglowSceneAmount(
         skyTogglesRef.current.airglowAmount,
+        siteBortleRef.current,
+        airglowUserAdjustedRef.current,
       )
       const airglowHueLive = clampAirglowHue(skyTogglesRef.current.airglowHue)
       const airglowWavesLive = clampAirglowWaves(
@@ -2166,6 +2191,8 @@ export function ImmersiveView({
         observerElevM: sceneGroundElevM,
       }).then((sample) => {
         if (disposed || site !== origin || !sample) return
+        siteBortleRef.current = sample.bortle
+        setSiteBortle(sample.bortle)
         lightPollutionBortleFactorRef.current = bortlePollutionFactor(
           sample.bortle,
         )
@@ -5195,7 +5222,7 @@ export function ImmersiveView({
                 onMoonlightChange: setMoonlightEnabled,
                 showTrajectories,
                 onShowTrajectoriesChange: setShowTrajectories,
-                airglowAmount,
+                airglowAmount: airglowShown,
                 airglowHue,
                 airglowWaves,
                 zodiacalAmount,
@@ -5205,7 +5232,7 @@ export function ImmersiveView({
                 starBrightness,
                 starGlow,
                 onAtmosphereAmountChange: setAtmosphereAmount,
-                onAirglowAmountChange: setAirglowAmount,
+                onAirglowAmountChange: setAirglowAmountFromUser,
                 onAirglowHueChange: setAirglowHue,
                 onAirglowWavesChange: setAirglowWaves,
                 onZodiacalAmountChange: setZodiacalAmount,
@@ -5281,7 +5308,7 @@ export function ImmersiveView({
                 onMoonlightChange: setMoonlightEnabled,
                 showTrajectories,
                 onShowTrajectoriesChange: setShowTrajectories,
-                airglowAmount,
+                airglowAmount: airglowShown,
                 airglowHue,
                 airglowWaves,
                 zodiacalAmount,
@@ -5291,7 +5318,7 @@ export function ImmersiveView({
                 starBrightness,
                 starGlow,
                 onAtmosphereAmountChange: setAtmosphereAmount,
-                onAirglowAmountChange: setAirglowAmount,
+                onAirglowAmountChange: setAirglowAmountFromUser,
                 onAirglowHueChange: setAirglowHue,
                 onAirglowWavesChange: setAirglowWaves,
                 onZodiacalAmountChange: setZodiacalAmount,

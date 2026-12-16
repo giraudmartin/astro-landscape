@@ -160,6 +160,12 @@ export const AIRGLOW_AMOUNT_MIN = 0
 export const AIRGLOW_AMOUNT_MAX = 1
 export const AIRGLOW_AMOUNT_DEFAULT = 0
 
+/**
+ * From this Bortle class up, airglow is not the default night look.
+ * The slider stays usable; only the value sent to the sky starts at 0.
+ */
+export const AIRGLOW_DEFAULT_OFF_BORTLE = 4
+
 /** 0 = green OI 557.7 nm (~95 km); 1 = red OI 630.0 nm (~250 km). */
 export const AIRGLOW_HUE_MIN = 0
 export const AIRGLOW_HUE_MAX = 1
@@ -176,6 +182,28 @@ export const AIRGLOW_WAVES_DEFAULT = 0.55
 export function clampAirglowAmount(value: number): number {
   if (!Number.isFinite(value)) return AIRGLOW_AMOUNT_DEFAULT
   return Math.min(AIRGLOW_AMOUNT_MAX, Math.max(AIRGLOW_AMOUNT_MIN, value))
+}
+
+/**
+ * Amount written to the Three.js sky (`uAirglow`).
+ * Bortle 4+ renders 0 until the user moves the slider on that site.
+ * `bortle === null` (sample not in yet) keeps the saved amount.
+ */
+export function airglowSceneAmount(
+  preference: number,
+  bortle: number | null,
+  userAdjusted: boolean,
+): number {
+  const amount = clampAirglowAmount(preference)
+  if (userAdjusted) return amount
+  if (
+    bortle != null &&
+    Number.isFinite(bortle) &&
+    bortle >= AIRGLOW_DEFAULT_OFF_BORTLE
+  ) {
+    return 0
+  }
+  return amount
 }
 
 export function clampAirglowHue(value: number): number {

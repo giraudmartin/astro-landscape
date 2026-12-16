@@ -1091,7 +1091,8 @@ export const fr = {
       atmosphereTip: '0 = espace / étoiles seules ; 1 = ciel Rayleigh complet',
       airglow: 'Airglow',
       airglowAria: 'Quantité d’airglow',
-      airglowTip: 'Lueur OI nocturne (en plus de l’atmosphère). Visible la nuit.',
+      airglowTip:
+        'Lueur OI nocturne (en plus de l’atmosphère). Visible la nuit. Dès le Bortle 4, le ciel part de zéro. Le curseur reste utilisable.',
       airglowHue: 'Teinte airglow',
       airglowHueAria: 'Teinte airglow vert, les deux, ou rouge',
       airglowHueTip:

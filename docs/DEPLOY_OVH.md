@@ -89,8 +89,12 @@ sudo systemctl reload caddy
 Wait for propagation; Caddy issues HTTPS certificates automatically.
 
 **Apex today:** until a real home page exists, Caddy redirects
-`https://sadr3d.com/` and `https://www.sadr3d.com/` → `https://sphere.sadr3d.com{uri}`
-(301). The apex must point at the VPS (`51.75.124.117`), not OVH parking
+`http://sadr3d.com`, `http://www.sadr3d.com`, `https://sadr3d.com` and
+`https://www.sadr3d.com` each in **one** 301 to `https://sphere.sadr3d.com{uri}`.
+Schemes stay explicit in the site address. A bare `sadr3d.com` block makes
+Caddy 308 `http://www` → `https://www` first, and Google then selects
+`http://www.sadr3d.com/` as canonical and indexes neither URL.
+The apex must point at the VPS (`51.75.124.117`), not OVH parking
 (`213.186.33.5`), or HTTPS and the redirect never hit Caddy.
 
 ### 6. GitHub Actions secrets (Sphere repo)

@@ -24,8 +24,11 @@
 #   COG            → 30 days (replaced rarely; Range requests still work)
 
 # Temporary apex / www → Sphere until a real sadr3d.com home exists.
-# Preserve path + query; permanent (301) so browsers / Search Console cache it.
-sadr3d.com, www.sadr3d.com {
+# Schemes are explicit so every variant is one 301 to the canonical URL.
+# A bare host would first 308 http://www → https://www, and Google keeps
+# http://www.sadr3d.com/ as the canonical (then indexes nothing).
+# Preserve path + query.
+http://sadr3d.com, http://www.sadr3d.com, https://sadr3d.com, https://www.sadr3d.com {
 	redir https://sphere.sadr3d.com{uri} permanent
 }
 

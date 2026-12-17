@@ -8,6 +8,8 @@ type SpotSaveCardProps = {
   lon: number
   /** Let map clicks through so the pin can be relocated under the card. */
   mapPass?: boolean
+  /** What relocates the spot: a map click (globe) or the docked tripod (3D). */
+  moveWith?: 'map' | 'tripod'
   onNameChange: (name: string) => void
   onClose: () => void
   onSubmit: () => void
@@ -20,6 +22,7 @@ export function SpotSaveCard({
   lat,
   lon,
   mapPass = false,
+  moveWith = 'map',
   onNameChange,
   onClose,
   onSubmit,
@@ -32,9 +35,11 @@ export function SpotSaveCard({
   const intro =
     mode === 'save'
       ? t('spots.save.introSave')
-      : mapPass
-        ? t('spots.save.introEditMove')
-        : t('spots.save.introEdit')
+      : !mapPass
+        ? t('spots.save.introEdit')
+        : moveWith === 'tripod'
+          ? t('spots.save.introEditMoveTripod')
+          : t('spots.save.introEditMove')
 
   return (
     <div
@@ -109,9 +114,11 @@ export function SpotSaveCard({
                 <span className="spot-save-card__coordinates-hint">
                   {' '}
                   {t(
-                    isPhone
-                      ? 'spots.save.moveHintTouch'
-                      : 'spots.save.moveHint',
+                    moveWith === 'tripod'
+                      ? 'spots.save.moveHintTripod'
+                      : isPhone
+                        ? 'spots.save.moveHintTouch'
+                        : 'spots.save.moveHint',
                   )}
                 </span>
               ) : null}

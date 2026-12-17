@@ -6,6 +6,7 @@
 
 import type { StageProjection } from './stelProjector'
 import type { GroundPoint } from './landscapeTarget'
+import type { LightPollutionSample } from './lightPollution/types'
 
 export type ImmersiveViewSnapshot = {
   stripProjection?: import('./panoProjection').StripProjection
@@ -36,6 +37,16 @@ export type ImmersiveViewSnapshot = {
   teleportPending: boolean
   /** The terrain preview is enough to place the tripod. */
   canMoveTripod: boolean
+  /** Light pollution sampled at the region origin; null while it is (re)sampled. */
+  siteLight?: SiteLightPollution | null
+}
+
+export type SiteLightPollution = {
+  lat: number
+  lon: number
+  /** Observer ground elevation used for the sample (m MSL). */
+  elevM: number
+  sample: LightPollutionSample
 }
 
 export type TeleportOutcome = 'moved' | 'loading' | 'ignored'

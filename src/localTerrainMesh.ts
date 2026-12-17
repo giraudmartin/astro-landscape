@@ -3322,10 +3322,17 @@ export async function createLocalTerrainMesh(input: LocalTerrainInput): Promise<
   try {
     return await buildLocalTerrain(input, qualityPreset, sessionGen)
   } finally {
-    if (input.mobileTerrain && input.signal?.aborted && tileSession?.gen === sessionGen) {
-      pruneTileCachesToWorkingSet([], [])
+    if (input.signal?.aborted) {
+      // A build cut short (tripod moved again) only touched part of its
+      // footprint: pruning to it would drop the tiles the next spot reuses.
+      // Phones still free everything: memory wins over reuse there.
+      if (input.mobileTerrain && tileSession?.gen === sessionGen) {
+        pruneTileCachesToWorkingSet([], [])
+      }
+      if (tileSession?.gen === sessionGen) tileSession = null
+    } else {
+      commitTerrainTileSession(sessionGen)
     }
-    commitTerrainTileSession(sessionGen)
     releaseTerrainQualityPreset(qualityGen)
   }
 }

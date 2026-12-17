@@ -10,6 +10,7 @@ import {
   occlusionPadding,
   placeLabels,
   offsetLngLat,
+  nearestSnapTarget,
 } from '../immersiveMapDock'
 import {
   clampLargeWidthFrac,
@@ -217,5 +218,26 @@ describe('immersive map settings', () => {
     expect(nextPhoneMapMode('hidden')).toBe('large')
     expect(nextPhoneMapMode('mini')).toBe('large')
     expect(nextPhoneMapMode('large')).toBe('hidden')
+  })
+})
+
+describe('nearestSnapTarget', () => {
+  // 1 px per 1e-5 deg, origin at (0, 0).
+  const map = {
+    project: ([lon, lat]: [number, number]) => ({ x: lon * 1e5, y: -lat * 1e5 }),
+  } as Parameters<typeof nearestSnapTarget>[0]
+  const a = { lat: 0, lon: 0, name: 'A' }
+  const b = { lat: 0, lon: 0.0003, name: 'B' }
+
+  it('snaps a drop within the radius onto the saved spot', () => {
+    expect(nearestSnapTarget(map, [a, b], 10, 10, 22)).toBe(a)
+  })
+
+  it('keeps the free drop outside the radius', () => {
+    expect(nearestSnapTarget(map, [a, b], 15, 0, 10)).toBeNull()
+  })
+
+  it('picks the closest spot when two are in range', () => {
+    expect(nearestSnapTarget(map, [a, b], 20, 0, 22)).toBe(b)
   })
 })

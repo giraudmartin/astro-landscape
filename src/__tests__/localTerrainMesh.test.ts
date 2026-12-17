@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   clearParkedLocalTerrain,
   createFlatLocalTerrainMesh,
+  createLocalTerrainMesh,
   demZoomForDistance,
   elevationSamplersForTests,
   terrainZoomAtLatitude,
@@ -137,6 +138,29 @@ describe('terrain tile working set', () => {
     expect(terrainTileCacheKeysForTests()).toEqual({
       dem: [],
       esri: [],
+      decoded: [],
+    })
+  })
+
+  it('keeps the previous spot tiles when a build is superseded (desktop)', async () => {
+    seedTerrainTileCachesForTests({
+      dem: ['17/1/1', '12/0/0'],
+      esri: ['15/10/10'],
+    })
+    const abort = new AbortController()
+    abort.abort()
+    await expect(
+      createLocalTerrainMesh({
+        lat: 45.9,
+        lon: 6.9,
+        centerElevationM: 1000,
+        resolution: 8,
+        signal: abort.signal,
+      }),
+    ).rejects.toThrow()
+    expect(terrainTileCacheKeysForTests()).toEqual({
+      dem: ['12/0/0', '17/1/1'],
+      esri: ['15/10/10'],
       decoded: [],
     })
   })

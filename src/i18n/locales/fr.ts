@@ -539,6 +539,11 @@ export const fr = {
     sub: 'Clic droit pose le pin actif (vert) · clic sur un spot le rend actif · range-les dans des dossiers.',
     subTouch:
       'Appui long pose le pin actif (vert) · touche un spot pour l’activer · range-les dans des dossiers.',
+    subImmersive:
+      'Clic sur un spot pour y placer le trépied · le bouton spot de la carte enregistre le trépied · range-les dans des dossiers.',
+    subImmersiveTouch:
+      'Touche un spot pour y placer le trépied · le bouton spot de la carte enregistre le trépied · range-les dans des dossiers.',
+    savedToast: 'Spot « {name} » enregistré.',
     visibleCount: '· {n} visible(s)',
     countAria: '{n} spots',
     empty: 'Aucun spot enregistré.',
@@ -569,6 +574,9 @@ export const fr = {
       placeholder: 'Ex. Crête nord',
       moveHint: '· clic carte pour déplacer',
       moveHintTouch: '· touche la carte pour déplacer',
+      introEditMoveTripod:
+        'Renomme ce spot, déplace le trépied sur la carte pour le déplacer, ou supprime-le.',
+      moveHintTripod: '· déplace le trépied pour déplacer',
     },
     folder: {
       createTitle: 'Nouveau dossier',
@@ -825,8 +833,10 @@ export const fr = {
       hint: 'Clic droit pour placer le trépied · glisser le cône pour viser',
       hintTouch: 'Appui long pour placer le trépied · glisser le cône pour viser',
       dragTripod: 'Glisser pour déplacer le trépied',
+      dragOrTapTripod: 'Glisser pour déplacer · clic pour enregistrer le spot',
       waitForTerrain: 'Patientez, le terrain se charge…',
       dropTripod: 'Relâcher pour placer',
+      dropOnSpot: 'Relâcher sur « {name} »',
       dropFar: 'Relief à recharger',
       cancelDrop: 'Déplacement annulé',
       teleportLoading: 'Chargement du relief au point choisi',
@@ -855,6 +865,10 @@ export const fr = {
       legendRelief: 'Relief',
       legendTitle: 'Lever et coucher',
       legendOpen: 'Afficher lever et coucher',
+      bortleTitle: 'Bortle {n} · {label}',
+      bortleAria: 'Bortle {n} estimé au trépied : {label}. Ouvrir la carte de luminosité du ciel',
+      savedSpotEdit: 'Modifier « {name} »',
+      tripodMenu: 'Actions du trépied',
       legendCollapse: 'Réduire le tableau lever et coucher',
       legendKeyFlatRelief: '{flat} → {relief}',
       legendNow: 'Maintenant',

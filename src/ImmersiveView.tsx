@@ -92,6 +92,7 @@ import {
   getImmersiveCommands,
   registerImmersiveCommands,
   type ImmersiveViewSnapshot,
+  type SiteLightPollution,
   type TeleportOutcome,
 } from './immersiveViewBridge'
 import { computeHorizonProfile, horizonAltitudeAt } from './terrainHorizonProfile'
@@ -891,6 +892,8 @@ export function ImmersiveView({
   )
   /** Estimated class for this site. Null until the VIIRS sample returns. */
   const [siteBortle, setSiteBortle] = useState<number | null>(null)
+  /** Region the Bortle was sampled for: a tripod move resamples it. */
+  const [bortleSiteKey, setBortleSiteKey] = useState<string | null>(null)
   /** True after the airglow slider moves on the current site. */
   const [airglowUserAdjusted, setAirglowUserAdjusted] = useState(false)
   const siteBortleRef = useRef<number | null>(null)
@@ -901,7 +904,7 @@ export function ImmersiveView({
     airglowUserAdjusted,
   )
   /** Bortle 5+ is suburban or brighter: warn, do not change the pollution look. */
-  const plSiteKey = `${lat.toFixed(3)},${lon.toFixed(3)}`
+  const plSiteKey = bortleSiteKey ?? `${lat.toFixed(3)},${lon.toFixed(3)}`
   const [plNoticeDismissed, setPlNoticeDismissed] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
@@ -977,6 +980,7 @@ export function ImmersiveView({
     siteBortleRef.current = null
     airglowUserAdjustedRef.current = false
     setSiteBortle(null)
+    setBortleSiteKey(null)
     setAirglowUserAdjusted(false)
   }, [lat, lon])
   const [airglowHue, setAirglowHue] = useState(() =>
@@ -2258,16 +2262,24 @@ export function ImmersiveView({
 
     // Bortle + directional PL dome (sample rings → azimuth texture).
     let profileGeneration = 0
+    /** Origin the current `siteLight` was sampled for (map dock Bortle). */
+    let bortleSite: typeof origin | null = null
+    let siteLight: SiteLightPollution | null = null
     const refreshSiteLight = () => {
       const site = origin
       const generation = ++profileGeneration
+      const elevM = sceneGroundElevM
       setProfileLoading(true)
       void sampleLightPollution(site.lat, site.lon, {
-        observerElevM: sceneGroundElevM,
+        observerElevM: elevM,
       }).then((sample) => {
         if (disposed || site !== origin || !sample) return
+        bortleSite = site
+        siteLight = { lat: site.lat, lon: site.lon, elevM, sample }
         siteBortleRef.current = sample.bortle
         setSiteBortle(sample.bortle)
+        setBortleSiteKey(`${site.lat.toFixed(3)},${site.lon.toFixed(3)}`)
+        publishViewRef.current()
         lightPollutionBortleFactorRef.current = bortlePollutionFactor(
           sample.bortle,
         )
@@ -2412,6 +2424,26 @@ export function ImmersiveView({
     // horizon ahead is sharp.
     let preparing = false
     let building: LocalTerrainHandle | null = null
+    /**
+     * Foreground terrain build (first load or region reload). Moving the
+     * tripod again aborts it, so its late callbacks must never mount.
+     */
+    let terrainBuild: AbortController | null = null
+    const startTerrainBuild = () => {
+      terrainBuild?.abort()
+      const build = new AbortController()
+      terrainBuild = build
+      const onSceneAbort = () => build.abort()
+      sceneLoads.signal.addEventListener('abort', onSceneAbort, { once: true })
+      return {
+        signal: build.signal,
+        current: () => terrainBuild === build,
+        finish: () => {
+          sceneLoads.signal.removeEventListener('abort', onSceneAbort)
+          if (terrainBuild === build) terrainBuild = null
+        },
+      }
+    }
     const siteAt = (x: number, z: number) => ({
       lat: Math.max(-85, Math.min(85, origin.lat - z / 111320)),
       lon: ((origin.lon + x / (111320 * Math.cos(origin.lat * Math.PI / 180)) + 540) % 360) - 180,
@@ -2668,7 +2700,7 @@ export function ImmersiveView({
 
     /** Classic region reload centered on the eye, behind the loader. */
     const reloadRegionHere = (elevation: number) => {
-      if (!activeTerrain) return
+      if (!activeTerrain && !terrainBuild) return
       const { x, z } = camera.position
       const nextSite = siteAt(x, z)
       // Free the outgoing region before building the next one: two DEM scenes
@@ -2678,7 +2710,9 @@ export function ImmersiveView({
       groundElevMslAt = null
       landscapeMats = []
       landscapeMat = null
-      activeTerrain.dispose()
+      if (building && building !== activeTerrain) building.dispose()
+      building = null
+      activeTerrain?.dispose()
       activeTerrain = null
       terrainNearObj = null
       terrainFarObj = null
@@ -2702,6 +2736,7 @@ export function ImmersiveView({
         settle(createFlatLocalTerrainMesh({ centerElevationM: elevation }))
         return
       }
+      const build = startTerrainBuild()
       preparing = true
       terrainUnlockedRef.current = false
       setTerrainUnlocked(false)
@@ -2719,16 +2754,16 @@ export function ImmersiveView({
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
       })
       void afterPaint.then(() => {
-        sceneLoads.signal.throwIfAborted()
+        build.signal.throwIfAborted()
         return createLocalTerrainMesh({
           ...nextSite,
           centerElevationM: elevation,
           radiusM: NEAR_TERRAIN_RADIUS_M,
           quality: terrainQuality,
           mobileTerrain,
-          signal: sceneLoads.signal,
+          signal: build.signal,
           onProgress: ({ phase, progress, cacheHitRatio }) => {
-            if (disposed) return
+            if (disposed || !build.current()) return
             setTerrainPhase(phase)
             setTerrainProgress(progress)
             if (cacheHitRatio != null && cacheHitRatio >= 0.7) {
@@ -2736,7 +2771,7 @@ export function ImmersiveView({
             }
           },
           onPreview: terrain => {
-            if (disposed) {
+            if (disposed || !build.current()) {
               terrain.dispose()
               return
             }
@@ -2744,20 +2779,25 @@ export function ImmersiveView({
             settle(terrain)
             wakeRenderLoopRef.current()
           },
-          onUpgrade: mountTerrain,
+          onUpgrade: terrain => {
+            if (build.current()) mountTerrain(terrain)
+          },
         })
       }).then(terrain => {
-        if (disposed) {
+        if (disposed || !build.current()) {
           terrain.dispose()
           return
         }
         if (terrain === building) mountTerrain(terrain)
         else settle(terrain)
       }).catch((error: unknown) => {
-        if (disposed) return
+        if (disposed || !build.current()) return
         console.error('[terrain:walking]', error)
         setSceneFailure('loadFailed')
       }).finally(() => {
+        const current = build.current()
+        build.finish()
+        if (!current) return
         preparing = false
         building = null
         if (!disposed) {
@@ -2822,7 +2862,7 @@ export function ImmersiveView({
     let publishTimer = 0
     let lastPublishAt = 0
     let lastPublishKey = ''
-    const canMoveTripod = () => !disposed && !preparing && !!activeTerrain
+    const canMoveTripod = () => !disposed && (!!activeTerrain || !!terrainBuild)
     const publishViewNow = () => {
       publishTimer = 0
       if (disposed || !activeRef.current) return
@@ -2852,6 +2892,7 @@ export function ImmersiveView({
         nearRadiusM: NEAR_TERRAIN_RADIUS_M,
         teleportPending: preparing,
         canMoveTripod: canMoveTripod(),
+        siteLight: bortleSite === origin ? siteLight : null,
       }
       const key = [
         snap.lat.toFixed(6),
@@ -2872,6 +2913,7 @@ export function ImmersiveView({
         snap.regionLon,
         snap.teleportPending,
         snap.canMoveTripod,
+        snap.siteLight ? `${snap.siteLight.lat},${snap.siteLight.lon},${snap.siteLight.sample.bortle}` : '',
         activeTerrain?.ready,
       ].join('|')
       if (key === lastPublishKey) return
@@ -2899,9 +2941,10 @@ export function ImmersiveView({
      * loader. Silent region preload stays for walking only — a user click
      * must not look idle for several seconds with only a map pill.
      *
-     * Gate on `activeTerrain` only (not `.ready`): the preview is already
-     * explorable and the dock is live; requiring full refine made "Go there"
-     * no-op (dialog closed, pin stuck) until far rings finished.
+     * Never gated on `.ready`: requiring full refine made "Go there" no-op
+     * (dialog closed, pin stuck) until far rings finished. A drop while a
+     * build is still running walks inside its preview when one is up, and
+     * otherwise restarts the build at the new spot.
      */
     const teleportTo = (lat: number, lon: number): TeleportOutcome => {
       if (!canMoveTripod()) return 'ignored'
@@ -2909,7 +2952,7 @@ export function ImmersiveView({
       const dLon = ((((lon - origin.lon) % 360) + 540) % 360) - 180
       const x = dLon * 111320 * Math.cos((origin.lat * Math.PI) / 180)
       const z = -(Math.max(-85, Math.min(85, lat)) - origin.lat) * 111320
-      if (Math.hypot(x, z) < TRAVEL_RELOAD_RADIUS_M) {
+      if (activeTerrain && Math.hypot(x, z) < TRAVEL_RELOAD_RADIUS_M) {
         placeEye(x, z)
         updateWalkingRegion()
         const site = siteAt(camera.position.x, camera.position.z)
@@ -3015,6 +3058,7 @@ export function ImmersiveView({
         // Restart the loader Mo counter for this quality rebuild.
         netBytesBaseRef.current = getNetworkBytesTotal()
         setNetBytes(0)
+        const build = startTerrainBuild()
         void createLocalTerrainMesh({
           lat: origin.lat,
           lon: origin.lon,
@@ -3022,11 +3066,16 @@ export function ImmersiveView({
           radiusM: NEAR_TERRAIN_RADIUS_M,
           quality: terrainQuality,
           mobileTerrain,
-          signal: sceneLoads.signal,
-          onPreview: (terrain) => mountTerrain(terrain),
-          onUpgrade: (terrain) => mountTerrain(terrain),
+          signal: build.signal,
+          onPreview: (terrain) => {
+            if (build.current()) mountTerrain(terrain)
+            else terrain.dispose()
+          },
+          onUpgrade: (terrain) => {
+            if (build.current()) mountTerrain(terrain)
+          },
           onProgress: ({ phase, progress, cacheHitRatio }) => {
-            if (disposed) return
+            if (disposed || !build.current()) return
             setTerrainPhase(phase)
             setTerrainProgress(progress)
             if (cacheHitRatio != null && cacheHitRatio >= 0.7) {
@@ -3042,6 +3091,10 @@ export function ImmersiveView({
           },
         })
           .then((terrain) => {
+            if (!build.current()) {
+              terrain.dispose()
+              return
+            }
             if (disposed) {
               releaseTerrain(terrain)
               return
@@ -3049,7 +3102,7 @@ export function ImmersiveView({
             mountTerrain(terrain)
           })
           .catch((err: unknown) => {
-            if (!disposed) {
+            if (!disposed && build.current()) {
               console.error('[terrain]', err)
               setSceneFailure('loadFailed')
               terrainUnlockedRef.current = false
@@ -3059,6 +3112,7 @@ export function ImmersiveView({
               setLoaderVisible(false)
             }
           })
+          .finally(build.finish)
       }
     }
 

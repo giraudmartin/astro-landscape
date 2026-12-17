@@ -1,0 +1,91 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  getImmersiveView,
+  subscribeImmersiveView,
+  type ImmersiveViewSnapshot,
+} from './immersiveViewBridge'
+import type { PersonalSpot } from './personalSpots'
+
+/**
+ * Share links round the tripod to 1e-5 deg (about 1 m), so a reloaded 3D view
+ * sits next to its saved spot, not on it. Within this radius it is the same spot.
+ */
+export const SAME_SPOT_M = 3
+
+const M_PER_DEG = 111_320
+
+export function savedSpotAt(
+  spots: readonly PersonalSpot[],
+  lat: number,
+  lon: number,
+): PersonalSpot | null {
+  const cosLat = Math.cos((lat * Math.PI) / 180)
+  let best: PersonalSpot | null = null
+  let bestM = SAME_SPOT_M
+  for (const row of spots) {
+    const dy = (row.lat - lat) * M_PER_DEG
+    const dx = (row.lon - lon) * M_PER_DEG * cosLat
+    const d = Math.hypot(dx, dy)
+    if (d <= bestM) {
+      best = row
+      bestM = d
+    }
+  }
+  return best
+}
+
+/** Live tripod lat / lon while `enabled` (spot relocation readout). */
+export function useTripodPosition(enabled: boolean): { lat: number; lon: number } | null {
+  const [pos, setPos] = useState<{ lat: number; lon: number } | null>(null)
+
+  useEffect(() => {
+    if (!enabled) {
+      setPos(null)
+      return
+    }
+    const sync = (view: ImmersiveViewSnapshot | null) => {
+      setPos((prev) => {
+        if (!view) return null
+        if (prev && Math.abs(prev.lat - view.lat) < 1e-7 && Math.abs(prev.lon - view.lon) < 1e-7) {
+          return prev
+        }
+        return { lat: view.lat, lon: view.lon }
+      })
+    }
+    sync(getImmersiveView())
+    return subscribeImmersiveView(sync)
+  }, [enabled])
+
+  return pos
+}
+
+/**
+ * Saved spot under the immersive tripod, or null. The bridge publishes at up
+ * to 10 Hz while walking; state only changes when the match itself changes.
+ */
+export function useTripodSavedSpot(
+  spots: readonly PersonalSpot[],
+  enabled: boolean,
+): PersonalSpot | null {
+  const spotsRef = useRef(spots)
+  spotsRef.current = spots
+  const [matchId, setMatchId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!enabled) {
+      setMatchId(null)
+      return
+    }
+    const sync = (view: ImmersiveViewSnapshot | null) => {
+      const id = view ? (savedSpotAt(spotsRef.current, view.lat, view.lon)?.id ?? null) : null
+      setMatchId((prev) => (prev === id ? prev : id))
+    }
+    sync(getImmersiveView())
+    return subscribeImmersiveView(sync)
+  }, [enabled, spots])
+
+  return useMemo(
+    () => (matchId ? (spots.find((row) => row.id === matchId) ?? null) : null),
+    [matchId, spots],
+  )
+}

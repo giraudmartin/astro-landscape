@@ -62,7 +62,11 @@ export type ImmersiveMapDockOptions = {
   onExpandRequest: () => void
   /** Shared by right-click, long press and tripod drop. App confirms distant moves. */
   onPlaceRequest: (lat: number, lon: number, distanceFromRegionM: number) => void
+  /** Saved spots drawn on the large / half map: a tripod dropped near one lands on it. */
+  snapTargets?: () => readonly TripodSnapTarget[]
 }
+
+export type TripodSnapTarget = { lat: number; lon: number; name: string }
 
 export type ImmersiveMapDockHandle = {
   setLayout: (layout: MapDockLayout) => void
@@ -77,6 +81,16 @@ export type ImmersiveMapDockHandle = {
 let dockRecenterHandler: (() => void) | null = null
 export function requestMapDockRecenter(): void {
   dockRecenterHandler?.()
+}
+
+/** Plain tap on the tripod pin (large / half): the chrome opens the tripod menu. */
+type TripodTapListener = (anchor: DOMRect) => void
+const tripodTapListeners = new Set<TripodTapListener>()
+export function subscribeTripodTap(fn: TripodTapListener): () => void {
+  tripodTapListeners.add(fn)
+  return () => {
+    tripodTapListeners.delete(fn)
+  }
 }
 
 const SRC_TERRAIN = 'astro-dock-terrain-limit'
@@ -133,6 +147,15 @@ const DOCK_MAX_ZOOM = 20
 const ZOOM_MINI_MAX = DOCK_MAX_ZOOM
 /** Tripod outside this inner box (fraction of each side) ? gentle recenter. */
 const FOLLOW_MARGIN = 0.22
+/** Tripod drag: the map scrolls once the pin is this close to a visible edge. */
+const DRAG_PAN_EDGE_PX = 44
+/** Scroll speed with the pin one edge band past the visible map. */
+const DRAG_PAN_SPEED_PX_PER_MS = 0.7
+/** The dragged pin never leaves the visible map by more than this. */
+const DRAG_PIN_INSET_PX = 6
+/** Screen radius around a saved spot marker that snaps a tripod drop onto it. */
+const TRIPOD_SNAP_PX = 22
+const TRIPOD_SNAP_COARSE_PX = 32
 /** Chrome may claim at most this share of each map axis as camera padding. */
 const MAX_PADDING_FRAC = 0.6
 /** Immersive chrome drawn over the large / half map (full-screen layout). */
@@ -324,12 +347,38 @@ export function distanceM(
   return Math.hypot(dx, dy)
 }
 
+/** Closest target within the snap radius of a map-container point, or null. */
+export function nearestSnapTarget(
+  map: Pick<MapLibreMap, 'project'>,
+  targets: readonly TripodSnapTarget[],
+  x: number,
+  y: number,
+  radiusPx = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+    ? TRIPOD_SNAP_COARSE_PX
+    : TRIPOD_SNAP_PX,
+): TripodSnapTarget | null {
+  let best: TripodSnapTarget | null = null
+  let bestPx = radiusPx
+  for (const target of targets) {
+    const p = map.project([target.lon, target.lat])
+    const d = Math.hypot(p.x - x, p.y - y)
+    if (d <= bestPx) {
+      best = target
+      bestPx = d
+    }
+  }
+  return best
+}
+
 /** Preview on the map only. Commit the 3D observer once, on a valid drop. */
 function createTripodHandle(
   map: MapLibreMap,
   getView: () => ImmersiveViewSnapshot | null,
   place: ImmersiveMapDockOptions['onPlaceRequest'],
   previewPosition: (point: { lat: number; lon: number } | null) => void,
+  /** Tap menu; unavailable in the mini, which keeps its expand-on-click. */
+  tapMenu: { available: () => boolean; open: (anchor: DOMRect) => void },
+  snapTargets: () => readonly TripodSnapTarget[],
 ) {
   const el = document.createElement('div')
   el.className = 'map-dock-marker map-tripod-handle'
@@ -340,14 +389,36 @@ function createTripodHandle(
   const label = document.createElement('span')
   preview.append(label)
   let frame = 0
-  let start: { id: number; x: number; y: number } | null = null
+  let panFrame = 0
+  let panAt = 0
+  /** Pointer and pin (pointer + grab offset) in client pixels. */
+  let start: { id: number; x: number; y: number; grabX: number; grabY: number } | null = null
+  let pointer: { x: number; y: number } | null = null
   let dragged = false
+
+  /** Map area the chrome leaves visible (camera padding), in client pixels. */
+  const dragZone = () => {
+    const box = map.getContainer().getBoundingClientRect()
+    const pad = { ...ZERO_PADDING, ...map.getPadding() }
+    const zone = {
+      left: box.left + pad.left,
+      top: box.top + pad.top,
+      right: box.right - pad.right,
+      bottom: box.bottom - pad.bottom,
+    }
+    const usable = zone.right - zone.left > 4 * DRAG_PIN_INSET_PX && zone.bottom - zone.top > 4 * DRAG_PIN_INSET_PX
+    return { box, zone: usable ? zone : { left: box.left, top: box.top, right: box.right, bottom: box.bottom } }
+  }
 
   const cancel = () => {
     if (!start) return
     start = null
+    pointer = null
     cancelAnimationFrame(frame)
     frame = 0
+    cancelAnimationFrame(panFrame)
+    panFrame = 0
+    panAt = 0
     previewPosition(null)
     preview.remove()
     el.classList.remove('is-moving')
@@ -363,24 +434,23 @@ function createTripodHandle(
     dragged = true
     cancel()
   }
-  const update = (event: PointerEvent) => {
+  const update = () => {
     const view = getView()
-    if (!start || !view?.canMoveTripod) return
-    const dx = event.clientX - start.x
-    const dy = event.clientY - start.y
-    const length = Math.hypot(dx, dy)
-    if (!dragged && length < 5) return
+    if (!start || !pointer || !view?.canMoveTripod) return
+    if (!dragged && Math.hypot(pointer.x - start.x, pointer.y - start.y) < 5) return
     dragged = true
     if (!preview.isConnected) container.append(preview)
     const origin = map.project([view.lon, view.lat])
-    // Preserve the grab offset so a finger near the edge doesn't shift the pin.
-    const x = origin.x + dx
-    const y = origin.y + dy
+    const { box, zone } = dragZone()
+    // Grab offset kept, pin held inside the visible map while it scrolls.
+    const x = Math.min(zone.right - DRAG_PIN_INSET_PX, Math.max(zone.left + DRAG_PIN_INSET_PX, pointer.x + start.grabX)) - box.left
+    const y = Math.min(zone.bottom - DRAG_PIN_INSET_PX, Math.max(zone.top + DRAG_PIN_INSET_PX, pointer.y + start.grabY)) - box.top
     const w = map.getContainer().clientWidth
     const h = map.getContainer().clientHeight
-    const overMap = container.contains(document.elementFromPoint(event.clientX, event.clientY))
-    const valid = overMap && x >= 0 && x < w && y >= 0 && y < h && length >= 5
-    const { lat, lng } = map.unproject([x, y]).wrap()
+    const snap = nearestSnapTarget(map, snapTargets(), x, y)
+    const at = snap ? map.project([snap.lon, snap.lat]) : { x, y }
+    const valid = Math.hypot(at.x - origin.x, at.y - origin.y) >= 5
+    const { lat, lng } = snap ? { lat: snap.lat, lng: snap.lon } : map.unproject([x, y]).wrap()
     const regionM = distanceM(view.regionLat, view.regionLon, lat, lng)
     const far = regionM > view.nearRadiusM
     const meters = distanceM(view.lat, view.lon, lat, lng)
@@ -395,7 +465,9 @@ function createTripodHandle(
     label.style.left = (w - labelWidth) / 2 + 'px'
     label.style.top = (y < 110 ? h - 38 : 32) + 'px'
     label.textContent = valid
-      ? distance + ' · ' + t(far ? 'immersive.mapDock.dropFar' : 'immersive.mapDock.dropTripod')
+      ? distance + ' · ' + (snap
+        ? t('immersive.mapDock.dropOnSpot', { name: snap.name })
+        : t(far ? 'immersive.mapDock.dropFar' : 'immersive.mapDock.dropTripod'))
       : t('immersive.mapDock.cancelDrop')
     if (valid) return { lat, lng, regionM }
   }
@@ -407,20 +479,63 @@ function createTripodHandle(
     event.stopPropagation()
   }
   el.onclick = (event) => {
-    if (dragged) event.stopPropagation() // A plain tap still expands the mini.
+    if (dragged) {
+      event.stopPropagation() // A plain tap still expands the mini.
+    } else if (tapMenu.available()) {
+      event.stopPropagation()
+      tapMenu.open(el.getBoundingClientRect())
+    }
   }
   const syncHint = () => {
     const ready = getView()?.canMoveTripod
     el.classList.toggle('is-loading', !ready)
-    el.dataset.hint = ready ? t('immersive.mapDock.dragTripod') : t('immersive.mapDock.waitForTerrain')
+    el.dataset.hint = !ready
+      ? t('immersive.mapDock.waitForTerrain')
+      : t(tapMenu.available() ? 'immersive.mapDock.dragOrTapTripod' : 'immersive.mapDock.dragTripod')
   }
   el.onpointerenter = syncHint
+  const showPreview = () => {
+    const drop = update()
+    previewPosition(drop ? { lat: drop.lat, lon: drop.lng } : null)
+  }
+  /** Scroll the map while the pin is near or past an edge of the visible map. */
+  const panStep = (now: number) => {
+    panFrame = 0
+    if (!start || !pointer || !dragged) return
+    const { zone } = dragZone()
+    const edge = Math.max(16, Math.min(DRAG_PAN_EDGE_PX, (zone.right - zone.left) / 5, (zone.bottom - zone.top) / 5))
+    const push = (p: number, lo: number, hi: number) => {
+      const depth = p < lo + edge ? p - (lo + edge) : p > hi - edge ? p - (hi - edge) : 0
+      return Math.max(-1, Math.min(1, depth / (2 * edge)))
+    }
+    const vx = push(pointer.x + start.grabX, zone.left, zone.right)
+    const vy = push(pointer.y + start.grabY, zone.top, zone.bottom)
+    if (!vx && !vy) {
+      panAt = 0
+      return
+    }
+    const dt = panAt ? Math.min(48, now - panAt) : 16
+    panAt = now
+    map.panBy([vx * DRAG_PAN_SPEED_PX_PER_MS * dt, vy * DRAG_PAN_SPEED_PX_PER_MS * dt], { duration: 0 })
+    showPreview()
+    panFrame = requestAnimationFrame(panStep)
+  }
   el.onpointerdown = (event) => {
     if (!event.isPrimary || event.button !== 0) return
     dragged = false
-    if (!getView()?.canMoveTripod) return
+    const view = getView()
+    if (!view?.canMoveTripod) return
     map.stop()
-    start = { id: event.pointerId, x: event.clientX, y: event.clientY }
+    const box = map.getContainer().getBoundingClientRect()
+    const tripod = map.project([view.lon, view.lat])
+    start = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      grabX: box.left + tripod.x - event.clientX,
+      grabY: box.top + tripod.y - event.clientY,
+    }
+    pointer = { x: event.clientX, y: event.clientY }
     el.setPointerCapture(event.pointerId)
     el.classList.add('is-moving')
     window.addEventListener('keydown', onKey, true)
@@ -428,16 +543,18 @@ function createTripodHandle(
   }
   el.onpointermove = (event) => {
     if (event.pointerId !== start?.id) return
+    pointer = { x: event.clientX, y: event.clientY }
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => {
       frame = 0
-      const drop = update(event)
-      previewPosition(drop ? { lat: drop.lat, lon: drop.lng } : null)
+      showPreview()
+      if (!panFrame) panFrame = requestAnimationFrame(panStep)
     })
   }
   el.onpointerup = (event) => {
     if (event.pointerId !== start?.id) return
-    const drop = update(event)
+    pointer = { x: event.clientX, y: event.clientY }
+    const drop = update()
     cancel()
     if (drop) place(drop.lat, drop.lng, drop.regionM)
   }
@@ -782,12 +899,24 @@ export function attachImmersiveMapDock(
     dragSky = dragPoint ? sky?.previewAt?.(dragPoint.lat, dragPoint.lon) : undefined
   }
   const overlayView = () => lastView && dragPoint ? { ...lastView, ...dragPoint } : lastView
-  const tripodHandle = createTripodHandle(map, () => lastView, opts.onPlaceRequest, (point) => {
-    if (!point && !dragPoint) return
-    dragPoint = point
-    refreshDragSky()
-    if (!destroyed) drawOverlays()
-  })
+  const tripodHandle = createTripodHandle(
+    map,
+    () => lastView,
+    opts.onPlaceRequest,
+    (point) => {
+      if (!point && !dragPoint) return
+      dragPoint = point
+      refreshDragSky()
+      if (!destroyed) drawOverlays()
+    },
+    {
+      available: () => active && layout !== 'mini' && tripodTapListeners.size > 0,
+      open: (anchor) => {
+        for (const fn of tripodTapListeners) fn(anchor)
+      },
+    },
+    () => (layout !== 'mini' ? (opts.snapTargets?.() ?? []) : []),
+  )
   let sky: DockSkyOverlay | null = null
   const pin = document.createElement('button')
   pin.type = 'button'

@@ -350,10 +350,32 @@ body:has(.immersive--tlapse-playing) .map-host.is-docked--mini {
   visibility: hidden;
 }
 
-.map-host.is-docked .maplibregl-marker:not(.map-dock-marker),
+.map-host.is-docked .maplibregl-marker:not(.map-dock-marker, .personal-spot-marker),
+.map-host.is-docked--mini .personal-spot-marker,
 .map-host.is-docked .maplibregl-popup,
 .map-host.is-docked .settings-anchor {
   display: none;
+}
+
+/* Large / half dock: saved spots stay visible (no duplicates), smaller, under the tripod. */
+.map-host.is-docked .personal-spot-marker {
+  z-index: 1;
+}
+
+.map-host.is-docked .personal-spot-marker:not(.personal-spot-marker--cluster) .personal-spot-marker__center {
+  width: 32px;
+  height: 32px;
+  border-width: 2px;
+}
+
+.map-host.is-docked .personal-spot-marker__pin svg,
+.map-host.is-docked .personal-spot-marker__camera svg {
+  width: 14px;
+  height: 14px;
+}
+
+.map-host.is-docked .personal-spot-marker__label {
+  top: calc(50% + 19px);
 }
 
 .landscape-menu {
@@ -1460,12 +1482,158 @@ html.map-dock-half .map-dock-sky-legend {
   color: var(--ui-text-faint);
 }
 
-/* Bottom-left info control (opens rise/set legend). */
+/* Bottom-left corner: site Bortle chip above the info control (rise/set legend). */
 .map-dock-info {
   position: fixed;
   z-index: 10;
   left: 10px;
   bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+
+/* Square badge, same footprint as the info button (globe card badge look). */
+.map-dock-info__bortle {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: var(--vf-chrome-control-h);
+  height: var(--vf-chrome-control-h);
+  margin: 0;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--bortle-tone) 42%, transparent);
+  border-radius: 12px;
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--bortle-tone) 16%, transparent),
+      color-mix(in srgb, var(--bortle-tone) 16%, transparent)
+    ),
+    var(--vf-chrome-bg);
+  color: var(--bortle-tone);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: var(--vf-chrome-inset);
+  backdrop-filter: var(--vf-chrome-blur);
+  -webkit-backdrop-filter: var(--vf-chrome-blur);
+  pointer-events: auto;
+}
+
+.map-dock-info__bortle-value {
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-dock-info__bortle:hover {
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--bortle-tone) 28%, transparent),
+      color-mix(in srgb, var(--bortle-tone) 28%, transparent)
+    ),
+    var(--vf-chrome-bg-hover);
+}
+
+/* Mini: inside the mini map's bottom-left corner (insets mirror `.map-host.is-docked`). */
+.map-dock-info--mini {
+  --map-mini-inset: max(24px, env(safe-area-inset-left, 0px), env(safe-area-inset-bottom, 0px));
+  z-index: 33;
+  left: calc(var(--map-mini-inset) + 8px);
+  bottom: calc(var(--map-mini-inset) + 8px);
+  flex-direction: row;
+  align-items: flex-end;
+}
+
+.map-dock-info--mini .map-dock-info__bortle,
+.map-dock-info--mini .map-dock-info__btn {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 10px;
+}
+
+.map-dock-info__save.is-saved {
+  color: var(--ui-primary);
+}
+
+/* Tap on the tripod pin (large / half): same glass as the dock toolbar. */
+.map-dock-tripod-menu {
+  position: fixed;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--ov-stroke);
+  border-radius: 12px;
+  background: var(--vf-chrome-bg);
+  box-shadow: var(--vf-chrome-inset), 0 10px 26px rgba(0, 0, 0, 0.45);
+  backdrop-filter: var(--vf-chrome-blur);
+  -webkit-backdrop-filter: var(--vf-chrome-blur);
+}
+
+.map-dock-tripod-menu__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  max-width: min(280px, calc(100vw - 32px));
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #e8f5ee;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-dock-tripod-menu__item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-dock-tripod-menu__item svg {
+  flex-shrink: 0;
+}
+
+.map-dock-tripod-menu__item:hover {
+  background: var(--vf-chrome-bg-hover);
+}
+
+.map-dock-tripod-menu__item:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+}
+
+@media (max-width: 720px) {
+  .map-dock-tripod-menu__item {
+    min-height: 44px;
+  }
+}
+
+.map-dock-info--mini .map-dock-info__bortle-value {
+  font-size: 18px;
+}
+
+body:has(.immersive--tlapse-playing) .map-dock-info--mini {
+  visibility: hidden;
+}
+
+.map-dock-info__bortle:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: var(--ui-focus-ring-offset);
+}
+
+.map-dock-info__btn {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -1489,16 +1657,16 @@ html.map-dock-half .map-dock-sky-legend {
   pointer-events: auto;
 }
 
-.map-dock-info svg {
+.map-dock-info__btn svg {
   display: block;
   flex-shrink: 0;
 }
 
-.map-dock-info:hover {
+.map-dock-info__btn:hover {
   background: var(--vf-chrome-bg-hover);
 }
 
-.map-dock-info:focus-visible {
+.map-dock-info__btn:focus-visible {
   outline: 2px solid var(--ui-focus-ring);
   outline-offset: var(--ui-focus-ring-offset);
 }
@@ -1533,7 +1701,7 @@ html.map-dock-half .map-dock-info {
     );
   }
 
-  .map-dock-info {
+  .map-dock-info:not(.map-dock-info--mini) {
     left: 8px;
     bottom: max(10px, env(safe-area-inset-bottom, 0px));
   }
@@ -2914,7 +3082,9 @@ html.is-rail-resizing .map-dock-separator::before {
     padding: 0.35rem 0.55rem;
   }
 
+  /* Stacked rows must keep their height; the panel scrolls instead of squeezing them. */
   .sky-brightness-panel__workspace {
+    flex: 0 0 auto;
     grid-template-columns: 1fr;
     padding: 0.85rem;
     gap: 1.1rem;
@@ -5723,11 +5893,31 @@ html.is-rail-resizing .rail-resize-handle::after {
   line-height: 0;
 }
 
-.personal-spot-marker__pin svg {
+.personal-spot-marker__pin svg,
+.personal-spot-marker__camera svg {
   display: block;
   width: 17px;
   height: 17px;
   stroke-width: 2;
+}
+
+.personal-spot-marker__camera {
+  display: none;
+  place-items: center;
+  line-height: 0;
+}
+
+/* Same look as the globe's working pin: green camera. */
+.personal-spot-marker--active .personal-spot-marker__center {
+  background-color: var(--ui-primary);
+}
+
+.personal-spot-marker--active .personal-spot-marker__pin {
+  display: none;
+}
+
+.personal-spot-marker--active .personal-spot-marker__camera {
+  display: grid;
 }
 
 .personal-spot-marker--cluster {
@@ -15048,6 +15238,13 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
    same layer, under the panel, while one is open. */
 .app-toast-region.is-below-panel {
   z-index: 12;
+}
+
+/* Phone rails and the spot card are bottom sheets: keep the toast off them. */
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+  body:has(.my-spots-rail, .framings-rail, .my-events-rail, .spot-save-card) .app-toast-region {
+    visibility: hidden;
+  }
 }
 
 .app-toast-slot {

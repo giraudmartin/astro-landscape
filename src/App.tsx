@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { track } from './analytics/umami'
+import { pushToast } from './toastStore'
 import { parseSkyPoint } from './celestialObjects/skyPick'
 import { loadCelestialCatalog, SOLAR_SYSTEM_OBJECTS, type CelestialObject } from './celestialObjects'
 import {
@@ -140,6 +141,7 @@ import {
   getImmersiveCommands,
   getImmersiveView,
 } from './immersiveViewBridge'
+import { savedSpotAt, useTripodPosition, useTripodSavedSpot } from './useTripodSavedSpot'
 import './App.css'
 import './timelineCalendar.css'
 
@@ -378,6 +380,8 @@ export default function App() {
   const [editingName, setEditingName] = useState('')
   /** Snapshot used to restore the pin / list if the edit dialog is cancelled. */
   const editingOriginRef = useRef<PersonalSpot | null>(null)
+  /** 3D edit of the spot under the tripod: moving the tripod moves the spot. */
+  const [editMovesWithTripod, setEditMovesWithTripod] = useState(false)
   const [folderDialog, setFolderDialog] = useState<{
     mode: 'create' | 'edit'
     folder: PersonalSpotFolder | null
@@ -739,6 +743,7 @@ export default function App() {
     setEditingSpot(null)
     setEditingName('')
     setPersonalSpotPicking(false)
+    setEditMovesWithTripod(false)
     if (!origin) return
     setSpot({
       lat: origin.lat,
@@ -764,6 +769,7 @@ export default function App() {
 
   const openEditDialog = useCallback((saved: PersonalSpot) => {
     setPendingSave(null)
+    setEditMovesWithTripod(false)
     editingOriginRef.current = saved
     setEditingSpot(saved)
     setEditingName(saved.name)
@@ -863,6 +869,15 @@ export default function App() {
     openEditDialog,
   ])
 
+  /** My spots rail in 3D, with `id` selected; it shares the rail slot with framings and alignment. */
+  const showSpotInImmersiveRail = useCallback((id: string) => {
+    setSelectedPersonalSpotId(id)
+    setFramingsOpen(false)
+    setFramingsEditor(null)
+    setAlignmentOpen(false)
+    setMySpotsOpen(true)
+  }, [])
+
   const commitPendingSave = useCallback(() => {
     if (!pendingSave) return
     const saved = createPersonalSpot({
@@ -879,22 +894,51 @@ export default function App() {
     track('spot_save')
     setPendingSave(null)
     setPendingSaveName('')
+    if (mode === 'ground') {
+      // Stay in 3D: selectPersonalSpot would leave for the globe, and the rail
+      // would cover the map that now shows the new spot.
+      setSelectedPersonalSpotId(saved.id)
+      pushToast({
+        id: 'spot-saved',
+        message: t('spots.savedToast', { name: saved.name }),
+        action: {
+          label: t('spots.title'),
+          onClick: () => showSpotInImmersiveRail(saved.id),
+        },
+        durationMs: 5_000,
+      })
+      return
+    }
     setMySpotsOpen(true)
     selectPersonalSpot(saved)
-  }, [pendingSave, pendingSaveName, personalSpots.length, selectPersonalSpot, t])
+  }, [pendingSave, pendingSaveName, personalSpots.length, selectPersonalSpot, t, mode, showSpotInImmersiveRail])
 
   const commitEditingSpot = useCallback(() => {
     if (!editingSpot) return
-    const next = {
+    let next = {
       ...editingSpot,
       name: editingName.trim() || editingSpot.name,
     }
+    const view = mode === 'ground' && editMovesWithTripod ? getImmersiveView() : null
+    // A rename alone keeps the saved position and framing.
+    if (view && !savedSpotAt([editingSpot], view.lat, view.lon)) {
+      next = {
+        ...next,
+        lat: view.lat,
+        lon: view.lon,
+        heightM: view.groundElevM,
+        bearingDeg: ((view.yawDeg % 360) + 360) % 360,
+      }
+    }
+    setEditMovesWithTripod(false)
     setPersonalSpots((prev) => upsertPersonalSpot(prev, next))
     editingOriginRef.current = null
     setEditingSpot(null)
     setEditingName('')
     setPersonalSpotPicking(false)
     setSelectedPersonalSpotId(next.id)
+    // 3D renames only: moving the App spot would rebuild the scene elsewhere.
+    if (mode === 'ground') return
     setSpot({
       lat: next.lat,
       lon: next.lon,
@@ -902,7 +946,21 @@ export default function App() {
       bearingDeg: next.bearingDeg,
       pitchDeg: next.pitchDeg,
     })
-  }, [editingSpot, editingName])
+  }, [editingSpot, editingName, mode, editMovesWithTripod])
+
+  /**
+   * 3D edit: never moves the App spot (that would rebuild the scene). When the
+   * spot is under the tripod, moving the tripod relocates it on save.
+   */
+  const openRenameInImmersive = useCallback((saved: PersonalSpot) => {
+    setPendingSave(null)
+    editingOriginRef.current = null
+    const view = getImmersiveView()
+    setEditMovesWithTripod(view != null && savedSpotAt([saved], view.lat, view.lon) != null)
+    setEditingSpot(saved)
+    setEditingName(saved.name)
+    setSelectedPersonalSpotId(saved.id)
+  }, [])
 
   const requestDeleteEditingSpot = useCallback(() => {
     if (!editingSpot) return
@@ -1309,6 +1367,57 @@ export default function App() {
   }, [mode, spot?.lat, spot?.lon])
 
   const immersive = mode === 'ground' && spot != null
+  const tripodSavedSpot = useTripodSavedSpot(personalSpots, immersive)
+  const tripodEditMove = immersive && editingSpot != null && editMovesWithTripod
+  const tripodPos = useTripodPosition(tripodEditMove)
+
+  /** Save the live tripod: dock moves and walking never update `spot`. */
+  const requestSaveTripodSpot = useCallback(() => {
+    const view = getImmersiveView()
+    if (!view) return
+    const saved = savedSpotAt(personalSpots, view.lat, view.lon)
+    if (saved) {
+      openRenameInImmersive(saved)
+      return
+    }
+    openSaveDialog({
+      lat: view.lat,
+      lon: view.lon,
+      heightM: view.groundElevM,
+      bearingDeg: ((view.yawDeg % 360) + 360) % 360,
+      // Spot pitch is the globe camera tilt on fly-to, not the 3D view pitch.
+      pitchDeg: spot?.pitchDeg ?? 55,
+    })
+  }, [personalSpots, openRenameInImmersive, openSaveDialog, spot?.pitchDeg])
+
+  /** 3D rail pick: move the scene to that spot instead of leaving for the globe. */
+  const selectPersonalSpotInImmersive = useCallback(
+    (saved: PersonalSpot) => {
+      setSelectedPersonalSpotId(saved.id)
+      if (isPhone) setMySpotsOpen(false)
+      const view = getImmersiveView()
+      if (view && savedSpotAt([saved], view.lat, view.lon)) return
+      const isAppSpot =
+        spot != null && savedSpotAt([saved], spot.lat, spot.lon) != null
+      if (isAppSpot) {
+        // Same props would not rebuild the scene: teleport back from the dock move.
+        const commands = getImmersiveCommands()
+        commands?.teleportTo(saved.lat, saved.lon)
+        commands?.setYaw(saved.bearingDeg)
+        return
+      }
+      setImmersiveLook({ bearingDeg: saved.bearingDeg, pitchDeg: 0 })
+      setSpot({
+        lat: saved.lat,
+        lon: saved.lon,
+        heightM: saved.heightM ?? 0,
+        bearingDeg: saved.bearingDeg,
+        pitchDeg: saved.pitchDeg,
+      })
+    },
+    [isPhone, spot],
+  )
+
   const [stripOpen, setStripOpen] = useState(false)
   const [mapDock, setMapDock] = useState<ImmersiveMapSettings>(() => {
     const saved = loadAppSettings().immersiveMap
@@ -1395,6 +1504,8 @@ export default function App() {
         const tag = event.target.tagName
         if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target.isContentEditable) return
       }
+      // A modal over the dock (e.g. sky brightness) owns this Escape.
+      if (event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return
       if (dockLayout === 'large' || dockLayout === 'half') onDockShrinkRequest()
       else onDockCloseRequest()
     }
@@ -1643,7 +1754,7 @@ export default function App() {
           personalSpots={personalSpotsForMap}
           personalSpotFolders={personalSpotFolders}
           selectedPersonalSpotId={selectedPersonalSpotId}
-          personalSpotPicking={personalSpotPicking || editingSpot != null}
+          personalSpotPicking={personalSpotPicking || (editingSpot != null && !immersive)}
           onPlacePersonalSpot={onPlacePersonalSpot}
           onSelectPersonalSpot={selectPersonalSpot}
           onActivateWorkingPin={activateWorkingPin}
@@ -1659,6 +1770,7 @@ export default function App() {
           onDockExpandRequest={onDockExpandRequest}
           onDockPlaceRequest={onDockPlaceRequest}
           dockSky={dockSky}
+          dockActivePersonalSpotId={tripodSavedSpot?.id ?? null}
         />
       </div>
       {dockLayout ? (
@@ -1677,6 +1789,8 @@ export default function App() {
             setBasemapMode(next)
             track('basemap_change', { mode: next })
           }}
+          savedSpotName={tripodSavedSpot?.name ?? null}
+          onSaveSpot={requestSaveTripodSpot}
         />
       ) : null}
       {mountImmersive && spot != null ? (
@@ -1921,27 +2035,26 @@ export default function App() {
         />
       ) : null}
 
-      {!immersive ? (
-        <MySpotsRail
-          open={mySpotsOpen}
-          onClose={() => {
-            setMySpotsOpen(false)
-            if (!editingSpot) setPersonalSpotPicking(false)
-          }}
-          spots={personalSpots}
-          folders={personalSpotFolders}
-          selectedId={selectedPersonalSpotId}
-          onSelect={selectPersonalSpot}
-          onRename={openEditDialog}
-          onToggleSpotVisible={onToggleSpotVisible}
-          onCreateFolder={onCreateFolder}
-          onRenameFolder={onRenameFolder}
-          onToggleFolderVisible={onToggleFolderVisible}
-          onMoveSpotToFolder={onMoveSpotToFolder}
-          railWidthPx={mapRailWidthPx}
-          onRailWidthChange={onMapRailWidthChange}
-        />
-      ) : null}
+      <MySpotsRail
+        open={mySpotsOpen}
+        onClose={() => {
+          setMySpotsOpen(false)
+          if (!editingSpot) setPersonalSpotPicking(false)
+        }}
+        spots={personalSpots}
+        folders={personalSpotFolders}
+        selectedId={selectedPersonalSpotId}
+        onSelect={immersive ? selectPersonalSpotInImmersive : selectPersonalSpot}
+        onRename={immersive ? openRenameInImmersive : openEditDialog}
+        onToggleSpotVisible={onToggleSpotVisible}
+        onCreateFolder={onCreateFolder}
+        onRenameFolder={onRenameFolder}
+        onToggleFolderVisible={onToggleFolderVisible}
+        onMoveSpotToFolder={onMoveSpotToFolder}
+        railWidthPx={mapRailWidthPx}
+        onRailWidthChange={onMapRailWidthChange}
+        immersive={immersive}
+      />
 
       <FramingsPanel
         open={framingsOpen}
@@ -1992,7 +2105,7 @@ export default function App() {
         onEdit={editFraming}
       />
 
-      {!immersive && pendingSave ? (
+      {pendingSave ? (
         <SpotSaveCard
           mode="save"
           name={pendingSaveName}
@@ -2007,13 +2120,14 @@ export default function App() {
         />
       ) : null}
 
-      {!immersive && editingSpot ? (
+      {editingSpot ? (
         <SpotSaveCard
           mode="edit"
           name={editingName}
-          lat={editingSpot.lat}
-          lon={editingSpot.lon}
-          mapPass
+          lat={tripodEditMove && tripodPos ? tripodPos.lat : editingSpot.lat}
+          lon={tripodEditMove && tripodPos ? tripodPos.lon : editingSpot.lon}
+          mapPass={!immersive || tripodEditMove}
+          moveWith={immersive ? 'tripod' : 'map'}
           onNameChange={setEditingName}
           onClose={closeEditDialog}
           onSubmit={commitEditingSpot}
@@ -2021,7 +2135,7 @@ export default function App() {
         />
       ) : null}
 
-      {!immersive && folderDialog ? (
+      {folderDialog ? (
         <FolderSaveCard
           mode={folderDialog.mode}
           name={folderDialogName}

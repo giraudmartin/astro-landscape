@@ -7,10 +7,12 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import type { AddressSearchResult } from './addressSearch'
 import {
   attachImmersiveMapDock,
+  distanceM,
   type DockSkyOverlay,
   type ImmersiveMapDockHandle,
   type MapDockLayout,
 } from './immersiveMapDock'
+import { getImmersiveView } from './immersiveViewBridge'
 import { track } from './analytics/umami'
 import {
   DEM_MAX_ZOOM,
@@ -208,6 +210,8 @@ type MapCanvasProps = {
   onDockPlaceRequest?: (lat: number, lon: number, distanceFromRegionM: number) => void
   /** Rise / set and live body rays drawn from the tripod while docked. */
   dockSky?: DockSkyOverlay | null
+  /** Saved spot under the tripod while docked: drawn as the active pin. */
+  dockActivePersonalSpotId?: string | null
 }
 
 const THREE_D_PITCH = 55
@@ -414,6 +418,7 @@ export function MapCanvas({
   docked = null,
   onDockExpandRequest,
   onDockPlaceRequest,
+  dockActivePersonalSpotId = null,
   dockSky,
 }: MapCanvasProps) {
   const t = useT()
@@ -470,6 +475,8 @@ export function MapCanvas({
   const dockedRef = useRef(docked)
   const dockHandleRef = useRef<ImmersiveMapDockHandle | null>(null)
   const dockCallbacksRef = useRef({ onDockExpandRequest, onDockPlaceRequest })
+  /** Saved spots with a marker on the map; the docked tripod snaps onto them. */
+  const mapVisibleSpotsRef = useRef<PersonalSpot[]>([])
   // Keep docked flag sync during render so camera helpers see it before effects.
   dockedRef.current = docked
   useLayoutEffect(() => {
@@ -1590,6 +1597,7 @@ export function MapCanvas({
     }
   }, [personalSpotPicking])
 
+  const isDocked = docked != null
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
@@ -1598,22 +1606,36 @@ export function MapCanvas({
       personalSpots,
       personalSpotFolders,
     )
+    mapVisibleSpotsRef.current = mapVisible
     const sync = () => {
+      // Docked: no working pin stands in for the selected / App spot, so every
+      // saved spot shows, and a click moves the tripod there (same confirm as a drop).
       renderPersonalSpotMarkers(
         map,
         mapVisible,
-        selectedPersonalSpotId,
+        isDocked ? null : selectedPersonalSpotId,
         (saved) => {
+          if (dockedRef.current) {
+            const view = getImmersiveView()
+            if (!view) return
+            dockCallbacksRef.current.onDockPlaceRequest?.(
+              saved.lat,
+              saved.lon,
+              distanceM(view.regionLat, view.regionLon, saved.lat, saved.lon),
+            )
+            return
+          }
           // Globe click zooms in — don't also open the actions panel.
           if (groundViewAmount(map.getZoom()) >= GROUND_VIEW_UI_THRESHOLD) {
             pendingOpenMarkerMenuRef.current = true
           }
           onSelectPersonalSpotRef.current(saved)
         },
-        spot,
+        isDocked ? null : spot,
         personalMarkersRef.current,
         {
           clusterAriaLabel: (count) => t('spots.countAria', { n: count }),
+          activeId: isDocked ? dockActivePersonalSpotId : null,
         },
       )
     }
@@ -1646,7 +1668,7 @@ export function MapCanvas({
       map.off('rotateend', scheduleCluster)
     }
     // lat/lon only — height-only DEM updates must not rebuild clusters.
-  }, [personalSpots, personalSpotFolders, selectedPersonalSpotId, spot?.lat, spot?.lon, t])
+  }, [personalSpots, personalSpotFolders, selectedPersonalSpotId, spot?.lat, spot?.lon, t, isDocked, dockActivePersonalSpotId])
 
   useEffect(() => {
     if (!spot) {
@@ -1772,7 +1794,6 @@ export function MapCanvas({
     // retries and leave noon ortho stuck after a night-spot fly.
   }, [mode, skyUtcMs, spot?.lat, spot?.lon])
 
-  const isDocked = docked != null
   useEffect(() => {
     const map = mapRef.current
     if (!map || !isDocked) return
@@ -1780,6 +1801,7 @@ export function MapCanvas({
       onExpandRequest: () => dockCallbacksRef.current.onDockExpandRequest?.(),
       onPlaceRequest: (lat, lon, dist) =>
         dockCallbacksRef.current.onDockPlaceRequest?.(lat, lon, dist),
+      snapTargets: () => mapVisibleSpotsRef.current,
     })
     dockHandleRef.current = handle
     return () => {

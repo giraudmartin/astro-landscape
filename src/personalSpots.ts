@@ -319,6 +319,13 @@ const PERSONAL_SPOT_PIN_ICON =
   '<circle cx="12" cy="10" r="3"/>' +
   '</svg>'
 
+/** Same camera as the globe's active working pin. */
+const PERSONAL_SPOT_CAMERA_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true">' +
+  '<path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/>' +
+  '<circle cx="12" cy="13" r="3"/>' +
+  '</svg>'
+
 export function createPersonalSpotMarkerElement(
   spot: PersonalSpot,
 ): HTMLDivElement {
@@ -330,6 +337,7 @@ export function createPersonalSpotMarkerElement(
   el.innerHTML =
     `<span class="personal-spot-marker__center" title="${escapeHtml(spot.name)}">` +
     `<span class="personal-spot-marker__pin">${PERSONAL_SPOT_PIN_ICON}</span>` +
+    `<span class="personal-spot-marker__camera">${PERSONAL_SPOT_CAMERA_ICON}</span>` +
     '</span>' +
     `<span class="personal-spot-marker__label">${escapeHtml(spot.name)}</span>`
   el.setAttribute('role', 'button')
@@ -489,6 +497,11 @@ export function renderPersonalSpotMarkers(
   entries = new Map<string, PersonalMarkerEntry>(),
   options?: {
     clusterAriaLabel?: (count: number) => string
+    /**
+     * Drawn as the active green camera pin and kept out of clusters. The
+     * immersive dock has no working pin, so the spot under the tripod is it.
+     */
+    activeId?: string | null
   },
 ): Marker[] {
   // Active / working pin is green camera — skip that location's map marker so
@@ -504,7 +517,13 @@ export function renderPersonalSpotMarkers(
     }
     return true
   })
-  const items = clusterPersonalSpots(visible, (lngLat) => map.project(lngLat))
+  const activeId = options?.activeId ?? null
+  const activeSpot = activeId ? visible.find((spot) => spot.id === activeId) : undefined
+  const items: PersonalSpotClusterItem[] = clusterPersonalSpots(
+    activeSpot ? visible.filter((spot) => spot !== activeSpot) : visible,
+    (lngLat) => map.project(lngLat),
+  )
+  if (activeSpot) items.push({ kind: 'leaf', spot: activeSpot })
   const clusterAriaLabel =
     options?.clusterAriaLabel ?? ((count: number) => `${count} spots`)
   const nextKeys = new Set(
@@ -531,6 +550,9 @@ export function renderPersonalSpotMarkers(
           previous.marker.setLngLat([spot.lon, spot.lat])
         }
         previous.spot = spot
+        previous.marker
+          .getElement()
+          .classList.toggle('personal-spot-marker--active', spot === activeSpot)
         return previous.marker
       }
       previous?.marker.remove()
@@ -544,6 +566,7 @@ export function renderPersonalSpotMarkers(
       const entry: PersonalMarkerEntry = { kind: 'leaf', spot, marker }
       entries.set(spot.id, entry)
       const el = marker.getElement()
+      el.classList.toggle('personal-spot-marker--active', spot === activeSpot)
       // Left-click only selects. Right-click must reach the map to place a pin.
       el.addEventListener('click', (event) => {
         if (event.button !== 0) return

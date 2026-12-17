@@ -537,6 +537,11 @@ export const en = {
     sub: 'Right-click drops the active pin (green) · click a spot to make it active · organize them in folders.',
     subTouch:
       'Long-press drops the active pin (green) · tap a spot to make it active · organize them in folders.',
+    subImmersive:
+      'Click a spot to move the tripod there · the map’s spot button saves the tripod · organize them in folders.',
+    subImmersiveTouch:
+      'Tap a spot to move the tripod there · the map’s spot button saves the tripod · organize them in folders.',
+    savedToast: 'Spot “{name}” saved.',
     visibleCount: '· {n} visible',
     countAria: '{n} spots',
     empty: 'No saved spots.',
@@ -567,6 +572,9 @@ export const en = {
       placeholder: 'e.g. North ridge',
       moveHint: '· click the map to move',
       moveHintTouch: '· tap the map to move',
+      introEditMoveTripod:
+        'Rename this spot, move the tripod on the map to move it, or delete it.',
+      moveHintTripod: '· move the tripod to move it',
     },
     folder: {
       createTitle: 'New folder',
@@ -817,8 +825,10 @@ export const en = {
       hint: 'Right-click to place the tripod · drag the cone to aim',
       hintTouch: 'Long-press to place the tripod · drag the cone to aim',
       dragTripod: 'Drag to move the tripod',
+      dragOrTapTripod: 'Drag to move · click to save the spot',
       waitForTerrain: 'Please wait, terrain is loading…',
       dropTripod: 'Release to place',
+      dropOnSpot: 'Release on “{name}”',
       dropFar: 'Terrain reload required',
       cancelDrop: 'Move cancelled',
       teleportLoading: 'Loading terrain at the chosen point',
@@ -847,6 +857,10 @@ export const en = {
       legendRelief: 'Relief',
       legendTitle: 'Rise and set',
       legendOpen: 'Show rise and set times',
+      bortleTitle: 'Bortle {n} · {label}',
+      bortleAria: 'Estimated Bortle {n} at the tripod: {label}. Open the sky brightness map',
+      savedSpotEdit: 'Edit “{name}”',
+      tripodMenu: 'Tripod actions',
       legendCollapse: 'Collapse the rise and set table',
       legendKeyFlatRelief: '{flat} → {relief}',
       legendNow: 'Now',

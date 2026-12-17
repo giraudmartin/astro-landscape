@@ -26,6 +26,8 @@ type MySpotsRailProps = {
   onMoveSpotToFolder: (spotId: string, folderId: string | null) => void
   railWidthPx?: number
   onRailWidthChange?: (widthPx: number) => void
+  /** 3D: picking a spot moves the tripod there; saving is the tripod button. */
+  immersive?: boolean
 }
 
 const SPOT_DRAG_MIME = 'application/x-astro-spot-id'
@@ -341,6 +343,7 @@ export function MySpotsRail({
   onMoveSpotToFolder,
   railWidthPx,
   onRailWidthChange,
+  immersive = false,
 }: MySpotsRailProps) {
   const t = useT()
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
@@ -494,7 +497,15 @@ export function MySpotsRail({
               </span>
             </h2>
             <p className="my-spots-rail__sub">
-              {t(isPhone ? 'spots.subTouch' : 'spots.sub')}
+              {t(
+                immersive
+                  ? isPhone
+                    ? 'spots.subImmersiveTouch'
+                    : 'spots.subImmersive'
+                  : isPhone
+                    ? 'spots.subTouch'
+                    : 'spots.sub',
+              )}
               {searching && spots.length > 0 ? (
                 <> {t('spots.visibleCount', { n: matchingSpots.length })}</>
               ) : null}

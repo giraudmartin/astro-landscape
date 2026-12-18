@@ -210,6 +210,7 @@ type MapCanvasProps = {
   onDockPlaceRequest?: (lat: number, lon: number, distanceFromRegionM: number) => void
   /** Rise / set and live body rays drawn from the tripod while docked. */
   dockSky?: DockSkyOverlay | null
+  onMapChange: (map: Map | null) => void
   /** Saved spot under the tripod while docked: drawn as the active pin. */
   dockActivePersonalSpotId?: string | null
 }
@@ -419,7 +420,7 @@ export function MapCanvas({
   onDockExpandRequest,
   onDockPlaceRequest,
   dockActivePersonalSpotId = null,
-  dockSky,
+  dockSky, onMapChange,
 }: MapCanvasProps) {
   const t = useT()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -625,6 +626,7 @@ export function MapCanvas({
     })
 
     mapRef.current = map
+    onMapChange(map)
     if (import.meta.env.DEV) {
       ;(window as unknown as { __astroMap?: maplibregl.Map }).__astroMap = map
     }
@@ -1376,8 +1378,9 @@ export function MapCanvas({
       markerRef.current = null
       map.remove()
       mapRef.current = null
+      onMapChange(null)
     }
-  }, [])
+  }, [onMapChange])
 
   useEffect(() => {
     apiRef.current?.setMode(mode)

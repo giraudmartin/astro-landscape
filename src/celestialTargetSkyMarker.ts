@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import {
   celestialObjectDisplayName,
-  objectHorizontalAt,
+  type HorizontalPosition,
   type CelestialObject,
 } from './celestialObjects'
 import { t, subscribeLocale } from './i18n'
@@ -22,10 +22,7 @@ export type CelestialTargetSkyMarkerHandle = {
     stageVfovDeg: number
     canvasWidth: number
     canvasHeight: number
-    lat: number
-    lon: number
-    elevationM: number
-    utcMs: number
+    pos: HorizontalPosition | null
     terrainOccluded?: (
       origin: THREE.Vector3,
       dir: THREE.Vector3,
@@ -37,10 +34,7 @@ export type CelestialTargetSkyMarkerHandle = {
     view: PanoStripView
     canvasWidth: number
     canvasHeight: number
-    lat: number
-    lon: number
-    elevationM: number
-    utcMs: number
+    pos: HorizontalPosition | null
   }) => void
   hide: () => void
   dispose: () => void
@@ -111,16 +105,6 @@ export function createCelestialTargetSkyMarker(
     el.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`
   }
 
-  const resolvePosition = (
-    lat: number,
-    lon: number,
-    elevationM: number,
-    utcMs: number,
-  ) => {
-    if (!object) return null
-    return objectHorizontalAt(object, lat, lon, elevationM, utcMs)
-  }
-
   return {
     setTarget: (next) => {
       if (object === next) return
@@ -143,17 +127,13 @@ export function createCelestialTargetSkyMarker(
       stageVfovDeg,
       canvasWidth,
       canvasHeight,
-      lat,
-      lon,
-      elevationM,
-      utcMs,
+      pos,
       terrainOccluded,
     }) => {
       if (!object || canvasWidth < 2 || canvasHeight < 2) {
         hide()
         return
       }
-      const pos = resolvePosition(lat, lon, elevationM, utcMs)
       if (!pos || pos.altitudeDeg < 0.5) {
         hide()
         return
@@ -203,16 +183,12 @@ export function createCelestialTargetSkyMarker(
       view,
       canvasWidth,
       canvasHeight,
-      lat,
-      lon,
-      elevationM,
-      utcMs,
+      pos,
     }) => {
       if (!object || canvasWidth < 2 || canvasHeight < 2) {
         hide()
         return
       }
-      const pos = resolvePosition(lat, lon, elevationM, utcMs)
       if (!pos || pos.altitudeDeg < 0.7) {
         hide()
         return

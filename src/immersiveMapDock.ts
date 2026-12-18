@@ -1011,6 +1011,7 @@ export function attachImmersiveMapDock(
   let waitingIdle = false
   let cancelReveal: (() => void) | null = null
   let terrainLabel: TerrainLabelEntry | null = null
+  let detailLabel: TerrainLabelEntry | null = null
   let terrainObstacles: RectLike[] = []
 
   const dockHost = (): HTMLElement | null => {
@@ -1197,7 +1198,7 @@ export function attachImmersiveMapDock(
       type: 'line',
       source: SRC_TERRAIN,
       paint: {
-        'line-color': '#ffffff',
+        'line-color': ['case', ['has', 'target'], '#82dfb1', '#ffffff'],
         'line-opacity': 0.9,
         'line-width': 1.5,
         'line-dasharray': [3, 3],
@@ -1405,13 +1406,17 @@ export function attachImmersiveMapDock(
         geometry: { type: 'Point', coordinates: [view.lon, view.lat] },
       })
     }
-    const terrainKey = `${view.regionLat}|${view.regionLon}|${view.nearRadiusM}`
+    const detail = view.targetDetail
+    const terrainKey = [view.regionLat, view.regionLon, view.nearRadiusM, detail?.lat, detail?.lon, detail?.radiusM].join('|')
     if (force || terrainKey !== lastTerrainKey) {
       lastTerrainKey = terrainKey
       setSourceData(SRC_TERRAIN, {
-        type: 'Feature',
-        properties: {},
-        geometry: circlePolygon(view.regionLat, view.regionLon, view.nearRadiusM),
+        type: 'FeatureCollection',
+        features: [
+          { type: 'Feature', properties: {}, geometry: circlePolygon(view.regionLat, view.regionLon, view.nearRadiusM) },
+          ...(detail ? [{ type: 'Feature' as const, properties: { target: true },
+            geometry: circlePolygon(detail.lat, detail.lon, detail.radiusM) }] : []),
+        ],
       })
     }
     drawRays(force)
@@ -1429,10 +1434,11 @@ export function attachImmersiveMapDock(
   }
 
   /** Point on the detailed-terrain circle nearest the visible map area. */
-  const terrainLabelPoint = (view: ImmersiveViewSnapshot, zone: RectLike) => {
+  type TerrainCircle = { lat: number; lon: number; radiusM: number }
+  const terrainLabelPoint = (circle: TerrainCircle, zone: RectLike) => {
     const mid = map.unproject([(zone.left + zone.right) / 2, (zone.top + zone.bottom) / 2])
-    const toward = bearingDeg(view.regionLat, view.regionLon, mid.lat, mid.lng)
-    const at = offsetLngLat(view.regionLat, view.regionLon, toward, view.nearRadiusM)
+    const toward = bearingDeg(circle.lat, circle.lon, mid.lat, mid.lng)
+    const at = offsetLngLat(circle.lat, circle.lon, toward, circle.radiusM)
     const p = map.project(at)
     const inside =
       p.x >= zone.left && p.x <= zone.right && p.y >= zone.top && p.y <= zone.bottom
@@ -1459,20 +1465,31 @@ export function attachImmersiveMapDock(
   }
 
   const clearTerrainLabel = () => {
-    if (!terrainLabel) return
-    terrainLabel.marker.remove()
+    detailLabel?.marker.remove()
+    detailLabel = null
+    terrainLabel?.marker.remove()
     terrainLabel = null
   }
 
-  const layoutTerrainLabel = () => {
-    const view = lastView
-    if (!active || !view || !terrainLabel || layout === 'mini') return
-    const zone = labelZone()
-    const at = terrainLabelPoint(view, zone)
-    const el = terrainLabel.marker.getElement()
+  const placeTerrainLabel = (label: TerrainLabelEntry, circle: TerrainCircle, zone: RectLike) => {
+    const at = label !== detailLabel || circle.radiusM / metersPerPixel(circle.lat, map.getZoom()) >= 20
+      ? terrainLabelPoint(circle, zone) : null
+    const el = label.marker.getElement()
+    if (label === detailLabel && at) {
+      // When the map is centred on the summit, the bearing to its centre
+      // is unstable. Prefer a fixed position above the ring while it fits.
+      const top = offsetLngLat(circle.lat, circle.lon, 0, circle.radiusM)
+      const p = map.project(top)
+      if (p.y > Math.max(60, zone.top) + label.h + 16 && p.y < zone.bottom &&
+          p.x > zone.left + label.w / 2 && p.x < zone.right - label.w / 2) {
+        el.style.visibility = ''
+        label.marker.setLngLat(top).setOffset([-label.w / 2, -label.h - 10])
+        return
+      }
+    }
     el.style.visibility = at ? '' : 'hidden'
     if (!at) return
-    terrainLabel.marker.setLngLat(at)
+    label.marker.setLngLat(at)
     const p = map.project(at)
     const c = map.getContainer()
     const bounds = {
@@ -1482,14 +1499,14 @@ export function attachImmersiveMapDock(
       bottom: c.clientHeight - 4,
     }
     // Outward from the circle centre so the pill clears the dashed ring.
-    const outward = bearingDeg(view.regionLat, view.regionLon, at[1], at[0])
+    const outward = bearingDeg(circle.lat, circle.lon, at[1], at[0])
     const [spot] = placeLabels(
       [
         {
           x: p.x,
           y: p.y,
-          w: terrainLabel.w,
-          h: terrainLabel.h,
+          w: label.w,
+          h: label.h,
           azimuthDeg: outward,
         },
       ],
@@ -1500,10 +1517,26 @@ export function attachImmersiveMapDock(
     // Extra air past placeLabels' 6px gap ? was glued to the ring.
     const gapBoost = 8
     const rad = (outward * Math.PI) / 180
-    terrainLabel.marker.setOffset([
-      Math.round(spot.x - p.x + Math.sin(rad) * gapBoost),
-      Math.round(spot.y - p.y - Math.cos(rad) * gapBoost),
+    const x = Math.max(bounds.left, Math.min(spot.x + Math.sin(rad) * gapBoost, bounds.right - label.w))
+    const y = Math.max(bounds.top, Math.min(spot.y - Math.cos(rad) * gapBoost, bounds.bottom - label.h))
+    label.marker.setOffset([
+      Math.round(x - p.x),
+      Math.round(y - p.y),
     ])
+  }
+
+  const layoutTerrainLabel = () => {
+    const view = lastView
+    if (!active || !view || !terrainLabel || layout === 'mini') return
+    const zone = labelZone()
+    placeTerrainLabel(terrainLabel, { lat: view.regionLat, lon: view.regionLon, radiusM: view.nearRadiusM }, zone)
+    if (detailLabel && view.targetDetail) placeTerrainLabel(detailLabel, view.targetDetail, zone)
+  }
+
+  const makeLabel = (text: string, lngLat: LngLatLike) => {
+    const el = terrainLabelElement(text)
+    const marker = new Marker({ element: el, anchor: 'top-left' }).setLngLat(lngLat).addTo(map)
+    return { marker, text, w: el.offsetWidth, h: el.offsetHeight }
   }
 
   const syncTerrainLabel = (text: string) => {
@@ -1519,25 +1552,23 @@ export function attachImmersiveMapDock(
     measureTerrainObstacles()
     const lngLat = offsetLngLat(view.regionLat, view.regionLon, 0, view.nearRadiusM)
     if (!terrainLabel) {
-      const marker = new Marker({
-        element: terrainLabelElement(text),
-        anchor: 'top-left',
-      })
-        .setLngLat(lngLat)
-        .addTo(map)
-      const el = marker.getElement()
-      terrainLabel = {
-        marker,
-        text,
-        w: el.offsetWidth,
-        h: el.offsetHeight,
-      }
+      terrainLabel = makeLabel(text, lngLat)
     } else if (terrainLabel.text !== text) {
       const el = terrainLabel.marker.getElement()
       el.textContent = text
       terrainLabel.text = text
       terrainLabel.w = el.offsetWidth
       terrainLabel.h = el.offsetHeight
+    }
+    const d = view.targetDetail
+    const detailText = d && `${text} · ${d.radiusM / 1000} km`
+    if (detailLabel && detailLabel.text !== detailText) {
+      detailLabel.marker.remove()
+      detailLabel = null
+    }
+    if (d && detailText && !detailLabel) {
+      detailLabel = makeLabel(detailText, [d.lon, d.lat])
+      detailLabel.marker.getElement().classList.add('map-dock-terrain-label--target')
     }
     layoutTerrainLabel()
   }
@@ -1596,6 +1627,9 @@ export function attachImmersiveMapDock(
       view.regionLat,
       view.regionLon,
       view.nearRadiusM,
+      view.targetDetail?.lat,
+      view.targetDetail?.lon,
+      view.targetDetail?.radiusM,
       !!dragPoint,
       directions.rays.map((r) => r.id).join(','),
       sky.terrainLabel,

@@ -2285,6 +2285,12 @@ html.is-rail-resizing .map-dock-separator::before {
   border-color: rgba(var(--ui-accent-rgb), 0.55);
 }
 
+.map-dock-terrain-label.map-dock-terrain-label--target {
+  margin: 0;
+  border-color: rgba(var(--ui-accent-rgb), 0.55);
+  color: var(--ui-accent);
+}
+
 .hud-btn {
   appearance: none;
   border: 1px solid var(--ui-stroke);

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ADAPT_CHUNK_TRIS,
   ADAPT_STATIC_BEYOND_M,
+  canReuseTripodTerrain,
   createAdaptiveRefine,
   EDGE_PHASES_DEG,
   gridFacesOutsideSpot,
@@ -11,6 +12,17 @@ import {
   terrainEdgeNeedsSplit,
 } from '../localTerrainMesh'
 import { TRIPOD_HEIGHT_M } from '../presets'
+
+it('keeps a map drop on loaded terrain while protecting the outer DEM boundary', () => {
+  const terrain = { ready: true, cachedElevationMslAt: (east: number, north: number) =>
+    east === 0 && north > 0 ? 0 : NaN }
+  expect(canReuseTripodTerrain(terrain, 0, 2672)).toBe(true)
+  expect(canReuseTripodTerrain(terrain, 0, 4499)).toBe(true)
+  expect(canReuseTripodTerrain(terrain, 0, 4500)).toBe(false)
+  expect(canReuseTripodTerrain(terrain, 0, -2672)).toBe(false)
+  expect(canReuseTripodTerrain({ ...terrain, ready: false }, 0, 2672)).toBe(false)
+  expect(canReuseTripodTerrain({ ready: false }, 1000, 500)).toBe(true)
+})
 
 /** Verbatim copy of the pre-typed-array synchronous implementation. */
 function referenceRefine(
@@ -181,6 +193,21 @@ function syntheticDisc(cells: number, radiusM: number) {
 }
 
 describe('refineTerrainEdges', () => {
+  it('keeps distant faces in order when they first split in different phases', async () => {
+    const disc = syntheticDisc(12, 72)
+    for (let i = 0; i < disc.positions.length; i += 3) {
+      disc.positions[i] = disc.positions[i]! + 2800
+      disc.positions[i + 1] = i % 9 === 0 ? 6 : 0
+    }
+    const sample = () => 0
+    const ref = referenceRefine(disc.positions, disc.uvs, disc.indices, sample)
+    const out = await refineTerrainEdges(disc.positions, disc.uvs, disc.indices, sample)
+    expect(ref.indices.length).toBeGreaterThan(disc.indices.length)
+    expect(Array.from(out!.indices)).toEqual(ref.indices)
+    expect(out!.positions).toEqual(ref.positions)
+    expect(out!.uvs).toEqual(ref.uvs)
+  })
+
   it('matches the reference implementation bit-for-bit below the vertex cap', async () => {
     const disc = syntheticDisc(24, 45)
     const t0 = performance.now()

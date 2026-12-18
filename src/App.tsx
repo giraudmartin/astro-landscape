@@ -321,7 +321,20 @@ export default function App() {
 
   const [mySpotsOpen, setMySpotsOpen] = useState(false)
   const [framingsOpen, setFramingsOpen] = useState(false)
-  const [alignmentOpen, setAlignmentOpen] = useState(false)
+  const [alignmentMode, setAlignmentMode] = useState<import('./AlignmentFinder').AlignmentMode>(null)
+  const [pickingGround, setPickingGround] = useState(false)
+  const [alignmentMap, setAlignmentMap] = useState<import('maplibre-gl').Map | null>(null)
+  const wideLandscape = useMatchMedia('(min-width: 1000px)') && isPhoneLandscape
+  const alignmentOpen = alignmentMode === 'date' || alignmentMode === 'spot'
+  const spotMode = alignmentMode === 'spot' || alignmentMode === 'collapsed'
+  const switchAlignment = useCallback((mode: import('./AlignmentFinder').AlignmentMode) => {
+    setPickingGround(false)
+    if (mode) {
+      setMySpotsOpen(false)
+      setFramingsOpen(false)
+    }
+    setAlignmentMode(mode)
+  }, [])
   const [mapRailWidthPx, setMapRailWidthPx] = useState(loadMapRailWidthPx)
   const [initialPersonalSpots] = useState(() => {
     const state = loadPersonalSpotsState()
@@ -650,16 +663,16 @@ export default function App() {
 
   useEffect(() => {
     const root = document.documentElement
-    // Phone sheets overlay the map — do not inset the stage.
+    // Short laptops use the phone layout, but still have room beside the map.
     const railOpen = (mySpotsOpen || framingsOpen || alignmentOpen) && !isPhone
     root.style.setProperty(
       '--map-rail-width',
-      railOpen ? `${mapRailWidthPx}px` : '0px',
+      railOpen ? `${mapRailWidthPx}px` : wideLandscape && alignmentMode === 'spot' ? '340px' : '0px',
     )
     return () => {
       root.style.setProperty('--map-rail-width', '0px')
     }
-  }, [mySpotsOpen, framingsOpen, alignmentOpen, isPhone, mapRailWidthPx])
+  }, [mySpotsOpen, framingsOpen, alignmentOpen, isPhone, mapRailWidthPx, wideLandscape, alignmentMode])
 
   const onMapRailWidthChange = useCallback((widthPx: number) => {
     setMapRailWidthPx(widthPx)
@@ -874,9 +887,9 @@ export default function App() {
     setSelectedPersonalSpotId(id)
     setFramingsOpen(false)
     setFramingsEditor(null)
-    setAlignmentOpen(false)
+    switchAlignment(null)
     setMySpotsOpen(true)
-  }, [])
+  }, [switchAlignment])
 
   const commitPendingSave = useCallback(() => {
     if (!pendingSave) return
@@ -1433,7 +1446,7 @@ export default function App() {
   const mapDockDesktopFits = useMatchMedia(MAP_DOCK_DESKTOP_MQ)
   /** Phone, and tablets too narrow for a side dock: large → top half. */
   const mapDockPhoneBand = isPhone || !mapDockDesktopFits
-  const mapDockMode = isPhone ? phoneMapMode(mapDock.desktopMode) : mapDock.desktopMode
+  const mapDockMode = spotMode || pickingGround ? 'large' : isPhone ? phoneMapMode(mapDock.desktopMode) : mapDock.desktopMode
   // Strip view: hide the map dock without changing the saved preference.
   const dockLayout: MapDockLayout | null = !immersive || stripOpen
     ? null
@@ -1452,6 +1465,11 @@ export default function App() {
     selectedCelestial,
   )
   const cycleMapDock = useCallback(() => {
+    if (spotMode || pickingGround) {
+      switchAlignment(null)
+      setMapDock(prev => withDesktopMapMode(prev, 'hidden'))
+      return
+    }
     const next = withDesktopMapMode(
       mapDock,
       isPhone ? nextPhoneMapMode(mapDock.desktopMode) : nextDesktopMapMode(mapDock.desktopMode),
@@ -1460,7 +1478,7 @@ export default function App() {
     track('map_dock_change', {
       state: mapDockPhoneBand && next.desktopMode === 'large' ? 'half' : next.desktopMode,
     })
-  }, [isPhone, mapDockPhoneBand, mapDock])
+  }, [isPhone, mapDockPhoneBand, mapDock, spotMode, pickingGround, switchAlignment])
   const mapDockButtonLabel =
     mapDockMode === 'hidden'
       ? isPhone
@@ -1491,15 +1509,17 @@ export default function App() {
     setMapDock((prev) => withDesktopMapMode(prev, 'large'))
   }, [])
   const onDockShrinkRequest = useCallback(() => {
+    if (spotMode || pickingGround) switchAlignment(null)
     setMapDock((prev) => withDesktopMapMode(prev, 'mini'))
-  }, [])
+  }, [spotMode, pickingGround, switchAlignment])
   const onDockCloseRequest = useCallback(() => {
+    if (spotMode || pickingGround) switchAlignment(null)
     setMapDock((prev) => withDesktopMapMode(prev, 'hidden'))
-  }, [])
+  }, [spotMode, pickingGround, switchAlignment])
   useEffect(() => {
     if (!immersive || !dockLayout) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || pickingGround || alignmentMode) return
       if (event.target instanceof HTMLElement) {
         const tag = event.target.tagName
         if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target.isContentEditable) return
@@ -1511,7 +1531,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [immersive, dockLayout, onDockShrinkRequest, onDockCloseRequest])
+  }, [immersive, dockLayout, onDockShrinkRequest, onDockCloseRequest, pickingGround, alignmentMode])
   // Phone / short-landscape bands — class mirror so dock CSS cannot miss when
   // @media alone fails (Safari zoom / odd viewports). Geometry via
   // useOperatePhoneLandscape (innerWidth/Height), not matchMedia only.
@@ -1581,11 +1601,11 @@ export default function App() {
   useEffect(() => {
     setMySpotsOpen(false)
     setFramingsOpen(false)
-    setAlignmentOpen(false)
+    switchAlignment(null)
     setFramingsEditor(null)
     if (immersive) setInfoDrawerOpen(false)
     mapFramingsReturnRef.current = null
-  }, [immersive])
+  }, [immersive, switchAlignment])
 
   /**
    * Keep the last immersive Three.js scene mounted (hidden) while the user is
@@ -1770,11 +1790,14 @@ export default function App() {
           onDockExpandRequest={onDockExpandRequest}
           onDockPlaceRequest={onDockPlaceRequest}
           dockSky={dockSky}
+          onMapChange={setAlignmentMap}
           dockActivePersonalSpotId={tripodSavedSpot?.id ?? null}
         />
       </div>
       {dockLayout ? (
         <ImmersiveMapDockChrome
+          alignmentMode={alignmentMode}
+          onAlignmentChange={switchAlignment}
           layout={dockLayout}
           largeWidthFrac={mapDock.largeWidthFrac}
           onLargeWidthCommit={(frac) =>
@@ -1828,8 +1851,9 @@ export default function App() {
             onStripOpenChange={setStripOpen}
             flatTerrain={flatTerrain}
             terrainQuality={effectiveTerrainQuality}
-            alignmentOpen={alignmentOpen}
-            onAlignmentOpenChange={setAlignmentOpen}
+            alignment={{ mode: alignmentMode, change: switchAlignment, map: alignmentMap, pickingGround,
+              docked: !isPhone || (wideLandscape && alignmentMode === 'spot'),
+              onPickingGround: setPickingGround, pollution: plHeatmapEnabled }}
             railWidthPx={mapRailWidthPx}
             onRailWidthChange={onMapRailWidthChange}
             framingsOpen={framingsOpen}

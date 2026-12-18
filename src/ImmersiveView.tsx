@@ -50,6 +50,9 @@ import {
   clearParkedLocalTerrain,
   createFlatLocalTerrainMesh,
   createLocalTerrainMesh,
+  needsTargetTerrain,
+  refineTargetTerrain,
+  TargetTileCache,
   NEAR_TERRAIN_RADIUS_M,
   FAR_TERRAIN_RADIUS_M,
   OFFSHORE_ALBEDO,
@@ -61,7 +64,10 @@ import {
   terrainPhaseLabel,
   type TerrainLoadPhase,
   TRAVEL_RELOAD_RADIUS_M,
+  TRIPOD_REUSE_RADIUS_M,
+  canReuseTripodTerrain,
 } from './localTerrainMesh'
+import { coversTarget, TARGET_DETAIL } from './targetTerrain'
 import {
   clearLegacyTerrainDownloadEstimates,
   getApproxTerrainDownloadMb,
@@ -88,6 +94,7 @@ const BEARING_BELOW_EXIT_HYST_PX = 48
 import {
   horizontalFovDeg,
   publishImmersiveView,
+  publishTerrainStatus,
   getImmersiveView,
   getImmersiveCommands,
   registerImmersiveCommands,
@@ -132,9 +139,9 @@ import type { PanoStripView } from './panoStripView'
 import type { ConstellationAltAz } from './constellationHtmlLabels'
 import { createCelestialTargetSkyMarker } from './celestialTargetSkyMarker'
 import { createLandscapeOverlay } from './landscapeOverlay'
-import { getLandscapeTarget, landscapeDirection, setLandscapeTarget, subscribeLandscapeTarget, unlockLandscape } from './landscapeTarget'
+import { getLandscapeTarget, landscapeDirection, landscapeOffset, setLandscapeTarget, subscribeLandscapeTarget, unlockLandscape } from './landscapeTarget'
 import { LandscapeMenu } from './LandscapeMenu'
-import { AlignmentFinder } from './AlignmentFinder'
+import { AlignmentFinder, type AlignmentControls } from './AlignmentFinder'
 import { sampleAlignmentHorizon, type AlignmentSite } from './alignmentSearch'
 import type { AlignmentGuideState } from './alignmentGuide'
 import {
@@ -362,8 +369,7 @@ type ImmersiveViewProps = {
   /** DEM / ortho download budget (from Settings / slow-link picker). */
   terrainQuality?: TerrainQuality
   framingsOpen?: boolean
-  alignmentOpen: boolean
-  onAlignmentOpenChange: (open: boolean) => void
+  alignment: AlignmentControls
   railWidthPx: number
   onRailWidthChange: (width: number) => void
   onFramingsOpenChange?: (open: boolean) => void
@@ -404,7 +410,7 @@ const REGION_PRELOAD_REAIM_M = 700
 /** Walked this far before the preload is held: swap at whatever stage it reached. */
 const REGION_PRELOAD_LATE_M = 2_600
 /** Past this the preload lost the race: classic reload behind the loader. */
-const REGION_FORCE_RELOAD_M = 4_500
+const REGION_FORCE_RELOAD_M = TRIPOD_REUSE_RADIUS_M
 const PRELOAD_WARM_LAYER = 30
 /** Idle night redraw period for the drifting airglow. */
 const AIRGLOW_REFRESH_MS = 250
@@ -452,8 +458,7 @@ export function ImmersiveView({
   flatTerrain = false,
   terrainQuality: requestedTerrainQuality = DEFAULT_TERRAIN_QUALITY,
   framingsOpen = false,
-  alignmentOpen: finding,
-  onAlignmentOpenChange: setFinding,
+  alignment,
   railWidthPx,
   onRailWidthChange,
   onFramingsOpenChange,
@@ -748,6 +753,8 @@ export function ImmersiveView({
   const [terrainDemFromCache, setTerrainDemFromCache] = useState(false)
   const [terrainProgress, setTerrainProgress] = useState(0)
   const [terrainReady, setTerrainReady] = useState(false)
+  const [targetPhase, setTargetPhase] = useState<'waiting' | 'loading' | null>(null)
+  const targetPending = targetPhase !== null
   const [profileLoading, setProfileLoading] = useState(false)
   const [haloProgress, setHaloProgress] = useState<number | null>(null)
   /** First DEM+preview mesh mounted — user may look / walk; upgrades continue. */
@@ -1305,6 +1312,7 @@ export function ImmersiveView({
   })
 
   const apiRef = useRef<{
+    syncTarget: () => void
     alignmentSite: (tolerance: number, signal: AbortSignal) => Promise<AlignmentSite | null>
     setLook: (yaw: number, pitch: number, rollDeg?: number) => void
     setSkyUtc: (utcMs: number) => void
@@ -2300,6 +2308,113 @@ export function ImmersiveView({
     refreshSiteLight()
 
     let activeTerrain: LocalTerrainHandle | null = null
+    type TargetFocus = {
+      point: { east: number; north: number }
+      detail: NonNullable<ImmersiveViewSnapshot['targetDetail']>
+      terrain: LocalTerrainHandle
+      controller: AbortController
+      state: 'waiting' | 'loading' | 'ready' | 'failed'
+    }
+    let focus: TargetFocus | undefined
+    let targetSource: TargetTileCache | undefined
+    let previewFocus: AbortController | undefined
+    let previewMaterial: THREE.MeshBasicMaterial | undefined
+    const clearPreviewFocus = () => {
+      previewFocus?.abort()
+      previewFocus = undefined
+      previewMaterial = undefined
+    }
+    function previewCachedTarget(terrain: LocalTerrainHandle) {
+      const target = getLandscapeTarget()
+      if (!target || !targetSource || targetSource.lat !== target.lat || targetSource.lon !== target.lon) return
+      const controller = new AbortController()
+      previewFocus = controller
+      const { signal } = controller
+      void refineTargetTerrain({
+        terrain, origin, ...landscapeOffset(origin, target), quality: terrainQuality,
+        signal, source: targetSource, previewOnly: true,
+      }).then(rendered => {
+        if (rendered && !signal.aborted) {
+          previewMaterial = rendered
+          invalidate()
+        }
+      }).catch(error => {
+        if (!signal.aborted) console.warn('[terrain:target-preview]', error)
+      })
+    }
+    function clearFocus(keepPreview = false) {
+      if (!keepPreview) clearPreviewFocus()
+      focus?.controller.abort()
+      focus = undefined
+    }
+    function refreshTargetSurface(terrain: LocalTerrainHandle) {
+      groundYAt = (e, n) => terrain.groundYAt(e, n)
+      groundElevMslAt = (e, n) => terrain.groundElevationMslAt(e, n)
+      horizonCache = null
+      lastWire = undefined
+      stripSessionRef.current?.refreshTerrain(camera.position)
+      lastPublishKey = ''
+      publishViewNow()
+      invalidate()
+    }
+    function syncTarget() {
+      const terrain = activeTerrain
+      const target = getLandscapeTarget()
+      const point = target && landscapeOffset(origin, target)
+      if (disposed) return
+      if (targetSource && (targetSource.lat !== target?.lat || targetSource.lon !== target?.lon)) {
+        clearPreviewFocus()
+        targetSource = undefined
+      }
+      if (previewFocus && terrain && !terrain.ready && activeRef.current) return
+      if (activeRef.current && focus && focus.terrain === terrain && point) {
+        if (focus.point.east === point.east && focus.point.north === point.north) return
+        if ((focus.state === 'ready' || focus.state === 'loading') &&
+            needsTargetTerrain(point.east, point.north) && coversTarget(focus.point, point)) return
+      }
+      const previous = focus?.state
+      clearFocus(!!terrain?.targetPreview && !!terrain.farMesh && terrain.ready)
+      if (previous === 'ready' && terrain) refreshTargetSurface(terrain)
+      else if (previous === 'loading') publishViewNow()
+      if (!target || !point || !terrain?.ready || !activeRef.current || flatTerrain ||
+          !needsTargetTerrain(point.east, point.north, terrain)) {
+        clearPreviewFocus()
+        setTargetPhase(null)
+        return
+      }
+      const controller = new AbortController()
+      const { signal } = controller
+      const reused = !!targetSource?.heights.size
+      if (!mobileTerrain) targetSource ??= new TargetTileCache(target.lat, target.lon)
+      const request: TargetFocus = { point, terrain, controller, state: 'waiting',
+        detail: { lat: target.lat, lon: target.lon, radiusM: TARGET_DETAIL } }
+      focus = request
+      setTargetPhase('waiting')
+      const timer = window.setTimeout(async () => {
+        request.state = 'loading'
+        setTargetPhase('loading')
+        publishViewNow()
+        try {
+          const refined = await refineTargetTerrain({ terrain, origin, ...point, quality: terrainQuality, signal, source: targetSource })
+          if (!refined || disposed || signal.aborted || terrain !== activeTerrain) return
+          request.state = 'ready'
+          refreshTargetSurface(terrain)
+        } catch (error) {
+          if (!signal.aborted) console.warn('[terrain:target]', error)
+        } finally {
+          if (!disposed && !signal.aborted) {
+            clearPreviewFocus()
+            invalidate()
+            if (request.state === 'loading') {
+              request.state = 'failed'
+              publishViewNow()
+            }
+            setTargetPhase(null)
+          }
+        }
+      }, reused ? 0 : 350)
+      signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true })
+    }
     const isFlatTerrainHandle = (terrain: LocalTerrainHandle): boolean => {
       const mat = Array.isArray(terrain.mesh.material)
         ? terrain.mesh.material[0]
@@ -2320,6 +2435,8 @@ export function ImmersiveView({
         releaseTerrain(terrain)
         return
       }
+      if (terrain !== activeTerrain) clearFocus()
+      else if ((terrain.farMesh || terrain.ready) && !terrain.targetPreview) clearPreviewFocus()
       activeTerrain = terrain
       invalidate()
       if (!terrain.mesh.parent) scene.add(terrain.mesh)
@@ -2328,6 +2445,7 @@ export function ImmersiveView({
       terrainFarObj = terrain.farMesh
       lastWire = undefined // Progressive upgrades can add meshes to the same root.
       terrainDispose = () => {
+        clearFocus()
         terrainNearObj = null
         terrainFarObj = null
         const t = activeTerrain
@@ -2338,6 +2456,9 @@ export function ImmersiveView({
       groundYAt = (east, north) => terrain.groundYAt(east, north)
       groundElevMslAt = (east, north) =>
         terrain.groundElevationMslAt(east, north)
+      // Detail upgrades replace the materials array while the far preview
+      // remains mounted. Keep its lighting and projection uniforms current.
+      if (previewMaterial && !terrain.materials.includes(previewMaterial)) terrain.materials.push(previewMaterial)
       landscapeMats = terrain.materials
       landscapeMat = terrain.mesh.material as
         | THREE.MeshBasicMaterial
@@ -2375,6 +2496,7 @@ export function ImmersiveView({
         }, 0)
       }
       if (terrain.ready) {
+        syncTarget()
         stripSessionRef.current?.refreshTerrain(camera.position)
         setTerrainReady(true)
         onTerrainReadyChangeRef.current?.(true)
@@ -2449,6 +2571,7 @@ export function ImmersiveView({
       lon: ((origin.lon + x / (111320 * Math.cos(origin.lat * Math.PI / 180)) + 540) % 360) - 180,
     })
 
+    let spotGuide: AlignmentGuideState | null = null
     const landscape = createLandscapeOverlay(
       host, camera, FAR_TERRAIN_RADIUS_M, siteAt,
       () => ({ ground: groundYAt, elevation: groundElevMslAt, origin }),
@@ -2660,10 +2783,17 @@ export function ImmersiveView({
       p.release()
     }
 
+    // A small nudge after a map drop must not immediately replace the region.
+    let exploringLoadedTerrain = false
     const updateWalkingRegion = () => {
       const { x, z } = camera.position
       if (preparing || !activeTerrain?.ready) return
       const dist = Math.hypot(x, z)
+      if (exploringLoadedTerrain) {
+        if (dist >= REGION_FORCE_RELOAD_M) return reloadRegionHere(eyeGroundElevMsl)
+        if (dist >= REGION_PRELOAD_START_M) return
+        exploringLoadedTerrain = false
+      }
       if (regionPreloadEnabled) {
         if (dist < REGION_PRELOAD_START_M - 300) {
           dropRegionPreload()
@@ -2701,6 +2831,7 @@ export function ImmersiveView({
     /** Classic region reload centered on the eye, behind the loader. */
     const reloadRegionHere = (elevation: number) => {
       if (!activeTerrain && !terrainBuild) return
+      exploringLoadedTerrain = false
       const { x, z } = camera.position
       const nextSite = siteAt(x, z)
       // Free the outgoing region before building the next one: two DEM scenes
@@ -2712,6 +2843,7 @@ export function ImmersiveView({
       landscapeMat = null
       if (building && building !== activeTerrain) building.dispose()
       building = null
+      clearFocus()
       activeTerrain?.dispose()
       activeTerrain = null
       terrainNearObj = null
@@ -2777,6 +2909,7 @@ export function ImmersiveView({
             }
             building = terrain
             settle(terrain)
+            previewCachedTarget(terrain)
             wakeRenderLoopRef.current()
           },
           onUpgrade: terrain => {
@@ -2890,6 +3023,7 @@ export function ImmersiveView({
         regionLat: origin.lat,
         regionLon: origin.lon,
         nearRadiusM: NEAR_TERRAIN_RADIUS_M,
+        targetDetail: focus?.state === 'ready' ? focus.detail : undefined,
         teleportPending: preparing,
         canMoveTripod: canMoveTripod(),
         siteLight: bortleSite === origin ? siteLight : null,
@@ -2911,6 +3045,8 @@ export function ImmersiveView({
         snap.focalMm,
         snap.regionLat,
         snap.regionLon,
+        snap.targetDetail?.lat,
+        snap.targetDetail?.lon,
         snap.teleportPending,
         snap.canMoveTripod,
         snap.siteLight ? `${snap.siteLight.lat},${snap.siteLight.lon},${snap.siteLight.sample.bortle}` : '',
@@ -2952,9 +3088,12 @@ export function ImmersiveView({
       const dLon = ((((lon - origin.lon) % 360) + 540) % 360) - 180
       const x = dLon * 111320 * Math.cos((origin.lat * Math.PI) / 180)
       const z = -(Math.max(-85, Math.min(85, lat)) - origin.lat) * 111320
-      if (activeTerrain && Math.hypot(x, z) < TRAVEL_RELOAD_RADIUS_M) {
+      // A drop has no onward heading. Cancel speculative walking work and
+      // retain the mounted rings, target, textures and analyses when possible.
+      dropRegionPreload()
+      if (activeTerrain && canReuseTripodTerrain(activeTerrain, x, -z)) {
+        exploringLoadedTerrain = Math.hypot(x, z) >= REGION_PRELOAD_START_M
         placeEye(x, z)
-        updateWalkingRegion()
         const site = siteAt(camera.position.x, camera.position.z)
         const nextTravel = {
           lat: site.lat,
@@ -2967,7 +3106,6 @@ export function ImmersiveView({
         publishViewNow()
         return 'moved'
       }
-      dropRegionPreload()
       const elevation = groundElevMslAt?.(x, -z) ?? eyeGroundElevMsl
       camera.position.x = x
       camera.position.z = z
@@ -2982,6 +3120,14 @@ export function ImmersiveView({
       return 'loading'
     }
     registerImmersiveCommands({
+      alignmentSite: getAlignmentSite,
+      setSpotGuide: guide => {
+        if (disposed) return
+        spotGuide = guide
+        invalidate(0)
+      },
+      spotTerrain: () => disposed || preparing || !activeTerrain?.ready
+        ? undefined : activeTerrain.cachedElevationMslAt,
       landscapeAim: (point, preview) => {
         if (disposed || preparing || !activeTerrain?.ready || !groundYAt) return
         return landscapeDirection(origin, point, camera.position, groundYAt,
@@ -3404,12 +3550,14 @@ export function ImmersiveView({
     }
 
     apiRef.current = {
+      syncTarget,
       alignmentSite: async (tolerance, signal) => {
         const d = landscape.direction()
         const sample = groundYAt
         if (!d || !sample || preparing || !activeTerrain?.ready) return null
         const eye = camera.position.clone()
-        const foreground = sampleAlignmentHorizon(sample, eye, d.az, d.meters, d.meters)
+        const detailed = focus?.state === 'ready'
+        const foreground = sampleAlignmentHorizon(sample, eye, d.az, d.meters, d.meters, detailed)
         const horizons: number[] = []
         const steps = 2 * Math.ceil(tolerance / 0.05)
         let lastYield = performance.now()
@@ -3420,7 +3568,8 @@ export function ImmersiveView({
           }
           if (signal.aborted || disposed || groundYAt !== sample || !eye.equals(camera.position)) return null
           const az = d.az + (2 * i / steps - 1) * tolerance
-          horizons.push(sampleAlignmentHorizon(sample, eye, az, d.meters, FAR_TERRAIN_RADIUS_M))
+          const crossesTarget = detailed && Math.abs(Math.sin((az - d.az) * Math.PI / 180) * d.meters) < 1000
+          horizons.push(sampleAlignmentHorizon(sample, eye, az, d.meters, FAR_TERRAIN_RADIUS_M, crossesTarget))
         }
         return {
           ...siteAt(eye.x, eye.z), elevationM: eyeGroundElevMsl + eyeHeightRef.current,
@@ -3736,25 +3885,27 @@ export function ImmersiveView({
       utc: number,
       stripView: PanoStripView | null,
     ) => {
-      landscape.update(stripView, alignmentWindow.current)
       const selected = selectedCelestialRef.current
       targetSkyMarker.setTarget(selected)
       targetSkyMarker.setLocked(Boolean(selected && targetLockedRef.current))
       if (!selected) {
+        landscape.update(stripView, null)
         targetSkyMarker.hide()
         return
       }
       const viewW = host.clientWidth
       const viewH = host.clientHeight
       const eyeSite = siteAt(camera.position.x, camera.position.z)
+      const pos = objectHorizontalAt(selected, eyeSite.lat, eyeSite.lon,
+        eyeGroundElevMsl + eyeHeightRef.current, utc)
+      landscape.update(stripView, alignmentWindow.current ?? spotGuide,
+        spotGuide && !alignmentWindow.current ? pos : null)
       if (stripView) {
         targetSkyMarker.updateStrip({
           view: stripView,
           canvasWidth: viewW,
           canvasHeight: viewH,
-          ...eyeSite,
-          elevationM: eyeGroundElevMsl + eyeHeightRef.current,
-          utcMs: utc,
+          pos,
         })
         return
       }
@@ -3764,9 +3915,7 @@ export function ImmersiveView({
         stageVfovDeg: stage,
         canvasWidth: viewW,
         canvasHeight: viewH,
-        ...eyeSite,
-        elevationM: eyeGroundElevMsl + eyeHeightRef.current,
-        utcMs: utc,
+        pos,
         terrainOccluded: (sampleOrigin, dir, maxDist) => {
           if (!groundYAt) return false
           const fps = renderDiagLiveRef.current.stats.fps
@@ -4261,6 +4410,7 @@ export function ImmersiveView({
 
     return () => {
       disposed = true
+      clearFocus()
       window.clearTimeout(publishTimer)
       publishViewRef.current = () => {}
       registerImmersiveCommands(null)
@@ -4420,8 +4570,19 @@ export function ImmersiveView({
   ])
 
   useEffect(() => {
+    apiRef.current?.syncTarget()
+  }, [active, landmark?.lat, landmark?.lon, terrainReady, reloadingRegion])
+
+  useEffect(() => {
     if (!selectedCelestial) setTargetLocked(false)
   }, [selectedCelestial])
+
+  useEffect(() => {
+    if (!active) return
+    publishTerrainStatus(sceneFailure ? 'failed' : flatTerrain ? 'flat' : terrainReady ? 'ready'
+      : Math.max(0, Math.min(99, Math.round(terrainProgress * 100))))
+  }, [active, sceneFailure, flatTerrain, terrainReady, terrainProgress])
+  useEffect(() => () => publishTerrainStatus(0), [active])
 
   // Re-entering the parked same-spot view: restore ready flag for the timeline.
   useEffect(() => {
@@ -4666,16 +4827,18 @@ export function ImmersiveView({
   const haloPending = !flatTerrain && localHalo.enabled && haloProgress !== null
   const domeLoading = terrainUnlocked && !loaderVisible && !sceneFailure &&
     (haloPending || (profileLoading && lightPollutionAmount > 0))
-  const canFind = active && !!selectedCelestial && !!landmark && !!onSkyUtcChange && !timelapsePreviewActive
+  const canFind = active && !!onSkyUtcChange && !timelapsePreviewActive && !stripOpen
+  const { mode, change } = alignment
   useEffect(() => {
-    if (finding && (!canFind || framingsOpen)) setFinding(false)
-  }, [finding, canFind, framingsOpen, setFinding])
+    if (mode && (!canFind || framingsOpen)) change(null)
+    else if (mode) setTargetMinimized(true)
+  }, [mode, canFind, framingsOpen, change])
   const openFinder = canFind ? () => {
     onFramingsOpenChange?.(false)
     openImmersiveScenePanel(null)
     setTargetMinimized(true)
     setCelestialSearchOpen(false)
-    setFinding(true)
+    change('date')
   } : undefined
 
   return (
@@ -4698,20 +4861,23 @@ export function ImmersiveView({
         setTargetMinimized(false)
         onSelectCelestial(object)
       }} />}
-      {active && openFinder && selectedCelestial && landmark && (
+      {canFind && (
         <AlignmentFinder
-          key={[selectedCelestial.id, landmark.lat, landmark.lon, observerLat, observerLon, eyeHeightM, flatTerrain, terrainQuality].join('|')}
+          controls={alignment} landmark={landmark} skySearchOpen={celestialSearchOpen}
+          onSearchSky={() => { openImmersiveScenePanel(null); setCelestialSearchOpen(true) }}
+          siteKey={[selectedCelestial?.id, landmark?.lat, landmark?.lon, observerLat, observerLon, eyeHeightM, flatTerrain, terrainQuality].join('|')}
           isPhone={isPhone} railWidthPx={railWidthPx} onRailWidthChange={onRailWidthChange}
-          open={finding} object={selectedCelestial} utcMs={skyUtcMs} lat={observerLat} lon={observerLon}
+          object={selectedCelestial ?? null} utcMs={skyUtcMs} lat={observerLat} lon={observerLon}
           flat={flatTerrain}
-          terrainPending={!terrainReady || reloadingRegion}
+          terrainPending={!terrainReady || reloadingRegion || targetPending}
+          targetPending={targetPending}
           terrainProgress={terrainProgress}
           terrainFailed={!!sceneFailure}
           onWindowChange={showAlignmentWindow}
           getSite={getAlignmentSite}
-          onClose={() => setFinding(false)}
           onPreview={(utc) => {
-            if (isPhone) setFinding(false)
+            if (!landmark) return
+            if (isPhone) change(null)
             setTargetMinimized(true)
             setCelestialSearchOpen(false)
             setLandscapeTarget({ ...landmark, locked: true })
@@ -5658,7 +5824,12 @@ export function ImmersiveView({
               : t('immersive.terrain.domeLoading')}
           </span>
         )}
-        {refiningVisible || domeLoading ? null : stripOpen ? (
+        {targetPhase === 'loading' && (
+          <span className="immersive__refining" role="status">
+            {t('immersive.terrain.targetLoading')}
+          </span>
+        )}
+        {refiningVisible || domeLoading || targetPending ? null : stripOpen ? (
           <>
             <span>
               {t(isPhone ? 'immersive.hint.zoomTouch' : 'immersive.hint.zoom')}

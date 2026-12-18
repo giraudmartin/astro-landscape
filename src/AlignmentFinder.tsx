@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { MobileRailChrome } from './MobileRailChrome'
 import { LoaderProgress } from './LoaderProgress'
@@ -8,27 +8,48 @@ import { useTimeZoneEngineStatus } from './useTimeZoneEngine'
 import { MoonPhaseDisc } from './moonVisuals'
 import { celestialObjectDisplayName, type CelestialObject } from './celestialObjects'
 import { intlLocale, useLocale } from './i18n'
-import { CalendarIcon, ChevronRightIcon, CompactCloseIcon } from './psIcons'
+import { AlignmentIcon, CalendarIcon, ChevronRightIcon, CompactCloseIcon } from './psIcons'
 import type { AlignmentDiagnostic, AlignmentHit, AlignmentQuery, AlignmentSite, AlignmentUpdate } from './alignmentSearch'
 import type { AlignmentGuideState } from './alignmentGuide'
+import type { Map as DockMap, MapMouseEvent } from 'maplibre-gl'
+import { setLandscapeTarget, type LandscapeTarget } from './landscapeTarget'
+import type { AlignmentWindow } from './alignmentSearch'
 import './alignmentFinder.css'
 
+const FindSpot = lazy(() => import('./FindSpot'))
+export type AlignmentMode = 'date' | 'spot' | 'collapsed' | null
+export type AlignmentControls = {
+  mode: AlignmentMode
+  docked: boolean
+  change: (mode: AlignmentMode) => void
+  map: DockMap | null
+  pollution: boolean
+  pickingGround: boolean
+  onPickingGround: (active: boolean) => void
+}
+type Angles = Record<keyof AlignmentWindow, string>
+
+
 type Props = {
-  open: boolean
+  controls: AlignmentControls
+  landmark: LandscapeTarget | null
+  skySearchOpen: boolean
+  onSearchSky: () => void
+  siteKey: string
   isPhone: boolean
   railWidthPx: number
   onRailWidthChange: (width: number) => void
-  object: CelestialObject
+  object: CelestialObject | null
   utcMs: number
   lat: number
   lon: number
   flat: boolean
   terrainPending: boolean
+  targetPending: boolean
   terrainProgress: number
   terrainFailed: boolean
   onWindowChange: (box: AlignmentGuideState | null) => void
   getSite: (tolerance: number, signal: AbortSignal) => Promise<AlignmentSite | null>
-  onClose: () => void
   onPreview: (utc: number) => void
 }
 
@@ -80,14 +101,17 @@ function AlignmentCard({ hit, target, date, clock, current, onPreview }: {
   </button>
 }
 
-export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
-  object, utcMs, lat, lon, getSite, flat, terrainPending, terrainProgress, terrainFailed, onWindowChange, onClose, onPreview }: Props) {
+function AlignmentDates({ open, isPhone, bodyRef, compact, setCompact, angles, setAngles,
+  object, utcMs, lat, lon, getSite, flat, terrainPending, targetPending, terrainProgress, terrainFailed, onWindowChange, onPreview
+}: Props & {
+  open: boolean; object: CelestialObject; bodyRef: RefObject<HTMLDivElement | null>
+  compact: boolean; setCompact: (value: boolean) => void
+  angles: Angles; setAngles: (value: Angles) => void
+}) {
   const { t, locale } = useLocale()
   const fieldDate = (date: string) => new Date(date + 'T12:00Z').toLocaleDateString(
     intlLocale(locale), { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' },
   )
-  const ref = useRef<HTMLDialogElement>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
   const task = useRef<AbortController | null>(null)
   const resume = useRef<((ready: boolean) => void) | null>(null)
   const place = { lat, lon }
@@ -109,15 +133,16 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
   const [error, setError] = useState<'terrain' | 'blocked' | 'failed' | 'dates' | null>(null)
   const [hits, setHits] = useState<AlignmentHit[] | null>(null)
   const [diagnostic, setDiagnostic] = useState<AlignmentDiagnostic>()
-  const [compact, setCompact] = useState(false)
   const [limit, setLimit] = useState(12)
   const [expanded, setExpanded] = useState(true)
   const [light, setLight] = useState<AlignmentQuery['light']>(
     object.type === 'sun' || object.type === 'moon' ? 'any' : 'night',
   )
-  const [tolerance, setTolerance] = useState('0.5')
-  const [vertical, setVertical] = useState('0.5')
-  const [offset, setOffset] = useState('0.5')
+  const { tolerance, vertical, offset } = angles
+  const setOffset = (value: string) => setAngles({ ...angles, offset: value })
+  const setTolerance = (value: string) => setAngles({ ...angles, tolerance: value })
+  const setVertical = (value: string) => setAngles({ ...angles, vertical: value })
+  const [minIllumination, setMinIllumination] = useState('')
   const [maxIllumination, setMaxIllumination] = useState('')
   const [minSeparation, setMinSeparation] = useState('')
   const [belowOnly, setBelowOnly] = useState(false)
@@ -149,28 +174,26 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
       profile: terrainPending || terrainFailed ? null : profile,
       edit: busy ? undefined : next => {
         reset()
-        setOffset(String(next.offset))
-        setTolerance(String(next.tolerance))
-        setVertical(String(next.vertical))
+        setAngles({ offset: String(next.offset), tolerance: String(next.tolerance), vertical: String(next.vertical) })
       },
     })
     return () => onWindowChange(null)
-  }, [showGuide, offset, tolerance, vertical, onWindowChange, profile, terrainPending, terrainFailed, busy])
+  }, [showGuide, offset, tolerance, vertical, onWindowChange, profile, terrainPending, terrainFailed, busy, setAngles])
+  // A changed composition invalidates date results, but keep the date and moon filters.
+  const [searchedAngles, setSearchedAngles] = useState(angles)
+  if (searchedAngles !== angles) {
+    setSearchedAngles(angles)
+    reset()
+    setExpanded(true)
+  }
   const loadingTerrain = terrainPending && !terrainFailed
   useEffect(() => {
     if (!loadingTerrain) resume.current?.(!terrainFailed)
   }, [loadingTerrain, terrainFailed])
-  useEffect(() => {
-    const dialog = ref.current
-    if (!open || !dialog) return
-    if (isPhone && !previewing) dialog.showModal()
-    else dialog.show()
-    return () => dialog.close()
-  }, [open, isPhone, previewing])
   useEffect(() => () => task.current?.abort(), [open])
   useEffect(() => {
     if (!open) {
-      setCompact(false)
+      setCalendar(null)
       setProgress(null)
       if (hits == null) setStart(civilDateFromUtc(utcMs, { lat, lon }))
     }
@@ -188,7 +211,6 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
     task.current?.abort()
     setProgress(null)
   }
-  const close = () => { setCalendar(null); stop(); onClose() }
   const search = async (event: FormEvent) => {
     event.preventDefault()
     if (busy || terrainFailed) return
@@ -248,6 +270,7 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
       worker.postMessage({
         site: current, object, start, end, tolerance: Number(tolerance),
         vertical: Number(vertical), offset: Number(offset), light,
+        minMoonIlluminationPct: minIllumination === '' ? undefined : Number(minIllumination),
         maxMoonIlluminationPct: maxIllumination === '' ? undefined : Number(maxIllumination),
         minMoonSeparationDeg: targetIsMoon || minSeparation === '' ? undefined : Number(minSeparation),
         moonBelowOnly: !targetIsMoon && belowOnly,
@@ -257,28 +280,8 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
   const target = object.catalogIds.messier ? 'M' + object.catalogIds.messier : celestialObjectDisplayName(object)
   const dateLabel = (utc: number) => new Date(civilDateFromUtc(utc, place) + 'T12:00Z')
     .toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-  return createPortal(
-    <dialog ref={ref} className={`my-events-rail alignment${isPhone ? ' is-phone' : ''}${previewing ? ' is-previewing' : ''}`} aria-labelledby="alignment-title"
-      onKeyDown={e => {
-        e.stopPropagation()
-        if (e.key !== 'Escape') return
-        e.preventDefault()
-        if (calendar) setCalendar(null)
-        else if (previewing) setCompact(false)
-        else close()
-      }}
-      onCancel={close}>
-      <MobileRailChrome onClose={close} sheetClassName="my-events-rail__sheet"
-        desktopWidthPx={railWidthPx} onDesktopWidthChange={onRailWidthChange}>
-        <header className="my-events-rail__header">
-          <div>
-            <h2 className="my-events-rail__title" id="alignment-title">{t('alignment.title')}</h2>
-            <span>{celestialObjectDisplayName(object)}</span> · {t('landscape.title')}
-            {site && <> · {(site.meters / 1000).toFixed(2)} km · {site.az.toFixed(1)}° · {signed(site.alt)}</>}
-          </div>
-          <button className="my-events-rail__close" type="button" aria-label={t('landscape.close')} onClick={close}><CompactCloseIcon /></button>
-        </header>
-        <div ref={bodyRef} className="my-events-rail__body">
+  return <>
+          {site && !previewing && <p>{(site.meters / 1000).toFixed(2)} km · {site.az.toFixed(1)}° · {signed(site.alt)}</p>}
           {previewing && <div className="alignment-preview">
             <p>{t('alignment.handles')}</p>
             {([
@@ -345,14 +348,18 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
                 bodyRef.current?.scrollTo(0, 0)
               }}>{t('alignment.showZone')}</button>}
               <details className="alignment-lunar">
-                <summary>{t('alignment.moonFilters')}{(maxIllumination || minSeparation || belowOnly) && ' •'}</summary>
+                <summary>{t('alignment.moonFilters')}{(minIllumination || maxIllumination || minSeparation || belowOnly) && ' •'}</summary>
                 <div className="alignment-angles">
-                  <label className={targetIsMoon ? 'alignment-wide' : undefined}>{t('alignment.maxIllumination')}
-                    <input type="number" min="0" max="100" step="any" placeholder="100"
+                  <label>{t('alignment.minIllumination')}
+                    <input type="number" min="0" max="100" step="any" placeholder="0"
+                      value={minIllumination} onChange={e => setMinIllumination(e.target.value)} />
+                  </label>
+                  <label>{t('alignment.maxIllumination')}
+                    <input type="number" min={minIllumination || '0'} max="100" step="any" placeholder="100"
                       value={maxIllumination} onChange={e => setMaxIllumination(e.target.value)} />
                   </label>
                   {!targetIsMoon && <>
-                    <label>{t('alignment.minSeparation', { target })}
+                    <label className="alignment-wide">{t('alignment.minSeparation', { target })}
                       <input type="number" min="0" max="180" step="any" placeholder="0"
                         value={minSeparation} onChange={e => setMinSeparation(e.target.value)} />
                     </label>
@@ -367,10 +374,10 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
             <p>{t(flat ? 'alignment.flat' : 'alignment.note')}</p>
             {terrainFailed && <p role="alert">{t('immersive.terrain.loadFailed')}</p>}
             {loadingTerrain && <>
-              <p role="status">{t(busy ? 'alignment.queued' : 'alignment.loading')}</p>
+              <p role="status">{t(targetPending ? 'immersive.terrain.targetLoading' : busy ? 'alignment.queued' : 'alignment.loading')}</p>
               <div className="alignment-running">
-                <LoaderProgress progress={terrainProgress} label={t('alignment.loading')} />
-                {Math.round(terrainProgress * 100)} %
+                {!targetPending && <><LoaderProgress progress={terrainProgress} label={t('alignment.loading')} />
+                  {Math.round(terrainProgress * 100)} %</>}
                 {busy && <button type="button" onClick={stop}>{t('common.cancel')}</button>}
               </div>
             </>}
@@ -393,8 +400,6 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
               {hits.length > limit && <button className="alignment-open" onClick={() => setLimit(limit + 24)}>{t('alignment.more')}</button>}
             </>}
           </section>}
-        </div>
-      </MobileRailChrome>
       {calendar && <CalendarPopover
         open placement="date" label={t(calendar.end ? 'alignment.until' : 'alignment.from')}
         anchorRef={calendar.end ? endButton : startButton}
@@ -413,6 +418,126 @@ export function AlignmentFinder({ open, isPhone, railWidthPx, onRailWidthChange,
           trigger.current?.focus()
         }}
       />}
-    </dialog>, document.body,
-  )
+  </>
+}
+
+export function AlignmentFinder(props: Props) {
+  const { t } = useLocale()
+  const { controls, object, landmark, isPhone, skySearchOpen, onSearchSky } = props
+  const { mode, change, map, pickingGround, onPickingGround, pollution } = controls
+  const spot = mode === 'spot' || mode === 'collapsed'
+  // Keep the reserved rail filled. Only hide sheets that would cover the picker.
+  const visible = !!mode && mode !== 'collapsed' && (controls.docked || (!pickingGround && !skySearchOpen))
+  const dialog = useRef<HTMLDialogElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [compact, setCompact] = useState(false)
+  const [angles, setAngles] = useState<Angles>({ offset: '0.5', tolerance: '0.5', vertical: '0.5' })
+  const box = useMemo(() => ({
+    offset: Number(angles.offset), vertical: Number(angles.vertical), tolerance: Number(angles.tolerance),
+  }), [angles])
+  const edit = useCallback((value: AlignmentWindow) => {
+    setAngles({
+      offset: String(value.offset), tolerance: String(value.tolerance), vertical: String(value.vertical),
+    })
+  }, [])
+  const previewing = isPhone && compact && mode === 'date'
+  const close = () => { setCompact(false); change(null) }
+  const canSwitch = angles.offset !== '' && box.offset >= 0 && box.offset <= 30 &&
+    box.tolerance >= 0.05 && box.tolerance <= 5 && box.vertical >= 0.05 && box.vertical <= 5
+  const switchMode = (next: 'spot' | 'date') => {
+    setCompact(false)
+    bodyRef.current?.scrollTo(0, 0)
+    change(next)
+  }
+  useEffect(() => {
+    const el = dialog.current
+    if (!el || !visible) return
+    if (isPhone && !previewing && !spot) el.showModal()
+    else el.show()
+    return () => el.close()
+  }, [visible, isPhone, previewing, spot])
+  useEffect(() => {
+    if (!pickingGround || !map) return
+    const place = (event: MapMouseEvent) => {
+      const { lat, lng } = event.lngLat.wrap()
+      setLandscapeTarget({ lat, lon: lng, locked: landmark?.locked ?? false })
+      onPickingGround(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onPickingGround(false)
+    }
+    map.getCanvas().classList.add('spot-picking')
+    map.on('click', place)
+    window.addEventListener('keydown', escape)
+    return () => {
+      map.getCanvas().classList.remove('spot-picking')
+      map.off('click', place)
+      window.removeEventListener('keydown', escape)
+    }
+  }, [map, pickingGround, onPickingGround, landmark])
+
+  return createPortal(<>
+    {pickingGround && <div className="spot-pick">
+      <span role="status">{t('findSpot.pick')}</span>
+      <button onClick={() => onPickingGround(false)}>{t('findSpot.cancel')}</button>
+    </div>}
+    <dialog ref={dialog} className={['my-events-rail alignment', isPhone && 'is-phone',
+      previewing && 'is-previewing', spot && 'is-spot'].filter(Boolean).join(' ')}
+      aria-labelledby="alignment-title"
+      onKeyDown={event => {
+        event.stopPropagation()
+        if (event.key !== 'Escape' || event.defaultPrevented) return
+        event.preventDefault()
+        const calendar = event.currentTarget.querySelector<HTMLButtonElement>('.moon-calendar-popover__close')
+        if (calendar) calendar.click()
+        else if (previewing) setCompact(false)
+        else close()
+      }}
+      onCancel={close}>
+      <MobileRailChrome onClose={close} sheetClassName="my-events-rail__sheet"
+        desktopWidthPx={props.railWidthPx} onDesktopWidthChange={props.onRailWidthChange}>
+        <header className="my-events-rail__header">
+          <h2 className="my-events-rail__title" id="alignment-title">{t('alignment.title')}</h2>
+          {spot && <button className="my-events-rail__close" aria-label={t('findSpot.collapse')} onClick={() => change('collapsed')}>
+            <svg width="16" height="16" aria-hidden="true"><path d="M2 8h12" stroke="currentColor" strokeWidth="1.6" /></svg>
+          </button>}
+          <button className="my-events-rail__close" type="button" aria-label={t('landscape.close')} onClick={close}><CompactCloseIcon /></button>
+        </header>
+        <div ref={bodyRef} className="my-events-rail__body">
+          <div className="alignment-modes" role="group" aria-label={t('alignment.title')}>
+            <button type="button" aria-pressed={!spot} onClick={() => switchMode('date')}>
+              <CalendarIcon size={21} />{t('alignment.dateMode')}
+            </button>
+            <button type="button" aria-pressed={spot} disabled={!canSwitch} onClick={() => switchMode('spot')}>
+              <AlignmentIcon size={21} />{t('alignment.spotMode')}
+            </button>
+          </div>
+          <div className="alignment-targets">
+            <label>{t('landscape.sky')}
+              <button className="alignment-date" aria-expanded={skySearchOpen} onClick={() => {
+                onPickingGround(false)
+                onSearchSky()
+              }}>
+                <span>{object ? celestialObjectDisplayName(object) : t('findSpot.search')}</span><ChevronRightIcon />
+              </button>
+            </label>
+            <label>{t('landscape.title')}
+              <button className="alignment-date" aria-pressed={pickingGround} onClick={() => onPickingGround(!pickingGround)}>
+                <span>{landmark ? [landmark.lat, landmark.lon].map(n => n.toFixed(4) + '°').join(', ') : t('findSpot.place')}</span><ChevronRightIcon />
+              </button>
+            </label>
+          </div>
+          {object && landmark && <>
+            <AlignmentDates {...props} key={props.siteKey} open={mode === 'date'} object={object}
+              bodyRef={bodyRef} compact={compact} setCompact={setCompact} angles={angles} setAngles={setAngles} />
+            {spot && !canSwitch && <p role="alert">{t('alignment.checkAngles')}</p>}
+            {spot && canSwitch && map && <Suspense fallback={null}>
+              <FindSpot map={map} object={object} target={landmark} utc={props.utcMs} pollution={pollution}
+                targetPending={props.targetPending} picking={pickingGround} box={box} edit={edit} />
+            </Suspense>}
+          </>}
+        </div>
+      </MobileRailChrome>
+    </dialog>
+  </>, document.body)
 }

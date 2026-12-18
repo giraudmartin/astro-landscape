@@ -1,0 +1,63 @@
+import { describe, expect, it, vi } from 'vitest'
+import { analyzeSection, clipScore, levels, sectionGrid, spotScorer, unknown } from '../spotAnalysis'
+
+const site = { lat: 0, lon: 0 }
+const preview = { rangeM: 30000, bearing: Math.PI, turn: 0, lonScale: 111320, partial: false, bands: [] }
+const box = { offset: 1, vertical: 1, tolerance: 2 }
+const score = (ground = (_north: number) => 0, azimuthDeg = 0, altitudeDeg = 1) =>
+  spotScorer(site, site, preview, 1.7, box, (_, north) => ground(north),
+    () => ({ azimuthDeg, altitudeDeg }))(1000, 0)
+
+describe('section visibility', () => {
+  it('covers a transverse kilometre with at most 50 m spacing', () => {
+    const grid = sectionGrid(13, 2)
+    expect(grid.rows * grid.cols).toBe(400)
+    expect(grid.point(0, 0).distance).toBe(13000)
+    expect(grid.point(grid.rows, grid.cols).distance).toBe(14000)
+    expect(sectionGrid(0, 0.05).point(0, 0).distance).toBe(50)
+  })
+
+  it('samples a narrow visible interval and ignores the rest of the strip', () => {
+    const sample = vi.fn(() => 4)
+    const clipped = clipScore({ ...preview, bands: [
+      { inner: 13001, outer: 13005, left: -0.02, right: 0.02 },
+    ] }, sectionGrid(13, 2), sample)
+    expect(clipped(13025, 0)).toBe(4)
+    expect(sample).toHaveBeenCalledWith(13003, 0)
+    expect(clipped(13075, 0)).toBe(0)
+    expect(clipped(13025, 0.03)).toBe(0)
+    expect(sample).toHaveBeenCalledTimes(1)
+  })
+
+  it('grades both tolerances, wrapping north', () => {
+    expect(score()).toBe(levels)
+    expect(score(undefined, 359)).toBe(levels / 2)
+    expect(score(undefined, 357)).toBe(0)
+    expect(score(undefined, 0, 2.5)).toBe(0)
+  })
+
+  it('rejects foreground and distant obstructions, distinguishing missing data', () => {
+    expect(score(n => Math.abs(n + 23) < 4 ? 15 : 0)).toBe(0)
+    expect(score(n => n > 35000 ? 1200 : 0)).toBe(0)
+    expect(score(n => n > 3000 ? NaN : 0)).toBe(unknown)
+    expect(score(() => NaN)).toBe(unknown)
+  })
+
+  it('cancels the next slice without publishing stale scores', () => {
+    let run: IdleRequestCallback | undefined
+    const cancelIdleCallback = vi.fn()
+    vi.stubGlobal('window', {
+      requestIdleCallback(callback: IdleRequestCallback) { run = callback; return 42 },
+      cancelIdleCallback,
+    })
+    try {
+      const publish = vi.fn()
+      const cancel = analyzeSection(sectionGrid(13, 2), () => levels, publish)
+      run!({ didTimeout: false, timeRemaining: () => 0 })
+      expect(publish.mock.calls[0]![0].done).toBe(1)
+      cancel()
+      expect(cancelIdleCallback).toHaveBeenCalledWith(42)
+      expect(publish).toHaveBeenCalledTimes(1)
+    } finally { vi.unstubAllGlobals() }
+  })
+})

@@ -21,6 +21,7 @@ export type AlignmentQuery = {
   tolerance: number
   offset: number
   vertical: number
+  minMoonIlluminationPct?: number
   maxMoonIlluminationPct?: number
   minMoonSeparationDeg?: number
   moonBelowOnly?: boolean
@@ -49,12 +50,21 @@ export function sampleAlignmentHorizon(
   ground: (east: number, north: number) => number,
   eye: { x: number; y: number; z: number },
   az: number, meters: number, radius: number,
+  detailedTarget = false,
 ) {
   const rad = az * Math.PI / 180
   const dx = Math.sin(rad)
   const dn = Math.cos(rad)
   const slope = (d: number) => (ground(eye.x + dx * d, -eye.z + dn * d) - eye.y) / d
   let highest = slope(meters)
+  // The main sweep steps by up to 250 m at long range. Sample the summit
+  // at mesh spacing too, so a narrow ridge in front of it can block a hit.
+  if (detailedTarget) {
+    for (let offset = 5; offset <= 1000; offset += offset < 500 ? 5 : 20) {
+      if (meters > offset) highest = Math.max(highest, slope(meters - offset))
+      if (meters + offset <= radius) highest = Math.max(highest, slope(meters + offset))
+    }
+  }
   for (let d = 1; d <= radius; d += Math.max(1, Math.min(250, d * 0.008))) {
     highest = Math.max(highest, slope(d))
   }
@@ -118,8 +128,10 @@ export function searchAlignments(q: AlignmentQuery, progress?: (fraction: number
     if (!visibleLight(q.light, sun)) return false
     matchesLight = true
     // Filter before ranking so a nearby valid instant can still win the pass.
-    if (q.maxMoonIlluminationPct != null &&
-      Illumination(Body.Moon, new Date(utc)).phase_fraction * 100 > q.maxMoonIlluminationPct) return false
+    if (q.minMoonIlluminationPct != null || q.maxMoonIlluminationPct != null) {
+      const pct = Illumination(Body.Moon, new Date(utc)).phase_fraction * 100
+      if (pct < (q.minMoonIlluminationPct ?? 0) || pct > (q.maxMoonIlluminationPct ?? 100)) return false
+    }
     if (!targetIsMoon && (q.moonBelowOnly || q.minMoonSeparationDeg != null)) {
       const moon = moonPosition(utc, deltaAz, above)
       if (q.moonBelowOnly && !moon.moonBelow) return false

@@ -19,6 +19,7 @@ import {
 import { loadMapterhornTile } from './mapterhornTileUrl'
 import { cleanTerrariumRgba } from './demSeaSpikesClient'
 import { loadTile } from './tileStore'
+import { gridHeight, targetGeometry, targetHeight, targetWeight, TARGET_RADIUS, TARGET_CORE, TARGET_DETAIL, TARGET_INNER } from './targetTerrain'
 
 const ESRI =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile'
@@ -79,6 +80,20 @@ export const NEAR_TERRAIN_RADIUS_M = 6_000
 
 /** Walking past this distance from the origin reloads the scene around the observer. */
 export const TRAVEL_RELOAD_RADIUS_M = 2_000
+
+/** Map drops can use the second DEM band without rebuilding the region. */
+export const TRIPOD_REUSE_RADIUS_M = 4_500
+
+export function canReuseTripodTerrain(
+  terrain: Pick<LocalTerrainHandle, 'ready' | 'cachedElevationMslAt'>,
+  east: number, north: number,
+) {
+  const distance = Math.hypot(east, north)
+  // Preserve short moves even while the preview is still being refined.
+  if (distance < TRAVEL_RELOAD_RADIUS_M) return true
+  return distance < TRIPOD_REUSE_RADIUS_M && terrain.ready &&
+    Number.isFinite(terrain.cachedElevationMslAt?.(east, north))
+}
 /**
  * Outermost background relief radius â high-mountain clear-air silhouettes.
  * Must stay inside the sky-dome / camera far plane, and inside the celestial
@@ -714,7 +729,7 @@ export async function sampleDemGridMslM(input: {
 /** Distance ? DEM zoom: max near tripod, coarser far away. */
 export function demZoomForDistance(distM: number): number {
   if (distM < 2_000) return DEM_MAX_ZOOM // 17
-  if (distM < 4_500) return 16
+  if (distM < TRIPOD_REUSE_RADIUS_M) return 16
   if (distM < 8_000) return 14
   if (distM < 16_000) return 13
   if (distM < 32_000) return 12
@@ -783,6 +798,7 @@ function elevationFromCache(
 function createSweepElevationSampler(
   cache: Map<string, DemTile | null>,
   fallback: number,
+  zoomForDistance = demZoomActive,
 ): (lat: number, lon: number, distM: number) => number {
   let memoZ = -1
   let memoX = 0
@@ -791,7 +807,7 @@ function createSweepElevationSampler(
   let memoScale = 1
   const toTile = createLatLonToTileSweep()
   return (lat, lon, distM) => {
-    const z = terrainZoomAtLatitude(demZoomActive(distM), lat)
+    const z = terrainZoomAtLatitude(zoomForDistance(distM), lat)
     const { x, y } = toTile(lat, lon, z)
     const tx = Math.floor(x)
     const ty = Math.floor(y)
@@ -944,6 +960,8 @@ async function paintImageryLayer(
   radiusM: number,
   zoom: number,
   clipRadiusM: number,
+  signal?: AbortSignal,
+  target?: TargetInput,
 ): Promise<number> {
   // Mercator tiles cover fewer ground metres near the poles. Keep atlas
   // downloads proportional to the displayed ground area.
@@ -963,13 +981,20 @@ async function paintImageryLayer(
   const jobs: { tx: number; ty: number }[] = []
   for (let ty = minY; ty <= maxY; ty++) {
     for (let tx = minX; tx <= maxX; tx++) {
+      // Only target imagery is clipped to a disc. Other atlases use all four corners.
+      if (signal) {
+        const dx = Math.max(0, Math.abs(tx + 0.5 - (t0.x + t1.x) / 2) - 0.5)
+        const dy = Math.max(0, Math.abs(ty + 0.5 - (t0.y + t1.y) / 2) - 0.5)
+        if (Math.hypot(dx, dy) > Math.max(Math.abs(t1.x - t0.x), Math.abs(t1.y - t0.y)) / 2 + 0.02) continue
+      }
       jobs.push({ tx, ty })
     }
   }
 
-  await mapPool(jobs, activeFetchConcurrency, async ({ tx, ty }) => {
+  await mapPool(jobs, signal ? 4 : activeFetchConcurrency, async ({ tx, ty }) => {
+    signal?.throwIfAborted()
     try {
-      const bmp = await resolveEsriBitmap(zoom, tx, ty)
+      const bmp = signal ? await targetBitmap(zoom, tx, ty, signal, target) : await resolveEsriBitmap(zoom, tx, ty)
       if (!bmp) return
       const n = 2 ** zoom
       const lonW = (tx / n) * 360 - 180
@@ -995,6 +1020,7 @@ async function paintImageryLayer(
       // skip
     }
   })
+  if (target?.previewOnly && painted !== jobs.length) target.incomplete = true
   return painted
 }
 
@@ -1396,23 +1422,39 @@ export async function refineTerrainEdges(
   uv.set(srcUv)
   let nVerts = srcVerts
   let indices = srcIdx instanceof Uint32Array ? srcIdx : Uint32Array.from(srcIdx)
-  let phaseDeg = EDGE_PHASES_DEG[0]!
+  let wake = new Uint8Array(indices.length / 3)
   let sliceStart = performance.now()
 
-  const wide = (i: number, j: number): boolean => {
-    if (frozenEdge?.(i, j)) return false
-    const ay = pos[i * 3 + 1]!
-    const by = pos[j * 3 + 1]!
-    return terrainEdgeNeedsSplit(
-      pos[i * 3]!,
-      ay - TRIPOD_HEIGHT_M,
-      pos[i * 3 + 2]!,
-      pos[j * 3]!,
-      by - TRIPOD_HEIGHT_M,
-      pos[j * 3 + 2]!,
-      phaseDeg,
-      Math.abs(ay - by),
-    )
+  // No vertex moves during refinement. A face that survives a pass can
+  // sleep until the first finer phase that would split one of its edges.
+  // Cache one byte per triangle, never a second copy of the mesh.
+  const limits = EDGE_PHASES_DEG.map(deg => Math.cos(deg * Math.PI / 180))
+  const steepPhase = EDGE_PHASES_DEG.findIndex(deg => deg <= 1.25)
+  // Adjacent faces repeatedly use the same eye distances. Bound the scratch
+  // storage independently of mesh resolution. Collisions only evict an entry.
+  const tags = new Uint32Array(8192)
+  const lengths = new Float64Array(tags.length)
+  const eyeDistance = (id: number, x: number, y: number, z: number) => {
+    const slot = id & (tags.length - 1)
+    if (tags[slot] !== id + 1) {
+      tags[slot] = id + 1
+      lengths[slot] = Math.hypot(x, y, z)
+    }
+    return lengths[slot]!
+  }
+  const firstSplit = (i: number, j: number, phase: number): number => {
+    if (frozenEdge?.(i, j)) return limits.length
+    const ax = pos[i * 3]!, ay = pos[i * 3 + 1]!, az = pos[i * 3 + 2]!
+    const bx = pos[j * 3]!, by = pos[j * 3 + 1]!, bz = pos[j * 3 + 2]!
+    const y0 = ay - TRIPOD_HEIGHT_M, y1 = by - TRIPOD_HEIGHT_M
+    if (Math.hypot(bx - ax, y1 - y0, bz - az) < MIN_EDGE_LEN_M) return limits.length
+    const la = eyeDistance(i, ax, y0, az), lb = eyeDistance(j, bx, y1, bz)
+    const cos = la < 1e-8 || lb < 1e-8 ? 1 :
+      Math.min(1, Math.max(-1, (ax * bx + y0 * y1 + az * bz) / (la * lb)))
+    const stop = Math.abs(ay - by) > 4 && Math.hypot(bx - ax, bz - az) > 9
+      ? Math.max(steepPhase, phase) : limits.length
+    while (phase < stop && !(cos < limits[phase]!)) phase++
+    return phase
   }
 
   const bisectT = (
@@ -1440,9 +1482,8 @@ export async function refineTerrainEdges(
 
   const keyStride = vertCap + 3
 
-  for (const nextPhase of EDGE_PHASES_DEG) {
-    if (nVerts >= vertCap || nextPhase < minPhaseDeg) break
-    phaseDeg = nextPhase
+  for (let phase = 0; phase < EDGE_PHASES_DEG.length; phase++) {
+    if (nVerts >= vertCap || EDGE_PHASES_DEG[phase]! < minPhaseDeg) break
     // Within a phase a face that kept all three edges keeps them on the next
     // pass too (positions and threshold are fixed), so only the faces the
     // previous pass wrote need another look.
@@ -1509,12 +1550,21 @@ export async function refineTerrainEdges(
           sliceStart = performance.now()
         }
         const t = scan ? scan[s]! : s * 3
+        if (wake[t / 3]! > phase) continue
         const a = indices[t]!
         const b = indices[t + 1]!
         const c = indices[t + 2]!
-        const ab = wide(a, b) ? midpoint(a, b) : -1
-        const bc = wide(b, c) ? midpoint(b, c) : -1
-        const ca = wide(c, a) ? midpoint(c, a) : -1
+        const pAB = firstSplit(a, b, phase)
+        const pBC = firstSplit(b, c, phase)
+        const pCA = firstSplit(c, a, phase)
+        const nextPhase = Math.min(pAB, pBC, pCA)
+        if (nextPhase > phase) {
+          wake[t / 3] = nextPhase
+          continue
+        }
+        const ab = pAB === phase ? midpoint(a, b) : -1
+        const bc = pBC === phase ? midpoint(b, c) : -1
+        const ca = pCA === phase ? midpoint(c, a) : -1
         const mask = (ab >= 0 ? 1 : 0) | (bc >= 0 ? 2 : 0) | (ca >= 0 ? 4 : 0)
         if (mask === 0) continue
         offsets.push(t)
@@ -1529,6 +1579,7 @@ export async function refineTerrainEdges(
       }
       if (!offsets.length) break
       const next = new Uint32Array(indices.length + replacements.length - 3 * offsets.length)
+      const nextWake = new Uint8Array(next.length / 3)
       const written: number[] = []
       let read = 0
       let write = 0
@@ -1537,6 +1588,7 @@ export async function refineTerrainEdges(
         const offset = offsets[n]!
         if (read < offset) {
           next.set(indices.subarray(read, offset), write)
+          nextWake.set(wake.subarray(read / 3, offset / 3), write / 3)
           write += offset - read
         }
         read = offset + 3
@@ -1553,6 +1605,8 @@ export async function refineTerrainEdges(
         }
       }
       next.set(indices.subarray(read), write)
+      nextWake.set(wake.subarray(read / 3), write / 3)
+      wake = nextWake
       indices = next
       scan = written
     }
@@ -1680,7 +1734,7 @@ export const ADAPT_CHUNK_TRIS = 196_608
  * Faces farther than this from the origin share one index buffer that only
  * a walk outrunning the region reload would ever edit.
  */
-export const ADAPT_STATIC_BEYOND_M = TRAVEL_RELOAD_RADIUS_M + ADAPT_REACH_M + 1_000
+export const ADAPT_STATIC_BEYOND_M = TRIPOD_REUSE_RADIUS_M + ADAPT_REACH_M
 const ADAPT_PATCH_MIN_VERTS = 16_384
 
 export type AdaptiveRefine = {
@@ -2582,10 +2636,14 @@ async function buildTerrainLodRing(input: {
   const positions = new Float32Array(vertCount * 3)
   const uvs = new Float32Array(vertCount * 2)
   const indices: number[] = []
+  let missingHeight: Uint8Array | undefined
+  let sampleRing = createSweepElevationSampler(cache, NaN)
 
   for (let j = 0; j <= resolution; j++) {
     if (performance.now() - sliceStarted > 5) {
       await yieldToMain()
+      // Sibling rings may have populated the cache while we yielded.
+      sampleRing = createSweepElevationSampler(cache, NaN)
       sliceStarted = performance.now()
     }
     for (let i = 0; i <= resolution; i++) {
@@ -2597,7 +2655,13 @@ async function buildTerrainLodRing(input: {
       const { lat, lon } = enuToLatLon(east, north, input.lat, input.lon)
       // An uncovered ocean tile is at MSL. Using the tripod altitude here
       // lifts whole offshore patches above the sea mesh at mountain viewpoints.
-      const elev = elevationFromCache(lat, lon, dist, cache, 0)
+      const sample = sampleRing(lat, lon, dist)
+      const elev = Number.isFinite(sample) ? sample : 0
+      // The visual ocean fallback must never count as a measured elevation.
+      if (!Number.isFinite(sample) && dist <= radiusM && dist >= ring.innerM - 3 * radiusM / resolution) {
+        missingHeight ??= new Uint8Array(vertCount)
+        missingHeight[j * (resolution + 1) + i] = 1
+      }
       // Curvature: sphere sits below the ENU tangent plane â critical past ~20 km.
       const h =
         (elev - input.baseElev) * VERTICAL_EXAGGERATION - earthCurvatureDropM(dist)
@@ -2646,6 +2710,7 @@ async function buildTerrainLodRing(input: {
   geometry.setIndex(indices)
   computeVertexNormalsExact(geometry)
 
+  geometry.userData.missingHeight = missingHeight
   const texture = await buildRingImageryTexture(
     input.lat,
     input.lon,
@@ -2746,6 +2811,7 @@ async function buildDetailTerrainDisc(input: {
   const positions = new Float32Array(vertCount * 3)
   const uvs = new Float32Array(vertCount * 2)
   const indices: number[] = []
+  const sampleDetail = createSweepElevationSampler(cache, 0)
   for (let j = 0; j <= resolution; j++) {
     if (performance.now() - sliceStarted > 5) {
       await yieldToMain()
@@ -2758,7 +2824,7 @@ async function buildDetailTerrainDisc(input: {
       const north = -radiusM + v * radiusM * 2
       const dist = Math.hypot(east, north)
       const { lat, lon } = enuToLatLon(east, north, input.lat, input.lon)
-      const elev = elevationFromCache(lat, lon, dist, cache, 0)
+      const elev = sampleDetail(lat, lon, dist)
       // Same height formula as the near disc â any lift here opened a sky slit
       // at the radius-band handoff under log-depth.
       const h =
@@ -2895,10 +2961,11 @@ async function buildSeaMesh(input: {
   const uvs = new Float32Array(vertCount * 2)
   const elevs = new Float32Array(vertCount)
   const indices: number[] = []
+  const sampleSea = createSweepElevationSampler(cache, 0)
   const writeVertex = (idx: number, east: number, north: number) => {
     const dist = Math.hypot(east, north)
     const { lat, lon } = enuToLatLon(east, north, input.lat, input.lon)
-    elevs[idx] = elevationFromCache(lat, lon, dist, cache, 0)
+    elevs[idx] = sampleSea(lat, lon, dist)
     // Well below MSL so land always wins even with coarse depth at range.
     const h =
       (0 - baseElev) * VERTICAL_EXAGGERATION -
@@ -3191,11 +3258,14 @@ function attachRadiusBandDiscard(
 ): void {
   if (material.userData.radiusBand) return
   material.userData.radiusBand = { innerM, outerM }
+  const cut = new THREE.Vector3()
+  material.userData.targetCut = cut
   const previous = material.onBeforeCompile
   const previousKey = material.customProgramCacheKey?.bind(material)
   material.onBeforeCompile = (shader, renderer) => {
     previous?.call(material, shader, renderer)
     if (shader.fragmentShader.includes('ASTRO_RADIUS_BAND')) return
+    shader.uniforms.uTargetCut = { value: cut }
     const lo = Math.max(0, innerM).toFixed(1)
     const hi = Math.max(innerM + 1, outerM).toFixed(1)
     shader.vertexShader = shader.vertexShader
@@ -3214,6 +3284,7 @@ function attachRadiusBandDiscard(
         '#include <common>',
         `#include <common>
          #define ASTRO_RADIUS_BAND 1
+         uniform vec3 uTargetCut;
          varying vec2 vAstroXZ;`,
       )
       .replace(
@@ -3222,6 +3293,7 @@ function attachRadiusBandDiscard(
          {
            float rr = length(vAstroXZ);
            if (rr < ${lo} || rr > ${hi}) discard;
+           if (uTargetCut.z > 0.0 && rr > ${NEAR_TERRAIN_RADIUS_M.toFixed(1)} && distance(vAstroXZ, uTargetCut.xy) < uTargetCut.z) discard;
          }`,
       )
   }
@@ -3242,7 +3314,341 @@ export type TerrainLoadPhase =
   | 'far'
   | 'ready'
 
+
+// Target tiles use the persistent tile store without extending the main
+// terrain session's working set. Abort belongs to this pick only.
+export class TargetTileCache {
+  // A single selection owns the source tiles, never a scene or GPU object.
+  private used = 0
+  readonly imagery = new Map<string, ArrayBuffer>()
+  readonly heights = new Map<string, DemTile>()
+  readonly lat: number
+  readonly lon: number
+  constructor(lat: number, lon: number) {
+    this.lat = lat
+    this.lon = lon
+  }
+
+  remember<T>(map: Map<string, T>, key: string, value: T, bytes: number) {
+    if (map.has(key) || this.used + bytes > 16 * 1024 * 1024 || map.size >= 160) return
+    this.used += bytes
+    map.set(key, value)
+  }
+}
+
+async function targetBitmap(z: number, x: number, y: number, signal: AbortSignal, input?: TargetInput) {
+  const span = 2 ** z
+  const tx = ((x % span) + span) % span
+  const key = `${z}/${tx}/${y}`
+  const source = input?.source
+  const retained = source?.imagery.get(key)
+  if (retained) return createImageBitmap(new Blob([retained], { type: 'image/jpeg' }))
+  if (input?.previewOnly) return null
+  const cached = esriCache.get(key)
+  const tile = cached ? null : await loadTile('esri', `${ESRI}/${z}/${y}/${tx}`, { signal, timeoutMs: 5500 })
+  const bytes = cached ? await cached : tile?.kind === 'ok' ? tile.bytes : null
+  if (!bytes || signal.aborted || await isEsriStubTile(bytes)) return null
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))
+  if (!signal.aborted) source?.remember(source.imagery, key, bytes, bytes.byteLength)
+  return bitmap
+}
+
+type TargetInput = {
+  source?: TargetTileCache
+  previewOnly?: boolean
+  incomplete?: boolean
+  terrain: LocalTerrainHandle
+  origin: { lat: number; lon: number }
+  east: number
+  north: number
+  quality: TerrainQuality
+  signal: AbortSignal
+}
+
+async function targetDem({ origin, east, north, quality, signal, source, previewOnly }: TargetInput) {
+  const offset = getTerrainQualityPreset(quality).demZoomOffset
+  const tiles = new Map<string, DemTile | null>()
+  const keys = new Set<string>()
+  // The 100 m transition grid can use the existing z12 fallback (~38 m).
+  // Keep a short overlap so the height does not jump at the last fine tile.
+  const blendEnd = TARGET_DETAIL + 300
+  const bands: [number, number][] = [[TARGET_RADIUS, 12], [TARGET_CORE, 17 - offset]]
+  if (14 - offset > 12) bands.push([blendEnd, 14 - offset])
+  for (const [radius, zoom] of bands) {
+    for (let y = -radius; y <= radius; y += 100) {
+      for (let x = -radius; x <= radius; x += 100) {
+        if (x * x + y * y > (radius + 150) ** 2) continue
+        const p = enuToLatLon(east + x, north + y, origin.lat, origin.lon)
+        const z = terrainZoomAtLatitude(zoom, p.lat)
+        const t = latLonToTile(p.lat, p.lon, z)
+        keys.add(`${z}/${Math.floor(t.x)}/${Math.floor(t.y)}`)
+      }
+    }
+  }
+  await mapPool([...keys], 5, async key => {
+    signal.throwIfAborted()
+    const [z, x, y] = key.split('/').map(Number)
+    const span = 2 ** z
+    const tx = ((x % span) + span) % span
+    const tileKey = `${z}/${tx}/${y}`
+    const retained = source?.heights.get(tileKey)
+    if (retained) {
+      tiles.set(key, retained)
+      return
+    }
+    if (previewOnly) return
+    const cached = decodedDemCache.get(tileKey)
+    const keep = (data: DemTile | null) => {
+      tiles.set(key, data)
+      if (data && !signal.aborted) source?.remember(source.heights, tileKey, data, data.samples?.byteLength ?? 0)
+    }
+    try {
+      if (cached) {
+        keep(await cached)
+        return
+      }
+      const tile = await loadMapterhornTile(z, tx, y, { signal, timeoutMs: 5500 })
+      if (tile.kind !== 'ok') return
+      const rgba = await cleanTerrariumRgba(z, tx, y, tile.bytes) ?? await decodeTerrarium(tile.bytes)
+      signal.throwIfAborted()
+      keep(packTerrainElevations(rgba))
+    } catch { signal.throwIfAborted() }
+  })
+  // Coverage is determined per sample, not by tile count. A single
+  // parent DEM can cover many absent high-zoom tiles (also on a cold load).
+  if (previewOnly && !tiles.size) return null
+  const outerHeight = createSweepElevationSampler(tiles, NaN, () => 12)
+  const fineHeight = createSweepElevationSampler(tiles, NaN, r => (r <= TARGET_CORE ? 17 : 14) - offset)
+  return (e: number, n: number, r: number) => {
+    const p = enuToLatLon(e, n, origin.lat, origin.lon)
+    const zoom = (r <= TARGET_CORE ? 17 : 14) - offset
+    if (r >= blendEnd || zoom === 12) return outerHeight(p.lat, p.lon, r)
+    const fine = fineHeight(p.lat, p.lon, r)
+    if (r <= TARGET_DETAIL) return fine
+    const outer = outerHeight(p.lat, p.lon, r)
+    if (!Number.isFinite(outer)) return fine
+    return fine + (outer - fine) * ((r - TARGET_DETAIL) / (blendEnd - TARGET_DETAIL))
+  }
+}
+
+function targetRings(terrain: LocalTerrainHandle) {
+  const rings: { geometry: THREE.BufferGeometry; material: THREE.MeshBasicMaterial; radius: number; inner: number }[] = []
+  const collect = (obj: THREE.Object3D) => {
+    if (!(obj instanceof THREE.Mesh) || obj === terrain.mesh || obj.name === 'terrain-target') return
+    // A held preview is visual only. Build the final seam against the new rings.
+    if (terrain.farMesh && obj.name === 'terrain-lod-preview-' + FAR_TERRAIN_RADIUS_M) return
+    const band = obj.material.userData?.radiusBand
+    if (band) rings.push({ geometry: obj.geometry, material: obj.material, radius: band.outerM, inner: band.innerM / 0.88 })
+  }
+  terrain.mesh.traverse(collect)
+  terrain.farMesh?.traverse(collect)
+  return rings.sort((a, b) => a.radius - b.radius)
+}
+
+async function targetAtlas(input: TargetInput, rings: ReturnType<typeof targetRings>) {
+  const { east, north, origin, quality, signal } = input
+  const center = enuToLatLon(east, north, origin.lat, origin.lon)
+  const z = getTerrainQualityPreset(quality).imageryMaxZoom
+  const size = quality === 'high' ? 2048 : quality === 'standard' ? 1536 : 1024
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const ctx = ortho2d(canvas)
+  if (!ctx) return null
+  const outerZoom = Math.min(z, quality === 'high' || quality === 'standard' ? 14 : 13)
+  await paintImageryLayer(ctx, size, center.lat, center.lon, TARGET_RADIUS, outerZoom, TARGET_RADIUS, signal, input)
+  signal.throwIfAborted()
+  await liftImageryExposure(ctx, size, 0.14)
+
+  // Restore the original imagery behind the fading flanks, including where
+  // a target crosses two terrain rings. Keep the parent exposure unchanged.
+  const scale = size / (2 * TARGET_RADIUS)
+  let hasBase = false
+  for (const ring of rings) {
+    const source = ring.material.map?.image
+    if (!(source instanceof HTMLCanvasElement)) continue
+    if (!hasBase) {
+      const fade = ctx.createRadialGradient(size / 2, size / 2, TARGET_DETAIL * scale, size / 2, size / 2, size / 2)
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16
+        const weight = targetWeight(TARGET_DETAIL + t * (TARGET_RADIUS - TARGET_DETAIL))
+        fade.addColorStop(t, `rgba(0,0,0,${1 - weight})`)
+      }
+      ctx.globalCompositeOperation = 'destination-out'
+      ctx.fillStyle = fade
+      ctx.fillRect(0, 0, size, size)
+      ctx.globalCompositeOperation = 'destination-over'
+      hasBase = true
+    }
+    const k = source.width / (2 * ring.radius)
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(size / 2 - east * scale, size / 2 + north * scale, ring.radius * scale, 0, 2 * Math.PI)
+    ctx.clip()
+    ctx.drawImage(source, (east - TARGET_RADIUS + ring.radius) * k,
+      (ring.radius - north - TARGET_RADIUS) * k, TARGET_RADIUS * 2 * k, TARGET_RADIUS * 2 * k, 0, 0, size, size)
+    ctx.restore()
+  }
+
+  // Preserve the original summit texel density without a 5K texture.
+  let summit: THREE.CanvasTexture | null = null
+  if (z > outerZoom) {
+    const core = document.createElement('canvas')
+    const width = quality === 'high' ? 1536 : 1024
+    core.width = core.height = width
+    const detail = ortho2d(core)
+    if (detail) {
+      await paintImageryLayer(detail, width, center.lat, center.lon, TARGET_INNER, 15, TARGET_INNER, signal, input)
+      if (z > 15) await paintImageryLayer(detail, width, center.lat, center.lon, TARGET_INNER, 17, TARGET_CORE, signal, input)
+      signal.throwIfAborted()
+      await liftImageryExposure(detail, width, 0.14)
+      signal.throwIfAborted()
+      detail.globalCompositeOperation = 'destination-over'
+      const side = 2 * TARGET_INNER * scale
+      detail.drawImage(canvas, (size - side) / 2, (size - side) / 2, side, side, 0, 0, width, width)
+      summit = canvasToTerrainTexture(core, { anisotropy: 4, mipmaps: true })
+    }
+  }
+  signal.throwIfAborted()
+  return { map: canvasToTerrainTexture(canvas, { anisotropy: 4, mipmaps: true }), summit }
+}
+
+function attachSummitTexture(material: THREE.MeshBasicMaterial, summit: THREE.Texture) {
+  const previous = material.onBeforeCompile
+  const key = material.customProgramCacheKey.bind(material)
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer)
+    shader.uniforms.uSummit = { value: summit }
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uSummit;')
+      .replace('#include <map_fragment>', `
+        vec2 delta = (vMapUv - 0.5) * ${(TARGET_RADIUS * 2).toFixed(1)};
+        vec4 flank = texture2D(map, vMapUv);
+        vec4 core = texture2D(uSummit, 0.5 + delta / ${(TARGET_INNER * 2).toFixed(1)});
+        vec4 sampledDiffuseColor = mix(core, flank, smoothstep(900.0, ${TARGET_INNER.toFixed(1)}, length(delta)));
+        diffuseColor *= sampledDiffuseColor;
+      `)
+  }
+  material.customProgramCacheKey = () => 'target-summit|' + key()
+}
+
+export function needsTargetTerrain(east: number, north: number, terrain?: LocalTerrainHandle) {
+  const distance = Math.hypot(east, north)
+  if (!(distance >= 8000 && distance < FAR_TERRAIN_RADIUS_M - TARGET_RADIUS)) return false
+  if (!terrain) return true
+  if (!terrain.ready || !terrain.cachedElevationMslAt) return false
+  const layer = targetRings(terrain).find(r => distance >= r.inner && distance <= r.radius)
+  if (!layer) return false
+  const cells = Math.sqrt(layer.geometry.getAttribute('position').count) - 1
+  return cells > 0 && 2 * layer.radius / cells > 5
+}
+
+export async function refineTargetTerrain(input: TargetInput) {
+  const { terrain, east, north, signal } = input
+  const distance = Math.hypot(east, north)
+  const rings = targetRings(terrain).filter(layer =>
+    layer.inner - TARGET_RADIUS <= distance && layer.radius + TARGET_RADIUS >= distance)
+  const ring = rings.find(r => distance >= r.inner && distance <= r.radius)
+  if (!ring || !needsTargetTerrain(east, north)) return
+  // Only the outer preview stays in place throughout both detail upgrades.
+  if (input.previewOnly && (distance <= WIDE_DETAIL_RADIUS_M + TARGET_RADIUS ||
+    terrain.farMesh || terrain.ready || !input.source?.imagery.size)) return
+  const fine = await targetDem(input)
+  signal.throwIfAborted()
+  if (!fine || !Number.isFinite(fine(east, north, 0))) return
+  const oldY = terrain.groundYAt
+  const oldElevation = terrain.groundElevationMslAt
+  const oldCached = terrain.cachedElevationMslAt
+  const toY = (elev: number, d: number) => (elev - terrain.baseElevationM) * terrain.verticalExaggeration - earthCurvatureDropM(d)
+  let missingCore = false
+  const height = (e: number, n: number) => {
+    const r = Math.hypot(e - east, n - north)
+    const d = Math.hypot(e, n)
+    // Keep the original mid ring intact over the near disc. The patch
+    // approaches its actual triangles in the overlap before taking over.
+    if (d < MID_DETAIL_INNER_M) return oldY(e, n)
+    const value = r >= TARGET_RADIUS ? NaN : fine(e, n, r)
+    if (r <= TARGET_DETAIL && !Number.isFinite(value)) missingCore = true
+    const nearBlend = Math.max(0, Math.min(1, (d - NEAR_TERRAIN_RADIUS_M) / 800))
+    if (nearBlend === 1 && r <= TARGET_DETAIL && Number.isFinite(value)) return toY(value, d)
+    let base = -Infinity
+    for (const layer of rings) {
+      if (d >= layer.inner && d <= layer.radius) {
+        base = Math.max(base, gridHeight(layer.geometry.getAttribute('position'), layer.radius, e, n))
+      }
+    }
+    if (!Number.isFinite(base)) base = oldY(e, n)
+    return Number.isFinite(value) ? base + (toY(value, d) - base) * targetWeight(r) * nearBlend : base
+  }
+  const geometry = await targetGeometry(east, north, height, signal, yieldToMain)
+  if (input.previewOnly && missingCore) {
+    geometry.dispose()
+    return
+  }
+  let atlas: Awaited<ReturnType<typeof targetAtlas>> = null
+  try {
+    atlas = await targetAtlas(input, rings)
+    signal.throwIfAborted()
+  } catch (error) {
+    geometry.dispose()
+    atlas?.map.dispose()
+    atlas?.summit?.dispose()
+    throw error
+  }
+  if (input.previewOnly && (!atlas || input.incomplete || terrain.farMesh || terrain.ready)) {
+    geometry.dispose()
+    atlas?.map.dispose()
+    atlas?.summit?.dispose()
+    return
+  }
+  const material = new THREE.MeshBasicMaterial({ map: atlas?.map ?? null, color: ring.material.color })
+  material.userData.isOrthoTerrain = true
+  attachOffshoreImageryRepair(material, terrain.baseElevationM)
+  attachOrthoSlopeShade(material)
+  if (distance < MID_DETAIL_INNER_M + TARGET_RADIUS + 300) {
+    // The near disc already owns this area. Never draw the patch over it.
+    attachRadiusBandDiscard(material, NEAR_TERRAIN_RADIUS_M - 100, FAR_TERRAIN_RADIUS_M)
+  }
+  if (atlas?.summit) attachSummitTexture(material, atlas.summit)
+  attachStelProjector(material, { terrainSafe: true })
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.name = 'terrain-target'
+  mesh.frustumCulled = false
+  terrain.mesh.add(mesh)
+  terrain.materials.push(material)
+  if (input.previewOnly) terrain.targetPreview = signal
+  for (const layer of rings) layer.material.userData.targetCut.set(east, -north, TARGET_RADIUS)
+  const grid = geometry.getAttribute('position')
+  const inside = (e: number, n: number) => (e - east) ** 2 + (n - north) ** 2 < TARGET_RADIUS ** 2 &&
+    e * e + n * n >= NEAR_TERRAIN_RADIUS_M ** 2
+  const surface = (e: number, n: number) => targetHeight(grid, e - east, n - north)
+  const elevation = (e: number, n: number) =>
+    (surface(e, n) + earthCurvatureDropM(Math.hypot(e, n))) / terrain.verticalExaggeration + terrain.baseElevationM
+  // A transient preview is display-only, never an input to alignment or elevation queries.
+  if (!input.previewOnly) {
+    terrain.groundYAt = (e, n) => inside(e, n) ? surface(e, n) : oldY(e, n)
+    terrain.groundElevationMslAt = (e, n) => inside(e, n) ? elevation(e, n) : oldElevation(e, n)
+    terrain.cachedElevationMslAt = (e, n) => inside(e, n) ? elevation(e, n) : oldCached?.(e, n) ?? NaN
+  }
+  signal.addEventListener('abort', () => {
+    if (terrain.targetPreview === signal) terrain.targetPreview = undefined
+    if (!input.previewOnly) {
+      terrain.groundYAt = oldY
+      terrain.groundElevationMslAt = oldElevation
+      terrain.cachedElevationMslAt = oldCached
+    }
+    for (const layer of rings) layer.material.userData.targetCut.set(0, 0, 0)
+    mesh.removeFromParent()
+    const index = terrain.materials.indexOf(material)
+    if (index >= 0) terrain.materials.splice(index, 1)
+    geometry.dispose()
+    material.dispose()
+    atlas?.map.dispose()
+    atlas?.summit?.dispose()
+  }, { once: true })
+  return material
+}
 export type LocalTerrainHandle = {
+  targetPreview?: AbortSignal
   mesh: THREE.Mesh
   /** LOD background rings (~6â300 km); may be null if build failed. */
   farMesh: THREE.Group | null
@@ -3257,6 +3663,8 @@ export type LocalTerrainHandle = {
   groundYAt: (east: number, north: number) => number
   /** True MSL elevation (m) of the DEM surface at local ENU. */
   groundElevationMslAt: (east: number, north: number) => number
+  /** Cached DEM only. Missing coverage must not inherit the tripod height. */
+  cachedElevationMslAt?: (east: number, north: number) => number
   /**
    * Mesh Y = (MSL − baseElevationM) · verticalExaggeration − curvature drop.
    * Lets screen-space effects map scene points back to true MSL.
@@ -3546,11 +3954,11 @@ async function buildLocalTerrain(
   }
 
   const baseElev = Number.isFinite(spotGridElev) ? spotGridElev : demAtSpot
-  const sampleTerrainElevMsl = (east: number, north: number) => {
+  const sampleTerrainElevMsl = (east: number, north: number, fallback = demAtSpot) => {
     const dist = Math.hypot(east, north)
     const { lat, lon } = enuToLatLon(east, north, input.lat, input.lon)
     const zoom = Math.max(DEM_MIN_FALLBACK_Z, demZoomForDistance(dist) - qualityPreset.demZoomOffset)
-    return elevationFromCache(lat, lon, dist, cache, demAtSpot, zoom)
+    return elevationFromCache(lat, lon, dist, cache, fallback, zoom)
   }
   const sampleTerrainY = (east: number, north: number) => {
     const dist = Math.hypot(east, north)
@@ -3803,6 +4211,7 @@ async function buildLocalTerrain(
     adaptToEye: (ex, ey, ez) => adaptFn(ex, ey, ez),
     groundYAt: sampleTerrainY,
     groundElevationMslAt: sampleTerrainElevMsl,
+    cachedElevationMslAt: (east, north) => sampleTerrainElevMsl(east, north, NaN),
     baseElevationM: baseElev,
     verticalExaggeration: VERTICAL_EXAGGERATION,
     ready: false,
@@ -4087,7 +4496,19 @@ async function buildLocalTerrain(
       farDispose = far.dispose
       farMaterials = [...detailMaterials, ...far.materials]
       handle.farMesh = far.mesh
-      retirePreview(2)
+      // Keep the summit and its matching horizon together until the final
+      // patch takes over. Never show a frame of the coarse summit in between.
+      const held = activePreviews[2]
+      if (held && handle.targetPreview && !handle.targetPreview.aborted) {
+        for (const mat of far.materials) mat.visible = false
+        handle.targetPreview.addEventListener('abort', () => {
+          if (disposed) return
+          for (const mat of far.materials) mat.visible = true
+          const index = handle.materials.indexOf(held.material)
+          if (index >= 0) handle.materials.splice(index, 1)
+          retirePreview(2)
+        }, { once: true })
+      } else retirePreview(2)
       handle.materials = [material, ...farMaterials, ...previewMaterials()]
       handle.stats.farRadiusM = FAR_TERRAIN_RADIUS_M
       handle.stats.tiles = [...cache.values()].filter(Boolean).length
@@ -4103,12 +4524,28 @@ async function buildLocalTerrain(
   }
 
   if (input.mobileTerrain) {
-    // Far-ring samples are baked into meshes. Only near DEM tiles are
-    // queried by the walking camera after construction.
+    // Keep the near tiles only. Long Find Spot sight lines can use the
+    // already rendered far rings without retaining their decoded tiles.
     for (const key of cache.keys()) {
       if (!tileKeys.has(key)) cache.delete(key)
     }
     if (tileSession?.gen === sessionGen) pruneTileCachesToWorkingSet(tileKeys, [])
+  }
+  const readCached = createSweepElevationSampler(cache, NaN, d =>
+    Math.max(DEM_MIN_FALLBACK_Z, demZoomForDistance(d) - qualityPreset.demZoomOffset))
+  const farLayers = input.mobileTerrain && handle.farMesh
+    ? targetRings(handle).filter(layer => layer.radius > WIDE_DETAIL_RADIUS_M) : []
+  handle.cachedElevationMslAt = (east, north) => {
+    const d = Math.hypot(east, north)
+    const { lat, lon } = enuToLatLon(east, north, input.lat, input.lon)
+    const cached = readCached(lat, lon, d)
+    if (Number.isFinite(cached)) return cached
+    for (const { geometry, inner, radius } of farLayers) {
+      if (d < inner || d > radius) continue
+      const y = gridHeight(geometry.getAttribute('position'), radius, east, north, geometry.userData.missingHeight)
+      if (Number.isFinite(y)) return baseElev + (y + earthCurvatureDropM(d)) / VERTICAL_EXAGGERATION
+    }
+    return NaN
   }
   handle.ready = true
   handle.stats.phase = 'ready'

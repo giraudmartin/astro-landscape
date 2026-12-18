@@ -1116,3 +1116,11 @@ export function MapDockIcon({
   )
 }
 
+
+/** Telescope shared by the map toolbar and the spot finder. */
+export function AlignmentIcon({ size = 19 }: IconProps) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="m7 9 12-6 3 6-12 6zM8 11l-5 2.5L4 16l5.5-2.5M14 13l-5 8m5-8 5 8M15.5 5l3 5.5" />
+  </svg>
+}

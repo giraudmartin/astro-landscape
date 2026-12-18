@@ -8,6 +8,7 @@ import { projectSky, skyAt } from './panoProjection'
 import { stripClip, type PanoStripView } from './panoStripView'
 import { stelProjectEye } from './stelProjector'
 import { sunDirectionFromAltAz } from './skyDome'
+import type { HorizontalPosition } from './celestialObjects/types'
 import { createAlignmentGuide, type AlignmentGuideState } from './alignmentGuide'
 
 type Surface = (east: number, north: number) => number
@@ -116,7 +117,7 @@ export function createLandscapeOverlay(
     const d = landscapeDirection(origin, point, camera.position, ground, radius)
     if (d) return { ...d, elevation: elevation(d.east, d.north) }
   }
-  function update(strip: PanoStripView | null, box: AlignmentGuideState | null) {
+  function update(strip: PanoStripView | null, box: AlignmentGuideState | null, sky: HorizontalPosition | null = null) {
     const d = direction()
     if (!d) { pin.hidden = true; guide.hide(); return }
     const w = host.clientWidth
@@ -132,7 +133,7 @@ export function createLandscapeOverlay(
         const eye = sunDirectionFromAltAz(alt, az).applyQuaternion(inverse)
         const p = stelProjectEye({ x: eye.x, y: eye.y, z: -eye.z }, fov(), w / h)
         return p && { x: (1 + p.ndcX) * w / 2, y: (1 - p.ndcY) * h / 2 }
-      }, w, h)
+      }, w, h, sky)
     } else guide.hide()
     let x, y
     if (strip) {

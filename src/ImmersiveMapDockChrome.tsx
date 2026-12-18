@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -31,7 +32,7 @@ import { bortleColorCss, bortleLabel, clampBortle } from './lightPollution/bortl
 import { MapDockSkyLegend } from './MapDockSkyLegend'
 import { SkyBrightnessPanel } from './SkyBrightnessPanel'
 import {
-  CompactCloseIcon,
+  AlignmentIcon, CompactCloseIcon,
   InfoIcon,
   MapRecenterIcon,
   ShrinkIcon,
@@ -123,18 +124,8 @@ function LargeDockSeparator({
   )
 }
 
-/** Bridge flag → React only when it flips (not at 10 Hz). */
-function useTeleportPending(): boolean {
-  const [pending, setPending] = useState(false)
-  useEffect(
-    () =>
-      subscribeImmersiveView((view) => {
-        const next = view?.teleportPending === true
-        setPending((prev) => (prev === next ? prev : next))
-      }),
-    [],
-  )
-  return pending
+function isTeleportPending() {
+  return !!getImmersiveView()?.teleportPending
 }
 
 function useSiteLight(): SiteLightPollution | null {
@@ -294,6 +285,7 @@ function TripodMenu({
  * the tripod pin menu.
  */
 export function ImmersiveMapDockChrome({
+  alignmentMode, onAlignmentChange,
   layout,
   largeWidthFrac,
   onLargeWidthCommit,
@@ -306,6 +298,8 @@ export function ImmersiveMapDockChrome({
   savedSpotName,
   onSaveSpot,
 }: {
+  alignmentMode: import('./AlignmentFinder').AlignmentMode
+  onAlignmentChange: (mode: import('./AlignmentFinder').AlignmentMode) => void
   layout: MapDockLayout
   largeWidthFrac: number
   onLargeWidthCommit: (frac: number) => void
@@ -323,7 +317,7 @@ export function ImmersiveMapDockChrome({
   onSaveSpot: () => void
 }) {
   const t = useT()
-  const teleportPending = useTeleportPending()
+  const teleportPending = useSyncExternalStore(subscribeImmersiveView, isTeleportPending)
   const siteLight = useSiteLight()
   const [legendOpen, setLegendOpen] = useState(false)
   /** Ground elevation under the tripod when the sky window opened; null = closed. */
@@ -398,13 +392,18 @@ export function ImmersiveMapDockChrome({
         <LargeDockSeparator frac={largeWidthFrac} onCommit={onLargeWidthCommit} />
       ) : null}
       {teleportPending ? (
-        <div className={`map-dock-status map-dock-status--${layout}`} aria-live="polite">
+        <div className={`map-dock-status map-dock-status--${layout}`} role="status">
           <span className="map-dock-status__pill map-dock-status__pill--busy">
             {t('immersive.mapDock.teleportLoading')}
           </span>
         </div>
       ) : null}
       <div className={`map-dock-toolbar map-dock-toolbar--${layout}`}>
+        <button type="button" className={`map-dock-toolbar__btn spot-toggle${alignmentMode ? ' map-dock-toolbar__btn--active' : ''}`}
+          aria-label={t('alignment.title')} title={t('alignment.title')} aria-pressed={!!alignmentMode}
+          onClick={() => onAlignmentChange(alignmentMode === 'spot' ? 'collapsed' : 'spot')}>
+          <AlignmentIcon />
+        </button>
         <button
           type="button"
           className="map-dock-toolbar__btn"

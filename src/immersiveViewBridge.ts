@@ -33,6 +33,8 @@ export type ImmersiveViewSnapshot = {
   regionLon: number
   /** Radius of the detailed (near) terrain around the region origin (m). */
   nearRadiusM: number
+  /** Actual patch centre stays fixed during small adjustments of the reticle. */
+  targetDetail?: GroundPoint & { radiusM: number }
   /** True while a far place reloads terrain behind the immersive loader. */
   teleportPending: boolean
   /** The terrain preview is enough to place the tripod. */
@@ -52,6 +54,9 @@ export type SiteLightPollution = {
 export type TeleportOutcome = 'moved' | 'loading' | 'ignored'
 
 export type ImmersiveViewCommands = {
+  alignmentSite?: (tolerance: number, signal: AbortSignal) => Promise<import('./alignmentSearch').AlignmentSite | null>
+  setSpotGuide?: (guide: import('./alignmentGuide').AlignmentGuideState | null) => void
+  spotTerrain?: () => ((east: number, north: number) => number) | undefined
   landscapeAim: (point: GroundPoint, preview?: GroundPoint) => { az: number; alt: number } | undefined
   setYaw: (yawDeg: number) => void
   teleportTo: (lat: number, lon: number) => TeleportOutcome
@@ -67,6 +72,21 @@ export type ImmersiveViewCommands = {
    * the wheel.
    */
   zoomStageByFactor: (factor: number) => void
+}
+
+// Separate from the camera snapshot: progress must not wake map/URL listeners.
+type TerrainStatus = number | 'ready' | 'failed' | 'flat'
+let terrainStatus: TerrainStatus = 0
+const terrainListeners = new Set<() => void>()
+export const getTerrainStatus = () => terrainStatus
+export function subscribeTerrainStatus(listener: () => void) {
+  terrainListeners.add(listener)
+  return () => { terrainListeners.delete(listener) }
+}
+export function publishTerrainStatus(status: TerrainStatus) {
+  if (status === terrainStatus) return
+  terrainStatus = status
+  for (const listener of terrainListeners) listener()
 }
 
 type Listener = (snap: ImmersiveViewSnapshot | null) => void

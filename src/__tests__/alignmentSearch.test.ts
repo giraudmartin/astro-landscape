@@ -71,11 +71,17 @@ describe('alignment search', () => {
       expect(hit.moonSeparationDeg).toBeGreaterThan(0)
       expect(hit.moonSeparationDeg).toBeLessThan(180)
     }
-    for (const filter of [{ maxMoonIlluminationPct: 50 }, { minMoonSeparationDeg: 90 }, { moonBelowOnly: true }]) {
+    for (const filter of [
+      { minMoonIlluminationPct: 90 },
+      { maxMoonIlluminationPct: 50 },
+      { minMoonIlluminationPct: 25, maxMoonIlluminationPct: 75 },
+      { minMoonSeparationDeg: 90 }, { moonBelowOnly: true },
+    ]) {
       const hits = findAlignments({ ...month, ...filter })
       expect(hits.length).toBeGreaterThan(0)
       expect(hits.length).toBeLessThan(all.length)
       expect(hits).toEqual(all.filter(hit =>
+        hit.illuminationFraction * 100 >= (filter.minMoonIlluminationPct ?? 0) &&
         hit.illuminationFraction * 100 <= (filter.maxMoonIlluminationPct ?? 100) &&
         hit.moonSeparationDeg! >= (filter.minMoonSeparationDeg ?? 0) &&
         (!filter.moonBelowOnly || hit.moonBelow)))

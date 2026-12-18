@@ -104,7 +104,7 @@ export function LandscapeMenu({ onFind, onSelectSky }: {
           <path d="M2 19 10 4l5 9 3-5 5 11H2Zm5-9 3 2 3-2" />
         </svg>,
         t(current ? 'landscape.replace' : 'landscape.place'), () =>
-          setLandscapeTarget({ ...point, locked: current?.locked ?? false }))}
+          setLandscapeTarget({ ...point, scenePick: menu.scenePick, locked: current?.locked ?? false }))}
       {moveTripod && action(<CameraBodyIcon size={18} />, t('landscape.move'), moveTripod)}
       {current && menu.existing && action(<FrameLockIcon size={18} open={current.locked} />,
         t(current.locked ? 'landscape.unlock' : 'landscape.lock'),

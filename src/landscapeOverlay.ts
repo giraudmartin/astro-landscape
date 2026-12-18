@@ -18,7 +18,8 @@ export function createLandscapeOverlay(
   camera: PerspectiveCamera,
   radius: number,
   siteAt: (east: number, z: number) => GroundPoint,
-  terrain: () => { ground: Surface | null; elevation: Surface | null; origin: GroundPoint },
+  terrain: () => { ground: Surface | null; elevation: Surface | null; origin: GroundPoint
+    detail?: { east: number; north: number } },
   getStrip: () => PanoStripView | null,
   skyObserver: () => GroundPoint & { elevationM: number; utcMs: number },
 ) {
@@ -58,11 +59,11 @@ export function createLandscapeOverlay(
   const pick = (x: number, y: number) => {
     const dir = rayAt(x, y)
     if (!dir) return
-    const { ground } = terrain()
-    const hit = ground && pickLandscape(camera.position, dir, ground, radius)
+    const { ground, origin, detail } = terrain()
+    const hit = ground && pickLandscape(camera.position, dir, ground, radius, detail)
     const point = hit ? siteAt(hit.x, hit.z) : null
     if (point || dir.y < 0) {
-      openLandscapeMenu({ x, y, point })
+      openLandscapeMenu({ x, y, point, scenePick: { origin, eye: camera.position.clone(), dir } })
       return
     }
     const offset = rayAt(x + 16, y) ?? rayAt(x - 16, y)

@@ -52,6 +52,19 @@ describe('landscape targets', () => {
     expect(pickLandscape(eye, new Vector3(0, 1, -1).normalize(), ground, 3000)).toBeNull()
   })
 
+  it('replays a 3D click against the first narrow ridge after detail loads at 20 km', () => {
+    const eye = new Vector3(0, 0, 0)
+    const dir = new Vector3(1, 0.13, 0).normalize()
+    const coarse = (east: number) => 0.13 * east + (east - 20299)
+    const detailed = (east: number) => Math.max(coarse(east),
+      0.13 * east + 2 - Math.abs(east - 20216))
+    const initial = pickLandscape(eye, dir, coarse, 30000)!
+    expect(initial.x).toBeCloseTo(20299, 2)
+    const front = pickLandscape(eye, dir, detailed, 30000, { east: initial.x, north: 0 })!
+    expect(front.x).toBeCloseTo(20214, 2)
+    expect(front.clone().normalize().dot(dir)).toBeCloseTo(1, 10)
+  })
+
   it('wraps the azimuth gap and crosses the antimeridian by the short route', () => {
     expect(angleGap(359.98, 0.02)).toBeCloseTo(0.04)
     const offset = landscapeOffset({ lat: 60, lon: 179.99 }, { lat: 60, lon: -179.99 })

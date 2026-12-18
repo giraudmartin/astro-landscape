@@ -7,15 +7,32 @@ import { useT } from './i18n'
 import { getImmersiveCommands, getImmersiveView } from './immersiveViewBridge'
 import type { GroundPoint } from './landscapeTarget'
 import { analyzeSection, clipScore, levels, sectionGrid, sectionLength, spotScorer, unknown, type Heat } from './spotAnalysis'
-import type { SpotPreview, SpotWindow } from './spotCorridor'
+import { spotContours, type SpotPreview, type SpotWindow } from './spotCorridor'
 
 type Point = [number, number]
 // Smooth the score in the red channel before converting it to mint opacity.
 const ramp = Array.from({ length: levels }, (_, i) => 'rgb(' + Math.round(255 * (i + 1) / levels) + ',0,0)')
 export type Geometry = {
+  initialSection?: number
   target: GroundPoint; polygons: Point[][]; preview: SpotPreview
   corner: (distance: number, offset: number) => Point
   utc: number; box: SpotWindow; object: CelestialObject; eye: number
+}
+
+export function fitSpot(map: DockMap, polygons: Point[][], anchor = polygons[0]?.[0]) {
+  if (!anchor) return
+  let [west, south] = anchor
+  let east = west, north = south
+  for (const polygon of polygons) for (const [x, y] of polygon) {
+    west = Math.min(west, x)
+    east = Math.max(east, x)
+    north = Math.max(north, y)
+    south = Math.min(south, y)
+  }
+  map.fitBounds([[west, south], [east, north]], {
+    padding: { left: 30, right: 30, top: 72, bottom: 36 },
+    maxZoom: 16, duration: 300,
+  })
 }
 
 function heatPaths(section: number, heat: Heat, tolerance: number, project: (d: number, a: number) => string) {
@@ -77,21 +94,28 @@ const HeatLayer = memo(function HeatLayer({ map, result, section, heat, id }: {
   </>
 })
 
-export function SpotOverlay({ map, result, active, pollution, picking }: {
+export function SpotOverlay({ map, result, active, pollution, picking, onSectionChange }: {
   map: DockMap; result: Geometry; active: boolean; pollution: boolean; picking?: boolean
+  onSectionChange?: (section: number | undefined) => void
 }) {
   const t = useT()
   const id = useId()
   const outline = useRef<SVGPathElement>(null)
+  const highlight = useRef<SVGPathElement>(null)
   const strips = useRef<SVGGElement>(null)
   const blur = useRef<SVGFEGaussianBlurElement>(null)
   const [hovered, setHover] = useState<{ section: number; result: Geometry }>()
   const hover = hovered?.result === result ? hovered.section : undefined
-  const [choice, select] = useState<{ section: number; result: Geometry }>()
+  const [choice, select] = useState<{ section: number; result: Geometry } | undefined>(() => {
+    const n = result.initialSection
+    if (n !== undefined && result.preview.bands.some(b =>
+      b.inner < (n + 1) * sectionLength && b.outer > n * sectionLength)) return { section: n, result }
+  })
   const [progress, update] = useState<{ choice: typeof choice; heat: Heat }>()
   const [cache, save] = useState<{ result: Geometry; sections: Map<number, Heat> }>()
   const enabled = active && !pollution
   const section = enabled && choice?.result === result ? choice.section : undefined
+  useEffect(() => { onSectionChange?.(section) }, [section, onSectionChange])
   const completed = enabled && cache?.result === result ? cache.sections : undefined
   const finished = section !== undefined && !!completed?.has(section)
   const heat = section === undefined ? undefined :
@@ -123,6 +147,30 @@ export function SpotOverlay({ map, result, active, pollution, picking }: {
       }
     })
   }, [choice, section, target, preview, eye, box, object, utc, result, finished])
+
+  useEffect(() => {
+    if (section === undefined) return
+    const start = section * sectionLength
+    const bands = preview.bands
+      .map(b => ({ ...b, inner: Math.max(start, b.inner), outer: Math.min(start + sectionLength, b.outer) }))
+      .filter(b => b.inner < b.outer)
+    const rings = spotContours(bands).map(ring => ring.map(([d, a]) => corner(d, a)))
+    fitSpot(map, rings)
+    const draw = () => {
+      if (!highlight.current) return
+      highlight.current.setAttribute('d', rings.map(ring => 'M' + ring.map(point => {
+        const p = map.project(point)
+        return p.x + ',' + p.y
+      }).join('L') + 'Z').join(''))
+    }
+    draw()
+    map.on('move', draw)
+    map.on('resize', draw)
+    return () => {
+      map.off('move', draw)
+      map.off('resize', draw)
+    }
+  }, [map, section, preview, corner])
 
   useEffect(() => {
     const project = (point: Point) => {
@@ -195,6 +243,13 @@ export function SpotOverlay({ map, result, active, pollution, picking }: {
     }
   }, [map, enabled, section, result, first, picking])
 
+  const status = (h: Heat) => {
+    if (h.valid) return t('findSpot.visible')
+    if (h.missing) return t('findSpot.uncheckedArea')
+    if (h.blockedTarget && !h.blockedSky) return t('findSpot.targetBlocked')
+    if (h.blockedSky && !h.blockedTarget) return t('findSpot.skyBlocked')
+    return t('findSpot.blocked')
+  }
   const range = section ?? hover
   return <>
     {createPortal(<svg className="spot-corridor" aria-hidden="true">
@@ -239,18 +294,26 @@ export function SpotOverlay({ map, result, active, pollution, picking }: {
         </g>}
       </g>
       <use href={'#' + id} fill="none" strokeOpacity={hasHeat ? 0.6 : 1} />
+      {section !== undefined && <path ref={highlight} fill="none" stroke="white" strokeWidth="2"
+        style={{ filter: 'drop-shadow(0 0 2px #000)' }} />}
     </svg>, map.getContainer())}
     {active && <div className="spot-analysis spot-loading">
       {pollution ? <small>{t('findSpot.pollution')}</small> : <>
-        <select aria-label={t('findSpot.distance')} value={section ?? ''}
+        <select aria-label={t('findSpot.distance')} value={section ?? ''} data-analyzed={finished}
           onChange={event => select({ section: Number(event.target.value), result })}>
           <option value="" disabled>{t('findSpot.distance')}</option>
           {sections.filter(n => preview.bands.some(b => b.inner < (n + 1) * sectionLength && b.outer > n * sectionLength))
-            .map(n => <option key={n} value={n}>{n}–{n + 1} km{completed?.has(n) ? ' ✓' : ''}</option>)}
+            .map(n => {
+              const analyzed = completed?.has(n)
+              const distance = `${n}–${n + 1} km`
+              return <option key={n} value={n} data-analyzed={analyzed}
+                aria-label={analyzed ? `${distance}, ${t('findSpot.analyzed')}` : undefined}>
+                {distance}{analyzed && '  ●'}
+              </option>
+            })}
         </select>
         <small role="status">{section === undefined && range !== undefined && `${range}–${range + 1} km · `}
-          {section === undefined ? t('findSpot.select') : !finished ? t('findSpot.analyzing')
-            : heat?.valid ? t('findSpot.visible') : heat?.missing ? t('findSpot.uncheckedArea') : t('findSpot.blocked')}</small>
+          {section === undefined ? t('findSpot.select') : finished && heat ? status(heat) : t('findSpot.analyzing')}</small>
         {section !== undefined && !finished && <>
           <progress aria-label={t('findSpot.analyzing')} max={heat?.scores.length ?? 1} value={heat?.done ?? 0} />
           <button onClick={() => { select(undefined); update(undefined) }}>{t('findSpot.cancel')}</button>

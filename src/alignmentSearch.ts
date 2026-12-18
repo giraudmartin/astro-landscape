@@ -12,6 +12,7 @@ export type AlignmentSite = {
   meters: number
   horizons: number[]
   foregroundBlocked?: boolean
+  visibleSurface?: { lat: number; lon: number }
 }
 export type AlignmentQuery = {
   site: AlignmentSite

@@ -11,9 +11,13 @@
 
 .alignment .spot-result { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .alignment .spot-analysis { display: flex; flex-direction: column; gap: 10px; }
+.spot-analysis option:enabled { color: var(--ui-text); }
+.alignment .spot-analysis [data-analyzed="true"] { color: var(--ui-accent); }
 .alignment .spot-result, .alignment .spot-analysis { margin: 12px 0; }
 .alignment small { color: var(--ui-text-muted); }
 .alignment .spot-result small { display: block; }
+.alignment .spot-surface small { color: #ffe4a0; }
+.alignment .spot-surface button { color: var(--ui-accent); border-color: var(--ui-accent-border); }
 .spot-key {
   display: grid;
   gap: 4px;

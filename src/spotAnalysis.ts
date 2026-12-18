@@ -7,6 +7,9 @@ const rad = Math.PI / 180
 export const sectionLength = 1000
 export const levels = 8
 export const unknown = 255
+// Keep rejection reasons until aggregation. Both render as transparent cells.
+export const targetBlocked = -1
+export const skyBlocked = -2
 type Height = (east: number, north: number) => number
 type Sky = (lat: number, lon: number, altitude: number) => HorizontalPosition | null
 
@@ -50,11 +53,11 @@ export function spotScorer(origin: GroundPoint, target: GroundPoint, preview: Sp
       if (t < distance) {
         const ground = height(east + x * (1 - t / distance), north + y * (1 - t / distance))
         if (!Number.isFinite(ground)) return unknown
-        if (ground > base + t * slope) return 0
+        if (ground > base + t * slope) return targetBlocked
       }
       const ridge = height(east + x + t * sx, north + y + t * sy)
       if (!Number.isFinite(ridge)) return unknown
-      if (ridge > base + t * rise) return 0
+      if (ridge > base + t * rise) return skyBlocked
       // Resolve the foreground and summit closely. Beyond the target
       // use a coarser step consistent with the distant terrain mesh.
       const step = Math.abs(t - distance) <= 150 || t < 150 ? 5
@@ -96,7 +99,10 @@ export function clipScore(preview: SpotPreview, grid: ReturnType<typeof sectionG
   }
 }
 
-export type Heat = { scores: Uint8Array; done: number; valid: number; missing: number }
+export type Heat = {
+  scores: Uint8Array; done: number; valid: number; missing: number
+  blockedTarget: number; blockedSky: number
+}
 
 // Share the scene's DEM without cloning tiles or keeping a second cache.
 // Yield after each short slice, and publish at most one update per 50 ms.
@@ -104,6 +110,7 @@ export function analyzeSection(grid: ReturnType<typeof sectionGrid>, score: Retu
   publish: (heat: Heat) => void) {
   const scores = new Uint8Array(grid.rows * grid.cols)
   let done = 0, valid = 0, missing = 0, last = -Infinity
+  let blockedTarget = 0, blockedSky = 0
   let handle: number
   const idle = typeof window.requestIdleCallback === 'function'
   const schedule = () => {
@@ -114,13 +121,15 @@ export function analyzeSection(grid: ReturnType<typeof sectionGrid>, score: Retu
     do {
       const { distance, offset } = grid.point(Math.floor(done / grid.cols) + 0.5, done % grid.cols + 0.5)
       const value = score(distance, offset)
-      scores[done++] = value
+      scores[done++] = Math.max(0, value)
       if (value === unknown) missing++
-      else if (value) valid++
+      else if (value === targetBlocked) blockedTarget++
+      else if (value === skyBlocked) blockedSky++
+      else if (value > 0) valid++
     } while (done < scores.length && performance.now() < end)
     const now = performance.now()
     if (done === scores.length || now - last >= 50) {
-      publish({ scores: scores.slice(), done, valid, missing })
+      publish({ scores: scores.slice(), done, valid, missing, blockedTarget, blockedSky })
       last = now
     }
     if (done < scores.length) schedule()

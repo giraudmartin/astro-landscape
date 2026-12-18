@@ -4,7 +4,8 @@ import { getStageProjection, perspectiveFovDeg } from './stelProjector'
 import { requestRender } from './renderInvalidation'
 
 export type GroundPoint = { lat: number; lon: number }
-export type LandscapeTarget = GroundPoint & { locked: boolean }
+type ScenePick = { origin: GroundPoint; eye: Vector3; dir: Vector3 }
+export type LandscapeTarget = GroundPoint & { locked: boolean; scenePick?: ScenePick }
 let target: LandscapeTarget | null = null
 const listeners = new Set<() => void>()
 export const getLandscapeTarget = () => target
@@ -25,6 +26,7 @@ export type LandscapeMenuRequest = {
   x: number
   y: number
   point: GroundPoint | null
+  scenePick?: ScenePick
   sky?: SkyPick
   existing?: boolean
   moveTripod?: () => void
@@ -54,12 +56,17 @@ export function landscapeEyeRay(nx: number, ny: number, fov: number, aspect: num
 /** First crossing of the displayed, curvature-corrected DEM. Only run on selection. */
 export function pickLandscape(
   eye: Vector3, dir: Vector3, ground: (east: number, north: number) => number, radius: number,
+  detail?: { east: number; north: number },
 ) {
   const clearance = (d: number) => eye.y + dir.y * d -
     ground(eye.x + dir.x * d, -eye.z - dir.z * d)
+  // The detailed patch has 5 m cells. Resolve narrow ridges there without
+  // marching across the entire 300 km sky search at that resolution.
+  const center = detail ? (detail.east - eye.x) * dir.x - (detail.north + eye.z) * dir.z : Infinity
   let near = 0
   while (near < radius) {
-    let far = Math.min(radius, near + Math.min(120, Math.max(0.5, near * 0.001)))
+    const step = Math.abs(near - center) < 1000 ? 2 : 120
+    let far = Math.min(radius, near + Math.min(step, Math.max(0.5, near * 0.001)))
     if (clearance(far) <= 0) {
       for (let i = 0; i < 14; i++) {
         const mid = (near + far) / 2

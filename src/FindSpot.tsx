@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
-import { SpotOverlay, type Geometry } from './SpotOverlay'
+import { fitSpot, SpotOverlay, type Geometry } from './SpotOverlay'
 import type { Map as DockMap } from 'maplibre-gl'
 import { ChevronRightIcon, FrameRecenterIcon } from './psIcons'
 import type { CelestialObject } from './celestialObjects'
@@ -7,7 +7,7 @@ import { objectHorizontalAt } from './celestialObjects/position'
 import type { AlignmentSite } from './alignmentSearch'
 import { useT } from './i18n'
 import { getTerrainStatus, subscribeTerrainStatus, getImmersiveCommands, getImmersiveView, subscribeImmersiveView } from './immersiveViewBridge'
-import type { GroundPoint } from './landscapeTarget'
+import { getLandscapeTarget, setLandscapeTarget, type GroundPoint } from './landscapeTarget'
 import { spotContours, spotCorridor, type SpotPreview, type SpotWindow } from './spotCorridor'
 import './alignmentFinder.css'
 import './findSpot.css'
@@ -37,20 +37,6 @@ function geometry(target: GroundPoint, preview: SpotPreview) {
     return points
   })
   return { target, corner, polygons, preview }
-}
-
-function fit(map: DockMap, { target, polygons }: Geometry) {
-  let west = target.lon, east = west, south = target.lat, north = south
-  for (const polygon of polygons) for (const [x, y] of polygon) {
-    west = Math.min(west, x)
-    east = Math.max(east, x)
-    north = Math.max(north, y)
-    south = Math.min(south, y)
-  }
-  map.fitBounds([[west, south], [east, north]], {
-    padding: { left: 30, right: 30, top: 72, bottom: 36 },
-    maxZoom: 16, duration: 300,
-  })
 }
 
 const readGuide = () => getImmersiveCommands()?.setSpotGuide
@@ -110,6 +96,8 @@ function Preview({ map, pollution, utc, object, box, edit, target, picking, targ
     return () => setGuide(null)
   }, [setGuide, target, object, box, edit, profile, sample, loading])
   const [result, setResult] = useState<Geometry | null>()
+  const selectedSection = useRef<number | undefined>(undefined)
+  const resume = useRef<{ target: GroundPoint; section: number } | null>(null)
   const pending = useRef<number | null>(null)
   const last = useRef(-Infinity)
   const scan = useEffectEvent(() => {
@@ -123,7 +111,9 @@ function Preview({ map, pollution, utc, object, box, edit, target, picking, targ
     }
     const preview = spotCorridor({ lat: view.regionLat, lon: view.regionLon }, target, eye, sample,
       (lat, lon, alt) => objectHorizontalAt(object, lat, lon, alt, utc), box)
-    setResult(preview && { ...geometry(target, preview), utc, box, object, eye })
+    const initialSection = resume.current?.target === target ? resume.current.section : undefined
+    resume.current = null
+    setResult(preview && { ...geometry(target, preview), utc, box, object, eye, initialSection })
   })
   // Coalesce scrubbing into at most 12 scans/s. Always use the newest inputs.
   useEffect(() => {
@@ -157,6 +147,7 @@ function Preview({ map, pollution, utc, object, box, edit, target, picking, targ
   if (result === null) return <small>{t('findSpot.missing')}</small>
   if (!result || result.target !== target) return <small role="status">{t('findSpot.checking')}</small>
   const found = result.polygons.length > 0
+  const surfacePoint = profile?.visibleSurface
   return <>
     <div className="spot-result">
       <div>
@@ -165,11 +156,24 @@ function Preview({ map, pollution, utc, object, box, edit, target, picking, targ
           : profile === null ? t('findSpot.unchecked') : t('findSpot.hint', { km: String(result.preview.rangeM / 1000) })}
           {result.preview.partial && ' · ' + t('findSpot.partial')}</small>
       </div>
-      {found && <button className="spot-fit" onClick={() => fit(map, result)}>
+      {found && <button className="spot-fit" onClick={() => fitSpot(map, result.polygons, [result.target.lon, result.target.lat])}>
         <FrameRecenterIcon />{t('findSpot.fit')}
       </button>}
     </div>
+    {surfacePoint && <div className="spot-surface spot-analysis">
+      <small>{t('findSpot.behindRidge')}</small>
+      <button type="button" onClick={() => {
+        const current = getLandscapeTarget()
+        if (current && current.lat === target.lat && current.lon === target.lon) {
+          const next = { ...surfacePoint, locked: current.locked }
+          const section = selectedSection.current
+          if (found && section !== undefined) resume.current = { target: next, section }
+          setLandscapeTarget(next)
+        }
+      }}>{t('findSpot.useSurface')}</button>
+    </div>}
     {found && <SpotOverlay map={map} result={result} pollution={pollution} picking={picking}
+      onSectionChange={section => { selectedSection.current = section }}
       active={result.utc === utc && result.box === box && result.object === object && result.eye === eye} />}
   </>
 }

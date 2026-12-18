@@ -139,7 +139,7 @@ import type { PanoStripView } from './panoStripView'
 import type { ConstellationAltAz } from './constellationHtmlLabels'
 import { createCelestialTargetSkyMarker } from './celestialTargetSkyMarker'
 import { createLandscapeOverlay } from './landscapeOverlay'
-import { getLandscapeTarget, landscapeDirection, landscapeOffset, setLandscapeTarget, subscribeLandscapeTarget, unlockLandscape } from './landscapeTarget'
+import { getLandscapeTarget, landscapeDirection, landscapeOffset, pickLandscape, setLandscapeTarget, subscribeLandscapeTarget, unlockLandscape } from './landscapeTarget'
 import { LandscapeMenu } from './LandscapeMenu'
 import { AlignmentFinder, type AlignmentControls } from './AlignmentFinder'
 import { sampleAlignmentHorizon, type AlignmentSite } from './alignmentSearch'
@@ -2398,6 +2398,16 @@ export function ImmersiveView({
           const refined = await refineTargetTerrain({ terrain, origin, ...point, quality: terrainQuality, signal, source: targetSource })
           if (!refined || disposed || signal.aborted || terrain !== activeTerrain) return
           request.state = 'ready'
+          // A scene click can land on the coarse mesh before the detailed patch arrives.
+          // Replay only that click, never coordinates from the map or a shared URL.
+          const current = getLandscapeTarget()
+          const ray = current?.scenePick
+          if (current && ray && ray.origin === origin) {
+            const hit = pickLandscape(ray.eye, ray.dir, terrain.groundYAt, FAR_TERRAIN_RADIUS_M, request.point)
+            if (hit && coversTarget(request.point, { east: hit.x, north: -hit.z })) {
+              setLandscapeTarget({ ...siteAt(hit.x, hit.z), locked: current.locked })
+            }
+          }
           refreshTargetSurface(terrain)
         } catch (error) {
           if (!signal.aborted) console.warn('[terrain:target]', error)
@@ -2574,7 +2584,8 @@ export function ImmersiveView({
     let spotGuide: AlignmentGuideState | null = null
     const landscape = createLandscapeOverlay(
       host, camera, FAR_TERRAIN_RADIUS_M, siteAt,
-      () => ({ ground: groundYAt, elevation: groundElevMslAt, origin }),
+      () => ({ ground: groundYAt, elevation: groundElevMslAt, origin,
+        detail: focus?.state === 'ready' ? focus.point : undefined }),
       () => stripWantedRef.current ? stripSessionRef.current?.view ?? null : null,
       () => ({
         ...siteAt(camera.position.x, camera.position.z),
@@ -3558,6 +3569,8 @@ export function ImmersiveView({
         const eye = camera.position.clone()
         const detailed = focus?.state === 'ready'
         const foreground = sampleAlignmentHorizon(sample, eye, d.az, d.meters, d.meters, detailed)
+        const foregroundBlocked = foreground > d.alt + 0.01
+        const front = foregroundBlocked && pickLandscape(eye, d.dir.clone().normalize(), sample, d.dir.length(), d)
         const horizons: number[] = []
         const steps = 2 * Math.ceil(tolerance / 0.05)
         let lastYield = performance.now()
@@ -3574,7 +3587,9 @@ export function ImmersiveView({
         return {
           ...siteAt(eye.x, eye.z), elevationM: eyeGroundElevMsl + eyeHeightRef.current,
           az: d.az, alt: d.alt, meters: d.meters, horizons,
-          foregroundBlocked: foreground > d.alt + 0.01,
+          foregroundBlocked,
+          visibleSurface: front && coversTarget(d, { east: front.x, north: -front.z })
+            ? siteAt(front.x, front.z) : undefined,
         }
       },
       setLook: (nextYaw, nextPitch, nextRoll = 0) => {

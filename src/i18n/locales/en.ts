@@ -332,7 +332,7 @@ export const en = {
       explore: {
         eyebrow: 'Explore',
         title: 'Your next shot\nstarts here.',
-        body: 'Explore the world and find a spot that inspires you to pick up your camera.',
+        body: 'Explore terrain in 3D with Sadr3D Sphere and find a spot to photograph the Milky Way.',
         imageAlt: 'View of Earth from space',
       },
       anticipate: {

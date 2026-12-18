@@ -334,7 +334,7 @@ export const fr = {
       explore: {
         eyebrow: 'Explorez',
         title: 'Votre prochaine photo\ncommence ici.',
-        body: 'Explorez le monde et trouvez le spot qui vous donne envie de sortir votre appareil.',
+        body: 'Avec Sadr3D Sphere, explorez le relief en 3D et repérez où photographier la Voie lactée.',
         imageAlt: 'Vue du globe terrestre',
       },
       anticipate: {

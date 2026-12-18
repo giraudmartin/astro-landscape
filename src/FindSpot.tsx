@@ -7,8 +7,8 @@ import { objectHorizontalAt } from './celestialObjects/position'
 import type { AlignmentSite } from './alignmentSearch'
 import { useT } from './i18n'
 import { getTerrainStatus, subscribeTerrainStatus, getImmersiveCommands, getImmersiveView, subscribeImmersiveView } from './immersiveViewBridge'
-import { getLandscapeTarget, setLandscapeTarget, type GroundPoint } from './landscapeTarget'
-import { spotContours, spotCorridor, type SpotPreview, type SpotWindow } from './spotCorridor'
+import { getLandscapeTarget, landscapeOffset, setLandscapeTarget, type GroundPoint } from './landscapeTarget'
+import { maxCorridorRangeM, spotContours, spotCorridor, spotLimits, type SpotPreview, type SpotWindow } from './spotCorridor'
 import './alignmentFinder.css'
 import './findSpot.css'
 
@@ -95,7 +95,7 @@ function Preview({ map, pollution, utc, object, box, edit, target, picking, targ
     setGuide({ ...box, edit, profile: sample && !loading ? profile ?? null : null })
     return () => setGuide(null)
   }, [setGuide, target, object, box, edit, profile, sample, loading])
-  const [result, setResult] = useState<Geometry | null>()
+  const [result, setResult] = useState<Geometry | null | 'tooFar'>()
   const selectedSection = useRef<number | undefined>(undefined)
   const resume = useRef<{ target: GroundPoint; section: number } | null>(null)
   const pending = useRef<number | null>(null)
@@ -109,11 +109,17 @@ function Preview({ map, pollution, utc, object, box, edit, target, picking, targ
       setResult(null)
       return
     }
-    const preview = spotCorridor({ lat: view.regionLat, lon: view.regionLon }, target, eye, sample,
+    const origin = { lat: view.regionLat, lon: view.regionLon }
+    const preview = spotCorridor(origin, target, eye, sample,
       (lat, lon, alt) => objectHorizontalAt(object, lat, lon, alt, utc), box)
+    if (!preview) {
+      const { east, north } = landscapeOffset(origin, target)
+      setResult(Math.hypot(east, north) > spotLimits.maxTargetM ? 'tooFar' : null)
+      return
+    }
     const initialSection = resume.current?.target === target ? resume.current.section : undefined
     resume.current = null
-    setResult(preview && { ...geometry(target, preview), utc, box, object, eye, initialSection })
+    setResult({ ...geometry(target, preview), utc, box, object, eye, initialSection })
   })
   // Coalesce scrubbing into at most 12 scans/s. Always use the newest inputs.
   useEffect(() => {
@@ -132,7 +138,7 @@ function Preview({ map, pollution, utc, object, box, edit, target, picking, targ
   if (status === 'flat') return <small>{t('findSpot.flat')}</small>
   if (loading || typeof status === 'number' || !sample) {
     // Reuse only the geographic outline. Never hold the outgoing DEM alive.
-    const unchanged = result && result.target === target && result.object === object &&
+    const unchanged = result && result !== 'tooFar' && result.target === target && result.object === object &&
       result.utc === utc && result.box === box && result.eye === eye
     return <>
       {unchanged && result.polygons.length > 0 && <SpotOverlay map={map} result={result} active={false} pollution={pollution} />}
@@ -144,6 +150,8 @@ function Preview({ map, pollution, utc, object, box, edit, target, picking, targ
       </div>
     </>
   }
+  const max = String(spotLimits.maxTargetM / 1000)
+  if (result === 'tooFar') return <small role="status">{t('findSpot.tooFar', { max })}</small>
   if (result === null) return <small>{t('findSpot.missing')}</small>
   if (!result || result.target !== target) return <small role="status">{t('findSpot.checking')}</small>
   const found = result.polygons.length > 0
@@ -152,9 +160,9 @@ function Preview({ map, pollution, utc, object, box, edit, target, picking, targ
     <div className="spot-result">
       <div>
         <strong>{t(found ? 'findSpot.found' : 'findSpot.empty')}</strong>
-        <small role="status">{profile === undefined ? t('findSpot.checking')
-          : profile === null ? t('findSpot.unchecked') : t('findSpot.hint', { km: String(result.preview.rangeM / 1000) })}
-          {result.preview.partial && ' · ' + t('findSpot.partial')}</small>
+        <small>{t('findSpot.hint', { start: String(spotLimits.startM), km: String(maxCorridorRangeM / 1000) })}</small>
+        {profile == null && <small role="status">{t(profile === undefined ? 'findSpot.checking' : 'findSpot.unchecked')}</small>}
+        {result.preview.partial && <small>{t('findSpot.partial')}</small>}
       </div>
       {found && <button className="spot-fit" onClick={() => fitSpot(map, result.polygons, [result.target.lon, result.target.lat])}>
         <FrameRecenterIcon />{t('findSpot.fit')}

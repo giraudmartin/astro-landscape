@@ -10,6 +10,14 @@ const sky = (altitudeDeg: number, azimuthDeg = 0) => () => ({ altitudeDeg, azimu
 const preview = (alt: number) => spotCorridor(site, site, 2, terrain, sky(alt), box)!
 
 describe('instantaneous spot preview', () => {
+  it.each([
+    [0, 30000], [20000, 30000], [20001, 40000], [300000, 310000], [300001, undefined],
+  ])('applies the advertised search limits at %i m from the terrain center', (distance, expected) => {
+    const origin = { lat: 0, lon: 0 }
+    const target = { lat: distance / 111320, lon: 0 }
+    expect(spotCorridor(origin, target, 1.7, terrain, sky(5), box)?.rangeM).toBe(expected)
+  })
+
   it('reaches a compatible tripod at 80 km without extending incompatible bands', () => {
     const origin = { lat: 0, lon: 0 }
     const peak = { lat: 80000 / 111320, lon: 0 }

@@ -14,7 +14,12 @@ export type SpotPreview = {
   lonScale: number
 }
 
-const localRange = 30_000
+export const spotLimits = {
+  startM: 50, minRangeM: 30_000, stepM: 10_000, maxTargetM: 300_000,
+} as const
+const { minRangeM: localRange, stepM } = spotLimits
+const corridorRange = (distance: number) => Math.max(localRange, Math.ceil(distance / stepM) * stepM + stepM)
+export const maxCorridorRangeM = corridorRange(spotLimits.maxTargetM)
 const rad = Math.PI / 180
 const lanes = 5
 
@@ -77,8 +82,8 @@ export function spotCorridor(
   // Anchor the extent to the loaded region, not each camera movement. Allow
   // room to explore beyond the tripod without invalidating heatmaps on a walk.
   const distance = Math.hypot(east, north)
-  if (!Number.isFinite(distance) || distance > 300_000) return null
-  const rangeM = Math.max(localRange, Math.ceil(distance / 10_000) * 10_000 + 10_000)
+  if (!Number.isFinite(distance) || distance > spotLimits.maxTargetM) return null
+  const rangeM = corridorRange(distance)
   const summit = height(east, north)
   const lonScale = 111320 * Math.cos(origin.lat * rad)
   if (!Number.isFinite(summit) || lonScale < 1) return null
@@ -98,7 +103,7 @@ export function spotCorridor(
   const active: (SpotBand | undefined)[] = []
   let last = 0
   // Sweep across the corridor at each range, independently of map zoom.
-  for (let d = 50; ;) {
+  for (let d: number = spotLimits.startM; ;) {
     const altitude = start.altitudeDeg + (end.altitudeDeg - start.altitudeDeg) * d / rangeM
     for (let lane = 0; lane < lanes; lane++) {
       const left = lane * width - box.tolerance * rad

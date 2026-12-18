@@ -128,6 +128,8 @@
   /* Immersive 2D map dock: left column (desktop) / top half (phone). */
   --map-dock-left: 0px;
   --map-dock-top: 0px;
+  --map-mini-inset: max(24px, env(safe-area-inset-left, 0px), env(safe-area-inset-bottom, 0px));
+  --map-mini-size: min(210px, 46vw);
   --viewfinder-rail-width: 0px;
   --timeline-dock-max: 720px;
   --ui-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
@@ -223,8 +225,6 @@ html.is-rail-resizing .my-events-rail {
 .map-host.is-docked {
   --map-dock-morph-ms: 320ms;
   --map-dock-morph-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --map-mini-inset: max(24px, env(safe-area-inset-left, 0px), env(safe-area-inset-bottom, 0px));
-  --map-mini-size: 210px;
   z-index: 6;
   background: #0a0b10;
   top: auto;
@@ -267,12 +267,6 @@ html.is-rail-resizing .my-events-rail {
   border-radius: 0 0 12px 12px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
   z-index: 4;
-}
-
-@media (max-width: 720px) {
-  .map-host.is-docked--mini {
-    --map-mini-size: min(210px, 46vw);
-  }
 }
 
 .map-host.is-docked--mini {
@@ -1538,9 +1532,8 @@ html.map-dock-half .map-dock-sky-legend {
     var(--vf-chrome-bg-hover);
 }
 
-/* Mini: inside the mini map's bottom-left corner (insets mirror `.map-host.is-docked`). */
+/* Mini: inside the mini map's bottom-left corner. */
 .map-dock-info--mini {
-  --map-mini-inset: max(24px, env(safe-area-inset-left, 0px), env(safe-area-inset-bottom, 0px));
   z-index: 33;
   left: calc(var(--map-mini-inset) + 8px);
   bottom: calc(var(--map-mini-inset) + 8px);
@@ -1823,10 +1816,22 @@ html:is(.map-dock-large, .map-dock-half) .immersive__stage {
   inset: 0;
 }
 
-/* Bottom-left help / DEM lines yield the corner to the mini map. */
-html.map-dock-mini .immersive__hint {
+/* Hide idle help only. Loading statuses share the same container. */
+html.map-dock-mini .immersive__hint:not(:has(> .immersive__refining)),
+.immersive.immersive--chrome-adapted .immersive__hint:not(:has(> .immersive__refining)) {
   opacity: 0;
   visibility: hidden;
+}
+
+html.map-dock-mini .immersive__hint:has(> .immersive__refining) {
+  bottom: calc(var(--map-mini-inset) + var(--map-mini-size) + 10px);
+}
+
+@media (max-height: 580px) and (orientation: landscape) {
+  html.map-dock-mini .immersive__hint:has(> .immersive__refining) {
+    left: calc(var(--map-mini-inset) + var(--map-mini-size) + 10px);
+    bottom: var(--map-mini-inset);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2049,11 +2054,6 @@ html.operate-phone-landscape.map-dock-half .moon-timeline-dock__collapsed {
 .immersive.immersive--chrome-adapted .moon-preview-bearing-tape {
   top: calc(var(--vf-chrome-top) + var(--vf-chrome-control-h) + 8px);
   width: min(280px, calc(100% - 48px));
-}
-
-.immersive.immersive--chrome-adapted .immersive__hint {
-  opacity: 0;
-  visibility: hidden;
 }
 
 .immersive.immersive--chrome-adapted:not(.immersive--move-pad) .move-stack {

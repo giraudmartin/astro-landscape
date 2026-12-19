@@ -59,6 +59,8 @@ type ViewfinderSceneSettingsControlProps = {
     onMoonlightChange: (enabled: boolean) => void
     showTrajectories: boolean
     onShowTrajectoriesChange: (enabled: boolean) => void
+    airglowAuto: boolean
+    onAirglowAutoChange: (auto: boolean) => void
     airglowAmount: number
     airglowHue: number
     airglowWaves: number

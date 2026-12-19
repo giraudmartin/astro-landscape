@@ -160,16 +160,16 @@ export const AIRGLOW_AMOUNT_MIN = 0
 export const AIRGLOW_AMOUNT_MAX = 1
 export const AIRGLOW_AMOUNT_DEFAULT = 0
 
-/**
- * From this Bortle class up, airglow is not the default night look.
- * The slider stays usable; only the value sent to the sky starts at 0.
- */
-export const AIRGLOW_DEFAULT_OFF_BORTLE = 4
+// Display strengths by local Bortle class, not a forecast of oxygen emission.
+const AIRGLOW_BY_BORTLE = [0.65, 0.48, 0.32, 0.16, 0.06, 0.02, 0.01, 0, 0]
+// Calibrated with the night veil and Milky Way tiles active.
+export const AIRGLOW_AUTO_HUE = 0.22
+export const AIRGLOW_AUTO_WAVES = 0.76
 
 /** 0 = green OI 557.7 nm (~95 km); 1 = red OI 630.0 nm (~250 km). */
 export const AIRGLOW_HUE_MIN = 0
 export const AIRGLOW_HUE_MAX = 1
-export const AIRGLOW_HUE_DEFAULT = 0
+export const AIRGLOW_HUE_DEFAULT = 0.38
 
 /**
  * 0 = van Rhijn gradient only; 1 = full gravity-wave bands.
@@ -184,26 +184,18 @@ export function clampAirglowAmount(value: number): number {
   return Math.min(AIRGLOW_AMOUNT_MAX, Math.max(AIRGLOW_AMOUNT_MIN, value))
 }
 
-/**
- * Amount written to the Three.js sky (`uAirglow`).
- * Bortle 4+ renders 0 until the user moves the slider on that site.
- * `bortle === null` (sample not in yet) keeps the saved amount.
- */
 export function airglowSceneAmount(
   preference: number,
   bortle: number | null,
   userAdjusted: boolean,
 ): number {
-  const amount = clampAirglowAmount(preference)
-  if (userAdjusted) return amount
-  if (
-    bortle != null &&
-    Number.isFinite(bortle) &&
-    bortle >= AIRGLOW_DEFAULT_OFF_BORTLE
-  ) {
-    return 0
-  }
-  return amount
+  if (userAdjusted) return clampAirglowAmount(preference)
+  // Stay neutral until a local sample arrives, even after a bright manual preview.
+  if (bortle == null || !Number.isFinite(bortle)) return 0
+  const index = Math.max(0, Math.min(8, bortle - 1))
+  const low = Math.floor(index)
+  const a = AIRGLOW_BY_BORTLE[low]
+  return a + (AIRGLOW_BY_BORTLE[Math.ceil(index)] - a) * (index - low)
 }
 
 export function clampAirglowHue(value: number): number {
@@ -243,23 +235,6 @@ export function clampLightPollutionAmount(value: number): number {
     LIGHT_POLLUTION_AMOUNT_MAX,
     Math.max(LIGHT_POLLUTION_AMOUNT_MIN, value),
   )
-}
-
-/** Display RGB for airglow hue slider (green → red atomic oxygen). */
-export function airglowColorFromHue(hue: number): {
-  r: number
-  g: number
-  b: number
-} {
-  const t = clampAirglowHue(hue)
-  // Same punch as green; red is warm orange-red (not violet).
-  const green = { r: 0.22, g: 1.15, b: 0.4 }
-  const red = { r: 1.55, g: 0.26, b: 0.02 }
-  return {
-    r: green.r + (red.r - green.r) * t,
-    g: green.g + (red.g - green.g) * t,
-    b: green.b + (red.b - green.b) * t,
-  }
 }
 
 export type GroundAlbedoOpts = {

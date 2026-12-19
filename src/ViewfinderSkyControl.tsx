@@ -76,6 +76,8 @@ type ViewfinderSkyControlProps = {
   onMoonlightChange: (enabled: boolean) => void
   showTrajectories: boolean
   onShowTrajectoriesChange: (enabled: boolean) => void
+  airglowAuto: boolean
+  onAirglowAutoChange: (auto: boolean) => void
   airglowAmount: number
   airglowHue: number
   airglowWaves: number
@@ -167,6 +169,8 @@ function SkyPanelBody({
   onMoonlightChange,
   showTrajectories,
   onShowTrajectoriesChange,
+  airglowAuto,
+  onAirglowAutoChange,
   airglowAmount,
   airglowHue,
   airglowWaves,
@@ -191,7 +195,7 @@ function SkyPanelBody({
   highlightPollution = false,
 }: SkyPanelBodyProps) {
   const t = useT()
-  const showAirglowDetails = airglowAmount > 0.001
+  const showAirglowDetails = !airglowAuto && airglowAmount > 0.001
   const showHaloDetails = !flatTerrain && localHalo.enabled
   const pollutionRef = useRef<HTMLElement | null>(null)
   useEffect(() => {
@@ -250,19 +254,26 @@ function SkyPanelBody({
           />
         </label>
 
-        <label className="vf-landscape-menu__field">
-          <span className="vf-landscape-menu__label">
+        <div className="vf-landscape-menu__field">
+          <div className="vf-landscape-menu__label">
             <span>{t('viewfinder.sky.airglow')}</span>
+            <label className="vf-landscape-menu__field--row" style={{ display: 'flex', gap: 4 }}
+              title={t('viewfinder.sky.airglowTip')}>
+              Auto
+              <input type="checkbox" checked={airglowAuto}
+                aria-label={t('viewfinder.sky.airglowAuto')}
+                onChange={(event) => onAirglowAutoChange(event.target.checked)} />
+            </label>
             <span className="vf-landscape-menu__value">
-              {airglowAmount.toFixed(2)}
+              {Math.round(airglowAmount * 100)} %
             </span>
-          </span>
+          </div>
           <input
             type="range"
             className="vf-landscape-menu__range"
             min={AIRGLOW_AMOUNT_MIN}
             max={AIRGLOW_AMOUNT_MAX}
-            step={0.05}
+            step={0.01}
             value={airglowAmount}
             style={rangeProgressStyle(
               airglowAmount,
@@ -277,7 +288,7 @@ function SkyPanelBody({
               )
             }
           />
-        </label>
+        </div>
 
         {showAirglowDetails ? (
           <>

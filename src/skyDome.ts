@@ -8,7 +8,6 @@ import {
 } from 'astronomy-engine'
 import { EARTH_RADIUS_M } from './globeConstants'
 import {
-  airglowColorFromHue,
   clampAirglowAmount,
   clampAirglowHue,
   clampAirglowWaves,
@@ -239,7 +238,6 @@ export function createAstroSkyDome(): AstroSkyDome {
       uAirglow: { value: 0 },
       uAirglowHue: { value: 0 },
       uAirglowWaves: { value: 0.55 },
-      uAirglowColor: { value: new THREE.Vector3(0.22, 1.15, 0.4) },
       uAirglowTime: { value: 0 },
       uGroundColor: {
         value: new THREE.Vector3(GROUND_FILL.r, GROUND_FILL.g, GROUND_FILL.b),
@@ -281,7 +279,11 @@ export function createAstroSkyDome(): AstroSkyDome {
       uniform float uAirglow;
       uniform float uAirglowHue;
       uniform float uAirglowWaves;
-      uniform vec3 uAirglowColor;
+      uniform vec3 uMoonDir;
+      uniform float uMoonStrength;
+      uniform sampler2D uLpProfile;
+      uniform float uLpIntensity;
+      uniform float uLightPollution;
       uniform float uAirglowTime;
       uniform vec3 uGroundColor;
       uniform vec3 uSeaColor;
@@ -310,6 +312,30 @@ export function createAstroSkyDome(): AstroSkyDome {
         float num = (1.0 - g2) * (1.0 + cosTheta * cosTheta);
         float den = (2.0 + g2) * pow(1.0 + g2 - 2.0 * MIE_G * cosTheta, 1.5);
         return 1.5 * num / max(den, 1e-6);
+      }
+
+      float agHash(vec2 p) {
+        vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+      }
+
+      float agNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(agHash(i), agHash(i + vec2(1,0)), f.x),
+                   mix(agHash(i + vec2(0,1)), agHash(i + 1.0), f.x), f.y);
+      }
+
+      // Ray intersection with a thin spherical emission layer, in km.
+      // Return horizontal position and relative path length through the layer.
+      vec3 agLayer(vec3 ray, float height) {
+        float radius = 6371.0 + height;
+        float delta = height * (12742.0 + height);
+        float y = 6371.0 * ray.y;
+        float root = sqrt(y * y + delta);
+        return vec3(ray.xz * (delta / (root + y)), radius / root);
       }
 
       void main() {
@@ -450,88 +476,43 @@ export function createAstroSkyDome(): AstroSkyDome {
         distant = mix(distant, distant * vec3(0.22, 0.24, 0.32), nightDim);
         float below = smoothstep(horSin + 0.004, horSin - 0.03, v.y);
 
-        // OI airglow.
-        // Dégradé = horizon→zenith falloff. Vagues = seamless sheets on the sphere
-        // (no atan seam / zenith pinch). Amount = intensity + how high it climbs.
+        // Oxygen emission. A single direction field keeps panorama seams continuous.
         float agAmt = clamp(uAirglow, 0.0, 1.0);
-        float nightAg = clamp((-alt - 10.0) / 8.0, 0.0, 1.0);
-        float agHue = clamp(uAirglowHue, 0.0, 1.0);
-        float agWaves = clamp(uAirglowWaves, 0.0, 1.0);
+        float nightAg = smoothstep(10.0, 18.0, -alt);
         vec3 airglowRgb = vec3(0.0);
-        if (agAmt > 0.001 && nightAg > 0.001 && below < 0.5) {
-          // Horizon-bright gradient (soft, not a hard ring).
-          float horizonGlow = mix(1.2, 0.12, pow(elevN, 0.75));
-          float limb = smoothstep(0.0, 0.04, elevN);
-          // Low amount → only near horizon; high amount reaches zenith.
-          float reach = mix(0.18, 1.05, agAmt);
-          float heightMask = 1.0 - smoothstep(reach * 0.45, reach, elevN);
-          float env = limb * horizonGlow * heightMask;
-
+        if (agAmt > 0.001 && nightAg > 0.001 && elevN > 0.0) {
+          vec3 green = agLayer(v, 95.0);
+          vec3 red = agLayer(v, 250.0);
           float t = uAirglowTime;
-          // Seamless 3D noise — stretched in elevation → horizontal fibres.
-          vec3 p3 = vec3(v.x * 2.6, v.y * 9.5, v.z * 2.6)
-            + vec3(t * 0.018, t * 0.012, -t * 0.015);
-          float n = 0.0;
-          float a = 0.5;
-          vec3 q3 = p3;
-          for (int i = 0; i < 4; i++) {
-            vec3 ii = floor(q3);
-            vec3 f = fract(q3);
-            float n000 = fract(sin(dot(ii + vec3(0.0, 0.0, 0.0), vec3(127.1, 311.7, 74.7))) * 43758.5453);
-            float n100 = fract(sin(dot(ii + vec3(1.0, 0.0, 0.0), vec3(127.1, 311.7, 74.7))) * 43758.5453);
-            float n010 = fract(sin(dot(ii + vec3(0.0, 1.0, 0.0), vec3(127.1, 311.7, 74.7))) * 43758.5453);
-            float n110 = fract(sin(dot(ii + vec3(1.0, 1.0, 0.0), vec3(127.1, 311.7, 74.7))) * 43758.5453);
-            float n001 = fract(sin(dot(ii + vec3(0.0, 0.0, 1.0), vec3(127.1, 311.7, 74.7))) * 43758.5453);
-            float n101 = fract(sin(dot(ii + vec3(1.0, 0.0, 1.0), vec3(127.1, 311.7, 74.7))) * 43758.5453);
-            float n011 = fract(sin(dot(ii + vec3(0.0, 1.0, 1.0), vec3(127.1, 311.7, 74.7))) * 43758.5453);
-            float n111 = fract(sin(dot(ii + vec3(1.0, 1.0, 1.0), vec3(127.1, 311.7, 74.7))) * 43758.5453);
-            vec3 u = f * f * (3.0 - 2.0 * f);
-            float x00 = mix(n000, n100, u.x);
-            float x10 = mix(n010, n110, u.x);
-            float x01 = mix(n001, n101, u.x);
-            float x11 = mix(n011, n111, u.x);
-            float y0 = mix(x00, x10, u.y);
-            float y1 = mix(x01, x11, u.y);
-            n += a * mix(y0, y1, u.z);
-            q3 = q3 * 2.05 + vec3(1.7, 3.2, 2.4);
-            a *= 0.5;
+          vec2 g = green.xy / 190.0 + vec2(3.2, 1.5) + t * vec2(0.0007, -0.0004);
+          vec2 r = red.xy / 410.0 + vec2(-4.3, 7.1) + t * vec2(-0.0003, 0.0005);
+
+          // Broad patches modulate narrower, tilted wave fronts.
+          float warp = agNoise(g * 0.68);
+          float folds = agNoise(vec2(g.x + g.y * 0.4, g.y * 3.4 - g.x + warp * 2.8));
+          float ripples = agNoise(vec2(g.x * 1.7, g.y * 7.2 - g.x * 2.3 + folds));
+          float greenField = 0.48 * warp + 0.36 * folds + 0.16 * ripples;
+          float redField = 0.65 * agNoise(r) + 0.35 * agNoise(r * 2.6 + 4.1);
+          vec2 variation = mix(vec2(1.0),
+            0.12 + 1.85 * smoothstep(vec2(0.15), vec2(0.85), vec2(greenField, redField)),
+            uAirglowWaves);
+
+          // Extinction softens the limb. Bright foreground veils reduce contrast.
+          float transmission = smoothstep(0.0, 0.045, elevN)
+            * exp(-0.065 / (elevN + 0.025));
+          float moon = max(dot(v, uMoonDir), 0.0);
+          float veil = uMoonStrength * (0.65 + 3.5 * pow(moon, 6.0));
+          if (uLightPollution * uLpIntensity > 0.0 && elevN < 0.65) {
+            float az = fract(atan(v.x, -v.z) / 6.2831853 + 1.0);
+            float city = texture2D(uLpProfile, vec2(az, 0.5)).r;
+            veil += 4.0 * city * uLightPollution * uLpIntensity
+              * (1.0 - smoothstep(0.0, 0.65, elevN));
           }
-          // Horizontal-ish sheets (phase dominated by elevation + slight tilt).
-          float sheet =
-            0.5
-            + 0.5 * sin(elevN * 16.0 + v.x * 1.6 + v.z * 0.9 + n * 2.2 + t * 0.028);
-          float sheet2 =
-            0.5
-            + 0.5 * sin(elevN * 10.5 - v.x * 0.8 + v.z * 1.4 - n * 1.6 + t * 0.02);
-          float wave = clamp(n * 0.35 + sheet * 0.4 + sheet2 * 0.25, 0.0, 1.0);
-          float structure = mix(1.0, mix(0.06, 1.5, wave), agWaves);
-
-          // Teinte: hard solos at the ends (full rouge = zero green, period).
-          float greenW = 1.0 - smoothstep(0.28, 0.72, agHue);
-          float redW = smoothstep(0.28, 0.72, agHue);
-          if (agHue >= 0.82) greenW = 0.0;
-          if (agHue <= 0.18) redW = 0.0;
-          float overlap = min(greenW, redW);
-
-          vec3 greenC = vec3(0.22, 1.15, 0.4);
-          // Orange-red with low G — high G was reading as a green limb band.
-          vec3 redC = vec3(1.55, 0.26, 0.02);
-          float base = agAmt * nightAg * env * structure * 0.55;
-
-          if (overlap < 0.02) {
-            // Pure vert or pure rouge — no dual-mask leftovers.
-            airglowRgb =
-              greenC * (base * greenW)
-              + redC * (base * redW * 1.45);
-          } else {
-            // Mid only: soft organic patches of each.
-            float pat = mix(n, wave, clamp(agWaves * 1.2, 0.0, 1.0));
-            float split = smoothstep(0.12, 0.88, pat);
-            float midPunch = 1.0 + overlap * 0.15;
-            airglowRgb =
-              greenC * (base * greenW * (1.0 - split) * midPunch)
-              + redC * (base * redW * split * midPunch * 1.45);
-          }
+          float blend = smoothstep(0.0, 1.0, uAirglowHue);
+          vec3 greenRgb = vec3(0.25, 1.0, 0.42) * green.z * variation.x;
+          vec3 redRgb = vec3(1.28, 0.23, 0.16) * red.z * variation.y;
+          airglowRgb = mix(greenRgb, redRgb, blend)
+            * (0.19 * agAmt * nightAg * transmission / (1.0 + veil));
         }
 
         float atmo = clamp(uAtmosphere, 0.0, 1.0);
@@ -641,6 +622,10 @@ export function createAstroSkyDome(): AstroSkyDome {
       }
     `,
   })
+  // Share the overlay's live uniforms, including updates between sky samples.
+  for (const key of ['uMoonDir', 'uMoonStrength', 'uLpProfile', 'uLpIntensity', 'uLightPollution']) {
+    material.uniforms[key] = lightPollutionMaterial.uniforms[key]
+  }
   const lightPollutionMesh = new THREE.Mesh(lpGeometry, lightPollutionMaterial)
   lightPollutionMesh.frustumCulled = false
   lightPollutionMesh.name = 'lightPollutionGlow'
@@ -956,15 +941,9 @@ export function updateAstroSkyDome(
   const agAmt = clampAirglowAmount(input.airglowAmount ?? 0)
   const agHue = clampAirglowHue(input.airglowHue ?? 0)
   const agWaves = clampAirglowWaves(input.airglowWaves ?? 0.55)
-  const agCol = airglowColorFromHue(agHue)
   sky.material.uniforms.uAirglow.value = agAmt
   sky.material.uniforms.uAirglowHue.value = agHue
   sky.material.uniforms.uAirglowWaves.value = agWaves
-  ;(sky.material.uniforms.uAirglowColor.value as THREE.Vector3).set(
-    agCol.r,
-    agCol.g,
-    agCol.b,
-  )
   if (
     typeof input.airglowTimeSec === 'number' &&
     Number.isFinite(input.airglowTimeSec)

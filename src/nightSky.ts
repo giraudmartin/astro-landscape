@@ -29,12 +29,6 @@ export const MILKY_WAY_EXPOSURE = 8.5
 export const MILKY_WAY_DOME_OPACITY = 0.72
 /** Atmosphere off: stronger read on a black sky. */
 export const MILKY_WAY_DOME_OPACITY_NO_ATMO = 0.96
-/**
- * No-VL night veil: uniform black NormalBlending stand-in for the dark
- * sky texels the MW dome would have applied. Tuned 0.25 (was matching
- * MILKY_WAY_DOME_OPACITY 0.72, too heavy).
- */
-export const NIGHT_VEIL_OPACITY = 0.25
 export const MILKY_WAY_EXPOSURE_NO_ATMO = 10
 /** @deprecated Prefer milkyWayNebLook.exposure from the VL settings card. */
 export const MILKY_WAY_EXPOSURE_NEB = DEFAULT_MILKY_WAY_NEB_LOOK.exposure
@@ -209,11 +203,9 @@ export function createNightSky(opts?: {
     : null
   htmlLabels?.setVisible(false)
 
-  /**
-   * When VL is off, a uniform black NormalBlending veil stands in for the
-   * dark sky texels the MW dome would apply — otherwise cutting VL unmasks
-   * the full atmosphere glow. Stars / figures stay above (renderOrder 23–24).
-   */
+  // Split normal blending into background * (1 - opacity) and additive
+  // tile RGB * opacity. Keep the first pass even when tiles are hidden or
+  // still loading, so toggling the Milky Way never changes airglow contrast.
   const nightVeilMaterial = new THREE.MeshBasicMaterial({
     color: 0x000000,
     side: THREE.BackSide,
@@ -232,7 +224,7 @@ export function createNightSky(opts?: {
   )
   nightVeil.name = 'nightSkyVeil'
   nightVeil.frustumCulled = false
-  nightVeil.renderOrder = 20
+  nightVeil.renderOrder = 19
   nightVeil.visible = false
   root.add(nightVeil)
 
@@ -318,7 +310,7 @@ export function createNightSky(opts?: {
       manifest: milkyManifest,
       radius: CELESTIAL_SKY_DISTANCE_M * 0.995,
       renderOrder: 20,
-      blending: THREE.NormalBlending,
+      blending: THREE.AdditiveBlending,
       transparent: true,
       depthTest: true,
       cacheTag: 'milky-v19-exr',
@@ -504,20 +496,16 @@ export function createNightSky(opts?: {
           atmoAmt,
         )
       const mwOp = mwBaseOp * lpMwMul
-      const veilOp = deepNight * NIGHT_VEIL_OPACITY * lpMwMul
+      const showVeil = deepEnough && lpMwMul > 0.02
+      nightVeil.visible = showVeil
+      nightVeilMaterial.opacity = showVeil ? mwOp : 0
 
       if (milkyWayTiles && milkyReady) {
-        const mwVisible = showMilkyWay && lpMwMul > 0.02
-        const showDome = deepEnough && mwVisible
+        const showDome = showVeil && showMilkyWay
         milkyWayTiles.setVisible(showDome)
         milkyWayTiles.setOpacity(mwOp)
         if (showDome) milkyWayTiles.update(camera, drawingHeight ?? viewSize?.height)
       }
-
-      // Black veil only when the textured MW dome is off.
-      const showVeil = deepEnough && !showMilkyWay && lpMwMul > 0.02
-      nightVeil.visible = showVeil
-      nightVeilMaterial.opacity = showVeil ? veilOp : 0
     },
     dispose: () => {
       disposed = true

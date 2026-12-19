@@ -265,6 +265,8 @@ import { createStereoCubemapPass } from './stereoCubemapPass'
 import {
   airglowSceneAmount,
   clampAirglowAmount,
+  AIRGLOW_AUTO_HUE,
+  AIRGLOW_AUTO_WAVES,
   clampAirglowHue,
   clampAirglowWaves,
   clampAtmosphereAmount,
@@ -986,13 +988,17 @@ export function ImmersiveView({
     setAirglowUserAdjusted(true)
     setAirglowAmount(value)
   }
-  useLayoutEffect(() => {
+  const setAirglowAuto = (auto: boolean) => {
+    airglowUserAdjustedRef.current = !auto
+    setAirglowUserAdjusted(!auto)
+  }
+  const resetSiteLight = () => {
     siteBortleRef.current = null
-    airglowUserAdjustedRef.current = false
+    setAirglowAuto(true)
     setSiteBortle(null)
     setBortleSiteKey(null)
-    setAirglowUserAdjusted(false)
-  }, [lat, lon])
+  }
+  useLayoutEffect(resetSiteLight, [lat, lon])
   const [airglowHue, setAirglowHue] = useState(() =>
     clampAirglowHue(savedImmersive.airglowHue),
   )
@@ -2051,10 +2057,12 @@ export function ImmersiveView({
         siteBortleRef.current,
         airglowUserAdjustedRef.current,
       )
-      const airglowHueLive = clampAirglowHue(skyTogglesRef.current.airglowHue)
-      const airglowWavesLive = clampAirglowWaves(
-        skyTogglesRef.current.airglowWaves,
-      )
+      const airglowHueLive = airglowUserAdjustedRef.current
+        ? clampAirglowHue(skyTogglesRef.current.airglowHue)
+        : AIRGLOW_AUTO_HUE
+      const airglowWavesLive = airglowUserAdjustedRef.current
+        ? clampAirglowWaves(skyTogglesRef.current.airglowWaves)
+        : AIRGLOW_AUTO_WAVES
       const zodiacalAmountLive = clampZodiacalAmount(
         skyTogglesRef.current.zodiacalAmount,
       )
@@ -2775,6 +2783,7 @@ export function ImmersiveView({
       camera.position.x -= p.center.x
       camera.position.z -= p.center.z
       origin = p.site
+      resetSiteLight()
       setHaloProgress(null)
       localHaloStarted = false
       cancelHalo()
@@ -2867,6 +2876,7 @@ export function ImmersiveView({
       camera.position.x = 0
       camera.position.z = 0
       origin = nextSite
+      resetSiteLight()
       setHaloProgress(null)
       localHaloStarted = false
       cancelHalo()
@@ -4573,6 +4583,7 @@ export function ImmersiveView({
     localHaloSource,
     atmosphereAmount,
     moonlightEnabled,
+    airglowUserAdjusted,
     airglowAmount,
     airglowHue,
     airglowWaves,
@@ -5537,6 +5548,8 @@ export function ImmersiveView({
                 onMoonlightChange: setMoonlightEnabled,
                 showTrajectories,
                 onShowTrajectoriesChange: setShowTrajectories,
+                airglowAuto: !airglowUserAdjusted,
+                onAirglowAutoChange: setAirglowAuto,
                 airglowAmount: airglowShown,
                 airglowHue,
                 airglowWaves,
@@ -5623,6 +5636,8 @@ export function ImmersiveView({
                 onMoonlightChange: setMoonlightEnabled,
                 showTrajectories,
                 onShowTrajectoriesChange: setShowTrajectories,
+                airglowAuto: !airglowUserAdjusted,
+                onAirglowAutoChange: setAirglowAuto,
                 airglowAmount: airglowShown,
                 airglowHue,
                 airglowWaves,

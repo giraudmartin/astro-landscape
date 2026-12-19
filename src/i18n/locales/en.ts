@@ -1130,8 +1130,9 @@ export const en = {
       atmosphereTip: '0 = space / stars only; 1 = full Rayleigh sky',
       airglow: 'Airglow',
       airglowAria: 'Amount of airglow',
+      airglowAuto: 'Automatic airglow',
       airglowTip:
-        'Nocturnal OI glow (on top of the atmosphere). Visible at night. From Bortle 4 up, the sky starts at zero. The slider stays usable.',
+        'Auto estimates airglow visibility from the local Bortle class. Move the slider to switch to manual.',
       airglowHue: 'Airglow hue',
       airglowHueAria: 'Airglow hue: green, both, or red',
       airglowHueTip: 'Left = green; middle = green and red visible; right = red',

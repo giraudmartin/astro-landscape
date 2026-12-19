@@ -1111,7 +1111,7 @@ export const fr = {
       nightSoil: 'Sol nuit',
       buildings: 'Bâtiments 3D',
       buildingQuality: 'Qualité des bâtiments',
-      buildingLow: 'Basse qualité (volumes simples)',
+      buildingLow: 'Basse qualité (volumes gris foncé)',
       buildingHigh: 'Haute qualité (détails générés)',
       buildingsHint: 'Jusqu’à 2 km, et jusqu’à 5 km pour les grands bâtiments sur ordinateur. Volumes OpenFreeMap décoratifs, exclus des calculs.',
       brightness: 'Luminosité',

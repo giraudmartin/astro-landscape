@@ -1101,7 +1101,7 @@ export const en = {
       nightSoil: 'Night ground',
       buildings: '3D buildings',
       buildingQuality: 'Building quality',
-      buildingLow: 'Low quality (simple shapes)',
+      buildingLow: 'Low quality (dark grey shapes)',
       buildingHigh: 'High quality (generated details)',
       buildingsHint: 'Up to 2 km, with major buildings up to 5 km on desktop. Approximate OpenFreeMap shapes, excluded from calculations.',
       brightness: 'Brightness',

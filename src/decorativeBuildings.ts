@@ -450,17 +450,12 @@ export function createDecorativeBuildings(
     // Reuse Three's flat face normal in view space and the world up axis.
     // Roofs and walls can share vertices, indices and a single draw per tile.
     if (quality === 'low') {
-      shader.fragmentShader = `
-        flat varying vec3 wallTint;
-        flat varying vec3 roofTint;
-        varying vec4 facadePosition;
-      ` + shader.fragmentShader.replace('#include <normal_fragment_begin>',
+      // Use one matte grey for all footprints, including cached skyline tiles.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>
          vec3 worldN = normal * mat3(viewMatrix);
-         vec3 surface = worldN.y > 0.5 && roofTint.x >= 0.0 ? roofTint : wallTint;
-         surface *= 1.0 - 0.27 * facadePosition.w;
-         diffuseColor.rgb *= mix(surface, vec3(0.46, 0.51, 0.56),
-                                 0.24 * smoothstep(200.0, 1000.0, length(vViewPosition)));`)
+         float grey = 0.105 + dot(worldN, vec3(0.019, 0.027, -0.014));
+         diffuseColor.rgb *= mix(grey, 0.18, smoothstep(250.0, 1500.0, length(vViewPosition)));`)
       return
     }
     shader.fragmentShader = `
@@ -596,7 +591,8 @@ export function createDecorativeBuildings(
          diffuseColor.rgb *= mix(surface, vec3(0.46, 0.51, 0.56),
                                  0.24 * smoothstep(200.0, 1000.0, rangeM));`)
   }
-  material.customProgramCacheKey = () => 'decorative-buildings-facades-v8-' + quality
+  material.customProgramCacheKey = () => quality === 'low'
+    ? 'decorative-buildings-grey-v1' : 'decorative-buildings-facades-v8-high'
   attachStelProjector(material, { terrainSafe: true })
   const group = new THREE.Group()
   group.name = 'OpenFreeMap buildings'

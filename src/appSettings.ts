@@ -194,6 +194,8 @@ export type ImmersiveSettings = {
   weatherHigh: WeatherCloudLayer
   /** DEM / ortho download budget for immersive terrain. */
   terrainQuality: TerrainQuality
+  showBuildings: boolean
+  buildingQuality: 'low' | 'high'
   /** True once the user picked a quality (popup or Settings). */
   terrainQualityChosen: boolean
 }
@@ -280,6 +282,8 @@ export const DEFAULT_IMMERSIVE_SETTINGS: ImmersiveSettings = {
   weatherMid: { ...WEATHER_LAYER_DEFAULTS.mid },
   weatherHigh: { ...WEATHER_LAYER_DEFAULTS.high },
   terrainQuality: DEFAULT_TERRAIN_QUALITY,
+  showBuildings: false,
+  buildingQuality: 'high',
   terrainQualityChosen: false,
 }
 
@@ -586,6 +590,8 @@ function normalizeImmersive(value: unknown): ImmersiveSettings {
       ),
     }),
     terrainQuality: normalizeTerrainQuality(row.terrainQuality),
+    showBuildings: row.showBuildings === true,
+    buildingQuality: row.buildingQuality === 'low' ? 'low' : 'high',
     // Only an explicit true counts — a bare `terrainQuality` write (defaults /
     // slow-link "standard" suggestion) must not block the phone low default.
     terrainQualityChosen: row.terrainQualityChosen === true,

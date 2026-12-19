@@ -60,7 +60,7 @@ The 32K layers use the ESO publication TIFF, reprojected from its embedded astro
 
 ## OpenStreetMap / OpenFreeMap / Photon
 
-- Plan basemap labels via OpenFreeMap (OSM data, [ODbL](https://www.openstreetmap.org/copyright)).
+- Plan basemap labels and optional decorative 3D buildings via [OpenFreeMap](https://openfreemap.org/), © [OpenMapTiles](https://openmaptiles.org/), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL).
 - Place search via [Photon](https://photon.komoot.io/) (Komoot) on OpenStreetMap data — fair use of the public API; availability is not guaranteed.
 
 ## Open-Meteo

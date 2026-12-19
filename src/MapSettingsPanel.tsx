@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { BuildingToggle } from './BuildingToggle'
 import {
   APP_ABOUT_LINKS,
   APP_ABOUT_PARAGRAPH_KEYS,
@@ -659,6 +660,7 @@ export function MapSettingsPanel() {
                           ),
                         })}
                       </p>
+                      <BuildingToggle />
                       <TerrainCacheControl />
                     </div>
                   ) : null}

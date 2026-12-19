@@ -14,6 +14,7 @@ import {
   GROUND_NIGHT_TINT_MIN,
 } from './skyLighting'
 import { useT } from './i18n'
+import { BuildingToggle } from './BuildingToggle'
 import { SettingsSlidersIcon } from './psIcons'
 import { ViewfinderFloatPanel } from './ViewfinderFloatPanel'
 
@@ -83,6 +84,7 @@ export function ViewfinderLandscapeControl({
 
   const body = (
     <section className="vf-sky-panel__section">
+      <BuildingToggle />
       <h3 className="vf-sky-panel__section-title">
         {t('viewfinder.landscape.nightSoil')}
       </h3>

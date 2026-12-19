@@ -139,6 +139,8 @@ import type { PanoStripView } from './panoStripView'
 import type { ConstellationAltAz } from './constellationHtmlLabels'
 import { createCelestialTargetSkyMarker } from './celestialTargetSkyMarker'
 import { createLandscapeOverlay } from './landscapeOverlay'
+import { watchBuildings } from './BuildingToggle'
+import { createDecorativeBuildings } from './decorativeBuildings'
 import { getLandscapeTarget, landscapeDirection, landscapeOffset, pickLandscape, setLandscapeTarget, subscribeLandscapeTarget, unlockLandscape } from './landscapeTarget'
 import { LandscapeMenu } from './LandscapeMenu'
 import { AlignmentFinder, type AlignmentControls } from './AlignmentFinder'
@@ -756,6 +758,7 @@ export function ImmersiveView({
   const [targetPhase, setTargetPhase] = useState<'waiting' | 'loading' | null>(null)
   const targetPending = targetPhase !== null
   const [profileLoading, setProfileLoading] = useState(false)
+  const [buildingsLoading, setBuildingsLoading] = useState(false)
   const [haloProgress, setHaloProgress] = useState<number | null>(null)
   /** First DEM+preview mesh mounted — user may look / walk; upgrades continue. */
   const terrainUnlockedRef = useRef(false)
@@ -1632,6 +1635,8 @@ export function ImmersiveView({
     // Narrow desktop windows also use the phone layout. Keep their renderer unchanged.
     const touchRenderer = window.matchMedia('(pointer: coarse)').matches
     const mobileTerrain = window.matchMedia(OPERATE_PHONE_MQ).matches || touchRenderer
+    // The compact landscape layout also covers laptops with a fine pointer.
+    const compactBuildings = touchRenderer || window.matchMedia('(max-width: 720px)').matches
     const renderer = new THREE.WebGLRenderer({
       antialias: !mobileTerrain || (touchRenderer && sessionMaxPixelRatioRef.current !== 1),
       alpha: false,
@@ -3947,6 +3952,23 @@ export function ImmersiveView({
         },
       })
     }
+    let buildings: ReturnType<typeof createDecorativeBuildings> | undefined
+    let { showBuildings, buildingQuality } = loadAppSettings().immersive
+    const refreshBuildings = () => {
+      if (disposed) return
+      stripSessionRef.current?.refreshTerrain(camera.position)
+      invalidate()
+    }
+    const stopBuildingSettings = watchBuildings(() => {
+      const settings = loadAppSettings().immersive
+      showBuildings = settings.showBuildings
+      buildingQuality = settings.buildingQuality
+      if (!showBuildings) {
+        buildings?.dispose()
+        buildings = undefined
+      }
+      refreshBuildings()
+    })
     const tick = () => {
       if (disposed) return
       // Parked same-spot scene stays mounted but must NOT spin empty RAF —
@@ -4147,6 +4169,15 @@ export function ImmersiveView({
         })
       }
       updateCelestialLayers(captureUtc)
+
+      if (showBuildings && !flatTerrain && activeTerrain?.ready &&
+          !isFlatTerrainHandle(activeTerrain) && groundYAt) {
+        buildings ??= createDecorativeBuildings(scene, refreshBuildings, setBuildingsLoading, compactBuildings)
+        buildings.update(origin, camera.position.x, -camera.position.z, groundYAt, latestSunAltDeg, buildingQuality)
+      } else if (buildings) {
+        buildings.dispose()
+        buildings = undefined
+      }
 
       if (stripWantedRef.current) {
         if (!stripSessionRef.current) {
@@ -4425,6 +4456,8 @@ export function ImmersiveView({
 
     return () => {
       disposed = true
+      stopBuildingSettings()
+      buildings?.dispose()
       clearFocus()
       window.clearTimeout(publishTimer)
       publishViewRef.current = () => {}
@@ -4840,6 +4873,7 @@ export function ImmersiveView({
   const refiningVisible =
     terrainUnlocked && !terrainReady && !loaderVisible && !sceneFailure
   const haloPending = !flatTerrain && localHalo.enabled && haloProgress !== null
+  const showBuildingStatus = buildingsLoading && terrainUnlocked && !loaderVisible && !sceneFailure
   const domeLoading = terrainUnlocked && !loaderVisible && !sceneFailure &&
     (haloPending || (profileLoading && lightPollutionAmount > 0))
   const canFind = active && !!onSkyUtcChange && !timelapsePreviewActive && !stripOpen
@@ -5844,7 +5878,12 @@ export function ImmersiveView({
             {t('immersive.terrain.targetLoading')}
           </span>
         )}
-        {refiningVisible || domeLoading || targetPending ? null : stripOpen ? (
+        {showBuildingStatus && (
+          <span className="immersive__refining" role="status">
+            {t('immersive.terrain.buildingsLoading')}
+          </span>
+        )}
+        {refiningVisible || domeLoading || targetPending || showBuildingStatus ? null : stripOpen ? (
           <>
             <span>
               {t(isPhone ? 'immersive.hint.zoomTouch' : 'immersive.hint.zoom')}

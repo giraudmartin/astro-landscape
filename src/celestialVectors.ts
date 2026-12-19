@@ -115,7 +115,20 @@ export function starGlowMulForFov(fovYDeg: number): number {
   return THREE.MathUtils.clamp(STAR_ZOOM_WIDE_FOV_DEG / fov, 0.3, 1)
 }
 
+// Shared by the stars, their trails and the Milky Way. Evaluate per vertex
+// in world space so the falloff follows the Moon through every projection.
+export const MOON_CONTRAST_GLSL = /* glsl */ `
+  uniform vec4 uMoonContrast;
+  float moonContrast(float sensitivity) {
+    if (uMoonContrast.w <= 0.0) return 1.0;
+    vec3 ray = normalize(mat3(modelMatrix) * position);
+    float d = 1.15 - dot(ray, uMoonContrast.xyz);
+    return d / (d + sensitivity * uMoonContrast.w * (0.38 * d + 2.4));
+  }
+`
+
 export type CelestialVectorLayerHandle = {
+  moonContrast: { value: THREE.Vector4 }
   root: THREE.Group
   points: THREE.Points
   updateGrid: ReturnType<typeof createSkyGrid>['update']
@@ -285,6 +298,7 @@ function createHygStarPoints(
     toneMapped: false,
     uniforms: {
       uSkyLift: skyLiftUniform,
+      uMoonContrast: { value: new THREE.Vector4(0, 1, 0, 0) },
       uStelMode: stelModeUniform,
       uOpacity: { value: 1 },
       uPixelRatio: {
@@ -318,6 +332,7 @@ function createHygStarPoints(
       attribute vec3 aColor;
       uniform float uPixelRatio;
       uniform float uMaxPointSize;
+      ${MOON_CONTRAST_GLSL}
       uniform float uMagLimit;
       uniform float uZoomBoost;
       uniform float uGlow;
@@ -327,7 +342,7 @@ function createHygStarPoints(
       void main() {
         float reveal = smoothstep(uMagLimit + 0.7, uMagLimit - 0.25, aMag);
         vColor = aColor;
-        vBrightness = aBrightness * reveal;
+        vBrightness = aBrightness * reveal * moonContrast(0.18 + 0.35 * smoothstep(0.0, 6.0, aMag));
         // Glow → diffuse weight; max spreads wide, not a hard pâté.
         float g = clamp(uGlow, 0.0, 1.0);
         vHalo = aHalo * (0.25 * g + 0.75 * g * g);
@@ -441,6 +456,7 @@ function createHygStarTrails(
     toneMapped: false,
     uniforms: {
       uSkyLift: skyLiftUniform,
+      uMoonContrast: { value: new THREE.Vector4(0, 1, 0, 0) },
       uStelMode: stelModeUniform,
       uOpacity: { value: 1 },
       uTrailArcRad: { value: 0 },
@@ -459,13 +475,14 @@ function createHygStarTrails(
       attribute float aMag;
       attribute vec3 aColor;
       uniform float uTrailArcRad;
+      ${MOON_CONTRAST_GLSL}
       uniform float uMagLimit;
       varying vec3 vColor;
       varying float vBrightness;
       void main() {
         float reveal = smoothstep(uMagLimit + 0.7, uMagLimit - 0.25, aMag);
         vColor = aColor;
-        vBrightness = aBrightness * reveal;
+        vBrightness = aBrightness * reveal * moonContrast(0.18 + 0.35 * smoothstep(0.0, 6.0, aMag));
         if (vBrightness < 0.03 || uTrailArcRad < 1.0e-5) {
           vStelRay = vec3(0.0, 0.0, -1.0);
           vStelSt = vec2(0.0);
@@ -606,6 +623,8 @@ export function createCelestialVectorLayers(
 
   const starMat = stars.points.material as THREE.ShaderMaterial
   const trailMat = trails.material
+  const moonContrast = starMat.uniforms.uMoonContrast
+  trailMat.uniforms.uMoonContrast = moonContrast
   const figureMat = figures.lines.material as THREE.LineBasicMaterial
   const figureBase = figureMat.opacity
   let starsWanted = false
@@ -634,6 +653,7 @@ export function createCelestialVectorLayers(
 
   return {
     root,
+    moonContrast,
     points: stars.points,
     figures: figures.lines,
     grid: grid.lines,

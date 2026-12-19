@@ -613,10 +613,18 @@ export function createAstroSkyDome(): AstroSkyDome {
         float elevN = clamp(aboveHor / max(1.0 - horSin, 1e-3), 0.0, 1.0);
         float below = smoothstep(horSin + 0.004, horSin - 0.03, v.y);
         vec3 lpRgb = lightPollutionRgb(v, elevN, alt, below);
-        float alignment = max(dot(v, uMoonDir), 0.0);
-        float veil = uMoonStrength * (1.0 - smoothstep(-14.0, -3.0, alt))
-                   * (0.13 + 0.20 * pow(alignment, 3.0) + 0.17 * pow(alignment, 22.0));
-        lpRgb += vec3(0.80, 0.89, 1.0) * veil * (1.0 - below);
+        if (uMoonStrength > 0.0 && alt < -3.0) {
+          // Angular falloff in chord distance: diffuse sky, broad halo, inner glow.
+          float d = max(0.0, 1.0 - dot(v, uMoonDir));
+          float diffuse = 0.065 + 0.035 * (1.0 - elevN);
+          float broad = 0.21 / (1.0 + 5.0 * d);
+          // Half intensity at ~7.7° from the disc, with a gentler central peak.
+          float inner = 0.288 / (1.0 + 110.0 * d);
+          float veil = uMoonStrength * (1.0 - smoothstep(-14.0, -3.0, alt));
+          float low = 1.0 - smoothstep(0.0, 0.36, uMoonDir.y);
+          vec3 tint = mix(vec3(0.80, 0.89, 1.0), vec3(1.0, 0.81, 0.60), low);
+          lpRgb += tint * (diffuse + broad + inner) * veil * (1.0 - below);
+        }
         if (dot(lpRgb, lpRgb) < 1.0e-8) discard;
         gl_FragColor = vec4(lpRgb, 1.0);
       }

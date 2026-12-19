@@ -3149,11 +3149,12 @@ function mixAtlasGlsl(
   }
 }
 
-/**
- * Gentle slope darkening only â never directional (nrm.x / light side).
- * A +X bias made the same night settings look brighter on one side of the
- * view than the other when panning.
- */
+// Terrain normals and the strength-scaled lunar vector share local ENU axes.
+// Keep the original isotropic shading when the Moon is down or disabled.
+const MOON_SLOPE_GLSL = /* glsl */ `
+  diffuseColor.rgb *= 1.0 + vec3(1.65, 1.9, 2.25) * max(dot(nrm, uMoonLight), 0.0);
+`
+
 const ORTHO_SLOPE_SHADE_GLSL = /* glsl */ `
   {
     vec3 nrm = normalize(vOrthoShadeNrm);
@@ -3165,16 +3166,19 @@ const ORTHO_SLOPE_SHADE_GLSL = /* glsl */ `
       shade = mix(shade, 1.0, smoothstep(0.0, 0.08, min(edge.x, edge.y)));
     #endif
     diffuseColor.rgb *= shade;
+    ${MOON_SLOPE_GLSL}
   }
 `
 
 function attachOrthoSlopeShade(material: THREE.Material): void {
   if (material.userData.orthoSlopeShade) return
   material.userData.orthoSlopeShade = true
+  material.userData.moonLight = { value: new THREE.Vector3() }
   const previous = material.onBeforeCompile
   const previousKey = material.customProgramCacheKey?.bind(material)
   material.onBeforeCompile = (shader, renderer) => {
     previous?.call(material, shader, renderer)
+    shader.uniforms.uMoonLight = material.userData.moonLight
     if (shader.fragmentShader.includes('ASTRO_ORTHO_SLOPE_SHADE')) return
     if (!shader.fragmentShader.includes('#include <map_fragment>')) return
     // MeshBasic omits beginnormal_vertex â no objectNormal. Three's program
@@ -3197,6 +3201,7 @@ function attachOrthoSlopeShade(material: THREE.Material): void {
         '#include <common>',
         `#include <common>
          #define ASTRO_ORTHO_SLOPE_SHADE 1
+         uniform vec3 uMoonLight;
          varying vec3 vOrthoShadeNrm;`,
       )
       .replace(
@@ -3604,6 +3609,8 @@ export async function refineTargetTerrain(input: TargetInput) {
   material.userData.isOrthoTerrain = true
   attachOffshoreImageryRepair(material, terrain.baseElevationM)
   attachOrthoSlopeShade(material)
+  // Target patches can arrive between sky updates. Inherit the ring's live light.
+  if (ring.material.userData.moonLight) material.userData.moonLight = ring.material.userData.moonLight
   if (distance < MID_DETAIL_INNER_M + TARGET_RADIUS + 300) {
     // The near disc already owns this area. Never draw the patch over it.
     attachRadiusBandDiscard(material, NEAR_TERRAIN_RADIUS_M - 100, FAR_TERRAIN_RADIUS_M)
@@ -4048,6 +4055,7 @@ async function buildLocalTerrain(
   }
   material.userData.eyeHeight = eyeHeight
   material.userData.eyeXZ = eyeXZ
+  material.userData.moonLight = { value: new THREE.Vector3() }
   material.userData.atlasWeights = atlasWeights
   material.userData.atlasUniforms = atlasUniforms
   material.userData.isOrthoTerrain = true
@@ -4055,6 +4063,7 @@ async function buildLocalTerrain(
   const previousCompile = material.onBeforeCompile
   material.onBeforeCompile = (shader, renderer) => {
     previousCompile?.call(material, shader, renderer)
+    shader.uniforms.uMoonLight = material.userData.moonLight
     shader.uniforms.uEyeY = eyeHeight
     shader.uniforms.uEyeXZ = eyeXZ
     shader.uniforms.uWideMap = atlasUniforms.uWideMap
@@ -4102,11 +4111,10 @@ async function buildLocalTerrain(
            {
              // NEVER dFdx/dFdy hillshade under stereographic warp â screen
              // derivatives explode into black squares / crushed tiles.
-             // Isotropic slope only (no nrm.x) â directional bias made the
-             // same night settings look brighter on one side when panning.
              vec3 nrm = normalize(vAstroNrm);
              float shade = clamp(0.72 + 0.38 * nrm.y, 0.55, 1.08);
              diffuseColor.rgb *= shade;
+             ${MOON_SLOPE_GLSL}
              float groundR = length(vTerrainXZ);
              float closeW = 1.0 - smoothstep(6.0, 160.0, groundR);
              if (closeW > 0.001) {
@@ -4121,6 +4129,7 @@ async function buildLocalTerrain(
           '#include <common>',
           `#include <common>
            #define ASTRO_NESTED_ATLAS 1
+           uniform vec3 uMoonLight;
            varying vec2 vTerrainXZ;
            varying vec3 vAstroPos;
            varying vec3 vAstroNrm;${wide.decl}${midA.decl}${nearA.decl}${ultraA.decl}

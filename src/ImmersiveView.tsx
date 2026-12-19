@@ -2141,12 +2141,14 @@ export function ImmersiveView({
         sunFill.intensity = sunLight.intensity * 0.85
       }
 
+      let groundMoon = cloudMoonStrength * (1 - THREE.MathUtils.smoothstep(alt, -12, -3))
       const weatherLive = weatherAt(utcMs)
       // Dim ground only when volumetric clouds actually cover — not merely when
       // the Météo master switch is on (that made ON≠OFF with no visible clouds).
       if (localHaloSourceRef.current !== 'reference' && weatherWantsVolumePass(weatherLive)) {
         const groundLight = getWeatherGroundLightFactor(weatherLive)
         const { warmth, overcast } = getWeatherGroundSunWarmth(weatherLive)
+        groundMoon *= groundLight
         sunLight.intensity *= groundLight
         sunFill.intensity *= THREE.MathUtils.lerp(1, 0.9, overcast)
         hemi.intensity *= THREE.MathUtils.lerp(1, 0.92, overcast)
@@ -2209,6 +2211,8 @@ export function ImmersiveView({
       // stays sharp, not mud / cream.
       if (landscapeMats.length > 0) {
         for (const mat of landscapeMats) {
+          const moonLight = mat.userData.moonLight
+          if (moonLight) moonLight.value.copy(cloudMoonDirection).multiplyScalar(groundMoon)
           if (mat.userData.isFlatTerrain) {
             // Sky-test stub stays pure black — never inherit day albedo.
             mat.color.setRGB(0, 0, 0)
@@ -4143,9 +4147,9 @@ export function ImmersiveView({
             lpBortle,
             lpAmt,
           ),
-          lightPollutionMilkyWayMul: lightPollutionMilkyWayMul(lpBortle, lpAmt)
-            / (1 + 4 * cloudMoonStrength * skyToggles.atmosphereAmount
-              * (1 - THREE.MathUtils.smoothstep(sunAlt, -14, -3))),
+          lightPollutionMilkyWayMul: lightPollutionMilkyWayMul(lpBortle, lpAmt),
+          moonDirection: cloudMoonDirection,
+          moonStrength: cloudMoonStrength,
           drawingHeight: renderer.domElement.height,
           viewSize: {
             width: host.clientWidth,

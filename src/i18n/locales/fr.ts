@@ -1133,7 +1133,7 @@ export const fr = {
         stars: 'Étoiles',
       },
       moonlight: 'Clair de lune',
-      moonlightTip: 'Éclairage du ciel et des nuages par la Lune',
+      moonlightTip: 'Éclairage du relief, du ciel et des nuages par la Lune',
       trajectories: 'Trajectoires Lune / Soleil',
       trajectoriesTip: 'Arcs du jour civil pour la Lune et le Soleil',
       atmosphere: 'Atmosphère',

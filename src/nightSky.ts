@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { Observer, Rotation_EQJ_HOR } from 'astronomy-engine'
 import { CELESTIAL_SKY_DISTANCE_M } from './celestialRender'
-import { createCelestialVectorLayers } from './celestialVectors'
+import { createCelestialVectorLayers, MOON_CONTRAST_GLSL } from './celestialVectors'
 import {
   createConstellationHtmlLabels,
   type ConstellationAltAz,
@@ -116,6 +116,8 @@ export type NightSkyHandle = {
     elevationM: number
     sunAltitudeDeg: number
     camera: THREE.PerspectiveCamera
+    moonDirection?: THREE.Vector3
+    moonStrength?: number
     showMilkyWay?: boolean
     /** Session grade from the VL settings card. */
     milkyWayNebLook?: MilkyWayNebLook
@@ -246,6 +248,13 @@ export function createNightSky(opts?: {
 
   const milkyShaderHook = (material: THREE.MeshBasicMaterial) => {
     material.onBeforeCompile = (shader) => {
+      shader.uniforms.uMoonContrast = vectorLayers.moonContrast
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+          ${MOON_CONTRAST_GLSL}
+          varying float vMoonContrast;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vMoonContrast = moonContrast(1.0);`)
       shader.uniforms.uMilkyWayExposure = exposureUniform
       shader.uniforms.uMilkyWayAmount = milkyWayAmountUniform
       shader.uniforms.uMwGradeOn = mwGradeOnUniform
@@ -258,6 +267,7 @@ export function createNightSky(opts?: {
           '#include <common>',
           /* glsl */ `
             #include <common>
+            varying float vMoonContrast;
             uniform float uMilkyWayExposure;
             uniform float uMilkyWayAmount;
             uniform float uMwGradeOn;
@@ -270,7 +280,8 @@ export function createNightSky(opts?: {
           '#include <map_fragment>',
           /* glsl */ `
             #include <map_fragment>
-            // Exposure only; thinness = material opacity.
+            // Fade only the additive tiles, leaving the background veil stable.
+            diffuseColor.a *= vMoonContrast;
             diffuseColor.rgb *= uMilkyWayAmount;
             diffuseColor.rgb *= uMilkyWayExposure;
 
@@ -287,7 +298,7 @@ export function createNightSky(opts?: {
           `,
         )
     }
-    material.customProgramCacheKey = () => 'astro-milky-way-v9'
+    material.customProgramCacheKey = () => 'astro-milky-way-v10'
     material.depthWrite = false
     material.needsUpdate = true
     attachStelProjector(material, { refractSky: true })
@@ -356,6 +367,8 @@ export function createNightSky(opts?: {
       elevationM,
       sunAltitudeDeg,
       camera,
+      moonDirection,
+      moonStrength = 0,
       showMilkyWay = true,
       milkyWayNebLook = DEFAULT_MILKY_WAY_NEB_LOOK,
       showAtmosphere = true,
@@ -404,6 +417,13 @@ export function createNightSky(opts?: {
           : showAtmosphere
             ? 1
             : 0
+
+      const contrast = vectorLayers.moonContrast.value
+      contrast.w = 0
+      if (moonDirection && moonStrength > 0) {
+        const dark = 1 - THREE.MathUtils.smoothstep(sunAltitudeDeg, -14, -3)
+        contrast.set(moonDirection.x, moonDirection.y, moonDirection.z, moonStrength * atmoAmt * dark)
+      }
 
       // Never let the field collapse to invisible under residual twilight.
       const layerOpacity = Math.max(deepNight, nightOn ? 0.75 : 0)

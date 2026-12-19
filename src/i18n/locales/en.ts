@@ -1122,7 +1122,7 @@ export const en = {
         stars: 'Stars',
       },
       moonlight: 'Moonlight',
-      moonlightTip: 'Lighting of the sky and clouds by the Moon',
+      moonlightTip: 'Moonlight on the terrain, sky and clouds',
       trajectories: 'Moon / Sun trajectories',
       trajectoriesTip: 'Civil-day arcs for the Moon and the Sun',
       atmosphere: 'Atmosphere',

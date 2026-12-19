@@ -58,7 +58,8 @@ try {
       const sky = createAstroSkyDome()
       const night = createNightSky({ mobile: width < 500 })
       scene.add(sky.mesh, sky.zodiacalMesh, night.root)
-      const update = showMilkyWay => night.update({
+      const update = (showMilkyWay, moonDirection) => night.update({
+        moonDirection, moonStrength: moonDirection ? 1 : 0,
         camera, showMilkyWay, utcMs: Date.UTC(2026, 11, 10, 23, 41),
         lat: 30, lon: 0, elevationM: 567, sunAltitudeDeg: -25, drawingHeight: height,
       })
@@ -68,8 +69,8 @@ try {
         await new Promise(resolve => setTimeout(resolve, 50))
       }
       const gl = renderer.getContext()
-      function render(visible, airglowAmount, zodiacalAmount, profile = window.autoGlow) {
-        update(visible)
+      function render(visible, airglowAmount, zodiacalAmount, profile = window.autoGlow, moonDirection) {
+        update(visible, moonDirection)
         updateAstroSkyDome(sky, {
           sunAltitudeDeg: -25, sunDirection: new THREE.Vector3(0, -0.423, -0.906),
           eyeElevationMslM: 567, eclipticPole: new THREE.Vector3(1, 0, 0),
@@ -100,7 +101,23 @@ try {
         if (visible === 'before') render(true, 0.2, 0, { airglowHue: 0.38, airglowWaves: 0.55 })
         else render(visible, window.autoGlow.amount, 0)
       }
-      return { galaxy, airglow: check(window.autoGlow.amount, 0), zodiacal: check(0, 0.45) }
+      // Isolate the additive Milky Way tiles from stars and the sky veil.
+      // Move the Moon across the zenith, sampling the same right-hand sky patch.
+      const band = x => {
+        const dir = new THREE.Vector3(x, 0.5, 0).normalize()
+        const a = render(false, 0, 0, undefined, dir)
+        const b = render(true, 0, 0, undefined, dir)
+        let sum = 0
+        for (let y = Math.floor(height * 0.35); y < height * 0.65; y++) {
+          for (let col = Math.floor(width * 0.75); col < width; col++) {
+            const i = (y * width + col) * 4 + 1
+            sum += b[i] - a[i]
+          }
+        }
+        return sum
+      }
+      return { galaxy, nearMoon: band(1), farMoon: band(-1),
+        airglow: check(window.autoGlow.amount, 0), zodiacal: check(0, 0.45) }
     }, { width, height })
     console.log(width, metrics, errors)
     for (const visible of ['before', true, false]) {
@@ -109,6 +126,7 @@ try {
     }
     assert.deepEqual(errors, [])
     assert.ok(metrics.galaxy > 0)
+    assert.ok(metrics.farMoon > metrics.nearMoon && metrics.nearMoon > 0)
     for (const glow of [metrics.airglow, metrics.zodiacal]) {
       assert.ok(glow.signal > 0 && glow.relativeError < 0.01)
     }

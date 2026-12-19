@@ -104,6 +104,7 @@ export function SpotOverlay({ map, result, active, pollution, picking, onSection
   const highlight = useRef<SVGPathElement>(null)
   const strips = useRef<SVGGElement>(null)
   const blur = useRef<SVGFEGaussianBlurElement>(null)
+  const [allowRidge, setAllowRidge] = useState(true)
   const [hovered, setHover] = useState<{ section: number; result: Geometry }>()
   const hover = hovered?.result === result ? hovered.section : undefined
   const [choice, select] = useState<{ section: number; result: Geometry } | undefined>(() => {
@@ -137,7 +138,7 @@ export function SpotOverlay({ map, result, active, pollution, picking, onSection
     const sample = getImmersiveCommands()?.spotTerrain?.()
     if (!view || !sample) return
     const score = spotScorer({ lat: view.regionLat, lon: view.regionLon }, target, preview,
-      eye, box, sample, (lat, lon, alt) => objectHorizontalAt(object, lat, lon, alt, utc))
+      eye, box, sample, (lat, lon, alt) => objectHorizontalAt(object, lat, lon, alt, utc), allowRidge)
     const grid = sectionGrid(section, box.tolerance)
     return analyzeSection(grid, clipScore(preview, grid, score), next => {
       if (next.done < next.scores.length) update({ choice, heat: next })
@@ -146,7 +147,7 @@ export function SpotOverlay({ map, result, active, pollution, picking, onSection
         update(undefined)
       }
     })
-  }, [choice, section, target, preview, eye, box, object, utc, result, finished])
+  }, [choice, section, target, preview, eye, box, object, utc, result, finished, allowRidge])
 
   useEffect(() => {
     if (section === undefined) return
@@ -244,6 +245,7 @@ export function SpotOverlay({ map, result, active, pollution, picking, onSection
   }, [map, enabled, section, result, first, picking])
 
   const status = (h: Heat) => {
+    if (h.ridgeCount) return t(h.ridgeCount === h.valid ? 'findSpot.ridgeOnly' : 'findSpot.ridgeMixed')
     if (h.valid) return t('findSpot.visible')
     if (h.missing) return t('findSpot.uncheckedArea')
     if (h.blockedTarget && !h.blockedSky) return t('findSpot.targetBlocked')
@@ -319,6 +321,14 @@ export function SpotOverlay({ map, result, active, pollution, picking, onSection
           <button onClick={() => { select(undefined); update(undefined) }}>{t('findSpot.cancel')}</button>
         </>}
         <div className="spot-key">
+          <label className="spot-ridge">
+            <input type="checkbox" checked={allowRidge} onChange={event => {
+              setAllowRidge(event.target.checked)
+              save(undefined)
+              update(undefined)
+            }} />
+            {t('findSpot.allowRidge')}
+          </label>
           <strong>{t('findSpot.legend')}</strong>
           <div className="spot-scale">
             <div />

@@ -52,6 +52,18 @@ describe('section visibility', () => {
     expect(check(3300)).toBeGreaterThan(0)
   })
 
+  it('scores the apparent crest only near the pin and still checks the sky', () => {
+    const check = (gap: number, height: number, altitudeDeg = 9, vertical = 1) =>
+      spotScorer(site, site, preview, 1.7, { ...box, vertical },
+        (_, n) => Math.abs(n) < 1 ? 2400 : Math.abs(n + gap) < 4 ? height : 230,
+        () => ({ azimuthDeg: 0, altitudeDeg }), true)(15500, 0)
+    // The crest appears at 8.2°, about 0.2° above the desired position.
+    expect(check(180, 2460)).toEqual({ ridgeScore: 7 })
+    expect(check(350, 2460)).toBe(targetBlocked)
+    expect(check(180, 2700)).toBe(skyBlocked)
+    expect(check(180, 2460, 9, 0.15)).toBe(0)
+  })
+
   it('keeps obstruction counts separate from heatmap intensities', () => {
     const queue: IdleRequestCallback[] = []
     vi.stubGlobal('window', {

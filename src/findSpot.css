@@ -41,6 +41,8 @@
   background: linear-gradient(90deg, #5cffb82b, #5cffb8e0);
 }
 .spot-key > span { display: flex; align-items: center; gap: 8px; }
+.alignment .spot-ridge { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.alignment .spot-ridge input { width: auto; height: auto; accent-color: var(--ui-accent); }
 .spot-key > span::before {
   content: '';
   width: 20px;

@@ -1495,7 +1495,7 @@ export default function App() {
     lon: number
     km: number
   } | null>(null)
-  const onDockPlaceRequest = useCallback(
+  const onTripodPlaceRequest = useCallback(
     (lat: number, lon: number, distanceFromRegionM: number) => {
       const nearRadiusM = getImmersiveView()?.nearRadiusM ?? Infinity
       if (distanceFromRegionM > nearRadiusM) {
@@ -1789,7 +1789,7 @@ export default function App() {
           skipOnboardingIntro={shareLink != null}
           docked={dockLayout}
           onDockExpandRequest={onDockExpandRequest}
-          onDockPlaceRequest={onDockPlaceRequest}
+          onDockPlaceRequest={onTripodPlaceRequest}
           dockSky={dockSky}
           onMapChange={setAlignmentMap}
           dockActivePersonalSpotId={tripodSavedSpot?.id ?? null}
@@ -1835,6 +1835,7 @@ export default function App() {
         >
           <ImmersiveView
             active={immersive}
+            onTripodPlaceRequest={onTripodPlaceRequest}
             lat={spot.lat}
             lon={spot.lon}
             groundElevationM={spot.heightM}

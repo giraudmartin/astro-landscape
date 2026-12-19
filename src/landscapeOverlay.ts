@@ -22,6 +22,7 @@ export function createLandscapeOverlay(
     detail?: { east: number; north: number } },
   getStrip: () => PanoStripView | null,
   skyObserver: () => GroundPoint & { elevationM: number; utcMs: number },
+  onTripodPlaceRequest: (lat: number, lon: number, distanceFromRegionM: number) => void,
 ) {
   const layer = document.createElement('div')
   layer.className = 'celestial-sky-marker-layer'
@@ -63,7 +64,13 @@ export function createLandscapeOverlay(
     const hit = ground && pickLandscape(camera.position, dir, ground, radius, detail)
     const point = hit ? siteAt(hit.x, hit.z) : null
     if (point || dir.y < 0) {
-      openLandscapeMenu({ x, y, point, scenePick: { origin, eye: camera.position.clone(), dir } })
+      openLandscapeMenu({
+        x, y, point, scenePick: { origin, eye: camera.position.clone(), dir },
+        // Hit coordinates are relative to the loaded region, even after walking.
+        moveTripod: point && hit
+          ? () => onTripodPlaceRequest(point.lat, point.lon, Math.hypot(hit.x, hit.z))
+          : undefined,
+      })
       return
     }
     const offset = rayAt(x + 16, y) ?? rayAt(x - 16, y)

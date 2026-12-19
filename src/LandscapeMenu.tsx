@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from './i18n'
-import { CalendarIcon, CameraBodyIcon, CompactCloseIcon, FrameLockIcon, FramingsFocusIcon } from './psIcons'
+import { CalendarIcon, CompactCloseIcon, FrameLockIcon, FramingsFocusIcon } from './psIcons'
 import { celestialObjectDisplayName, loadCelestialCatalog, SOLAR_SYSTEM_OBJECTS, type CelestialObject } from './celestialObjects'
 import { nearbyObjects, pickedSkyPoint } from './celestialObjects/skyPick'
 import { useMatchMedia } from './useMatchMedia'
@@ -105,7 +105,12 @@ export function LandscapeMenu({ onFind, onSelectSky }: {
         </svg>,
         t(current ? 'landscape.replace' : 'landscape.place'), () =>
           setLandscapeTarget({ ...point, scenePick: menu.scenePick, locked: current?.locked ?? false }))}
-      {moveTripod && action(<CameraBodyIcon size={18} />, t('landscape.move'), moveTripod)}
+      {moveTripod && action(
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 10c0 5-5.5 10-7.4 11.7a.9.9 0 0 1-1.2 0C9.5 20 4 15 4 10a8 8 0 1 1 16 0Z" />
+          <circle cx="12" cy="10" r="3" />
+        </svg>,
+        t('landscape.move'), moveTripod)}
       {current && menu.existing && action(<FrameLockIcon size={18} open={current.locked} />,
         t(current.locked ? 'landscape.unlock' : 'landscape.lock'),
         () => setLandscapeTarget({ ...current, locked: !current.locked }), current.locked ? 'is-locked' : '')}

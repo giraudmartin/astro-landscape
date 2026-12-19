@@ -79,7 +79,7 @@ export const en = {
     point: 'Terrain point',
     place: 'Set landscape target',
     replace: 'Move landscape target',
-    move: 'Move marker here',
+    move: 'Move here',
     lock: 'Lock view on landscape target',
     unlock: 'Unlock view',
     clear: 'Clear landscape target',

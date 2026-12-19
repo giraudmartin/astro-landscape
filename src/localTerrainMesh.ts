@@ -2059,8 +2059,9 @@ export async function createAdaptiveRefine(
       patchMesh.geometry = g
       old.dispose()
     }
-    // A new buffer uploads whole on first draw; no ranges needed.
-    patchFresh = true
+    // Only a resize during a split guarantees a fresh GPU buffer. Three can
+    // upload the initial empty patch before the first adapt() (e.g. during a pan).
+    patchFresh = triCount > baseTris
     patchKills.length = 0
   }
 
@@ -2253,6 +2254,34 @@ export async function createAdaptiveRefine(
       cellIds.sort((a, b) => cellDistance2(a) - cellDistance2(b))
     }
 
+    // Walking restarts the scan. A coarse face near the eye can span the
+    // projection pole before the usual 128-candidate scan reaches it.
+    const queueForeground = (id: number) => {
+      if (!alive[id] || seen[id] === scanGen) return
+      const dx = cenX[id]! - ex
+      const dz = cenZ[id]! - ez
+      const edge = maxEdge[id]!
+      if (edge * edge < 0.42 || dx * dx + dz * dz > 4 * edge * edge) return
+      const o = 3 * id
+      const a = rel(indexBuf[o]!, ex, ey, ez)
+      const b = rel(indexBuf[o + 1]!, ex, ey, ez)
+      const c = rel(indexBuf[o + 2]!, ex, ey, ez)
+      const cos = Math.min(edgeCos(...a, ...b), edgeCos(...b, ...c), edgeCos(...c, ...a))
+      if (cos >= 0.85) return
+      seen[id] = scanGen
+      candIds.push(id)
+      candCos.push(cos)
+      return candIds.length - 1
+    }
+    if (moved) {
+      const cell = (v: number) => clampCell(Math.floor((v - gridOrigin) / ADAPT_CELL_M))
+      for (let j = cell(ez - 4); j <= cell(ez + 4); j++) {
+        for (let i = cell(ex - 4); i <= cell(ex + 4); i++) {
+          for (const id of buckets[j * gridN + i]!) queueForeground(id)
+        }
+      }
+    }
+
     while (cellCursor < cellIds.length && candIds.length < 128 && performance.now() < scanDeadline) {
       const bucket = buckets[cellIds[cellCursor]!]!
       const limit = bucket.length
@@ -2306,6 +2335,9 @@ export async function createAdaptiveRefine(
 
     const order = candIds.map((_, index) => index)
     order.sort((p, q) => candCos[p]! - candCos[q]!)
+    // Revisit oversized children before moving on to distant detail. Otherwise
+    // the eye can cross a coarse face before the next bucket scan reaches it.
+    let k = 0
     const budget = Math.min(64, maxVerts - vertCount, maxTris - triCount)
     const failed = new Set<number>()
     let added = 0
@@ -2365,6 +2397,12 @@ export async function createAdaptiveRefine(
       patchIdx[slot * 3] = patchVert(a)
       patchIdx[slot * 3 + 1] = patchVert(b)
       patchIdx[slot * 3 + 2] = patchVert(c)
+      const candidate = queueForeground(id)
+      if (candidate !== undefined) {
+        let at = k
+        while (at < order.length && candCos[order[at]!]! < candCos[candidate]!) at++
+        order.splice(at, 0, candidate)
+      }
     }
 
     const kill = (id: number) => {
@@ -2387,9 +2425,9 @@ export async function createAdaptiveRefine(
       }
     }
 
-    for (let k = 0; k < order.length && added < budget; k += 1) {
+    while (k < order.length && added < budget) {
       if (k > 0 && performance.now() >= splitDeadline) break
-      const id = candIds[order[k]!]!
+      const id = candIds[order[k++]!]!
       if (alive[id] === 0) continue
       const o = id * 3
       const a = indexBuf[o]!

@@ -17,7 +17,8 @@ export type RenderDiagSettings = {
 
 export const RENDER_DIAG_DEFAULTS: RenderDiagSettings = {
   frustumCulling: false,
-  cameraNearM: 0.5,
+  // Foreground terrain can rise to 0.35 m below the eye. Allow for oblique rays.
+  cameraNearM: 0.1,
   cameraFarM: 450_000,
   terrainWireframe: false,
   showTerrainNear: true,

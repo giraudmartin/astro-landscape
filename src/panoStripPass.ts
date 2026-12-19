@@ -13,6 +13,7 @@ import { PANO_STRIP_BOT_DEG, PANO_STRIP_SPAN_DEG, PANO_STRIP_TOP_DEG } from './p
  * This file does not change that shader.
  */
 import * as THREE from 'three'
+import { RENDER_DIAG_DEFAULTS } from './renderDiagnostic'
 import {
   sliceSampleUv,
   type PanoStripJob,
@@ -204,7 +205,9 @@ export function createPanoStripPass(
   const bufferSize = new THREE.Vector2()
   const viewport = new THREE.Vector4()
 
-  const sliceCam = new THREE.PerspectiveCamera(40, 1, 0.5, 450_000)
+  const sliceCam = new THREE.PerspectiveCamera(
+    40, 1, RENDER_DIAG_DEFAULTS.cameraNearM, RENDER_DIAG_DEFAULTS.cameraFarM,
+  )
   const uniforms = {
     gridRegion: { value: new THREE.Vector4(0, PANO_STRIP_BOT_DEG, 360, PANO_STRIP_SPAN_DEG) },
     uSlice: { value: sliceTexture },

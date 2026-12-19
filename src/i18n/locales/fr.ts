@@ -81,7 +81,7 @@ export const fr = {
     point: 'Point sur le terrain',
     place: 'Placer la cible terrestre',
     replace: 'Déplacer la cible terrestre',
-    move: 'Déplacer le marqueur ici',
+    move: 'Se déplacer ici',
     lock: 'Viser la cible terrestre en continu',
     unlock: 'Libérer la vue',
     clear: 'Retirer la cible terrestre',

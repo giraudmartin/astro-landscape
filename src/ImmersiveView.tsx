@@ -79,6 +79,7 @@ import {
 } from './terrainQuality'
 import {
   createRenderDiagLive,
+  RENDER_DIAG_DEFAULTS,
   type RenderDiagLive,
 } from './renderDiagnostic'
 import { shuffleAstroLoaderTips } from './astroLoaderTips'
@@ -352,6 +353,7 @@ type ImmersiveViewProps = {
   selectedCelestial: CelestialObject | null
   onSelectCelestial: (object: CelestialObject | null) => void
   onExit: () => void
+  onTripodPlaceRequest: (lat: number, lon: number, distanceFromRegionM: number) => void
   /** True once full terrain LOD is ready (timeline can show). */
   onTerrainReadyChange?: (ready: boolean) => void
   /** So App can hide the timeline dock while playback mode is active. */
@@ -455,6 +457,7 @@ export function ImmersiveView({
   selectedCelestial,
   onSelectCelestial,
   onExit,
+  onTripodPlaceRequest,
   onTerrainReadyChange,
   onTimelapsePreviewPlayingChange,
   onMovePadOpenChange,
@@ -1685,7 +1688,9 @@ export function ImmersiveView({
     let stageFov = stageVfovInitRef.current
     // Past celestial shell (~330 km) + sky dome (~360 km).
     // Near plane 0.5 m — eye sits at ~7 m; tighter near improves depth even with log buffer.
-    const camera = new THREE.PerspectiveCamera(stageFov, 1, 0.5, 450_000)
+    const camera = new THREE.PerspectiveCamera(
+      stageFov, 1, RENDER_DIAG_DEFAULTS.cameraNearM, RENDER_DIAG_DEFAULTS.cameraFarM,
+    )
     camera.position.set(0, eyeHeightRef.current, 0)
     const stereoPass = createStereoCubemapPass()
     let terrainNearObj: THREE.Object3D | null = null
@@ -2616,6 +2621,7 @@ export function ImmersiveView({
         elevationM: eyeGroundElevMsl + eyeHeightRef.current,
         utcMs: latestSkyUtc,
       }),
+      onTripodPlaceRequest,
     )
     const stopLandscape = subscribeLandscapeTarget(() => {
       if (!getLandscapeTarget()?.locked) return

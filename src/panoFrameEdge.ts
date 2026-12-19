@@ -1,4 +1,4 @@
-import { projectSky, projections } from './panoProjection'
+import { projectSky, isCyclic } from './panoProjection'
 import type { PanoStripView } from './panoStripView'
 
 type Direction = { x: number; y: number; z: number }
@@ -12,9 +12,9 @@ export function projectFrameEdge(a: Direction, b: Direction, view: PanoStripView
     const p = projectSky(view, width, height, Math.atan2(x, -z) * 180 / Math.PI, alt)
     return { ...p, alt, visible: p.visible && p.x >= -1 && p.x <= width + 1 && p.y >= -1 && p.y <= height + 1 }
   }
-  const nearPole = Math.max(sample(0).alt, sample(0.5).alt, sample(1).alt) > 65
+  const nearPole = [0, 0.5, 1].some(t => Math.abs(sample(t).latitude) > 65)
   const steps = nearPole ? 128 : 40
-  const seam = projections.indexOf(view.projection) < 3 ? 180 * view.pxPerDeg : Infinity
+  const seam = isCyclic(view.projection) ? 180 * view.pxPerDeg : Infinity
   const runs: Point[][] = []
   let current: Point[] | null = null
   type Sample = ReturnType<typeof sample>

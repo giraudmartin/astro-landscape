@@ -12,7 +12,7 @@ const projection = /* glsl */ `
   uniform vec2 viewport;
   ${projectionGLSL}
   ${SKY_LIFT_GLSL}
-  uniform float mode, originShift;
+  uniform float mode, originShift, reviewOffsetX;
   uniform float pxPerRad, centerAz, centerTan, turn;
   const float TAU = 6.28318530718;
   float wrapped(float a) { return mod(a + TAU * 0.5, TAU) - TAU * 0.5; }
@@ -29,7 +29,7 @@ const projection = /* glsl */ `
     return mode == 3.0 && cos(a.y)*cos(a.x)*cos(centerTan) + sin(a.y)*sin(centerTan) <= 0.000001;
   }
   vec2 screen(vec2 a) {
-    return pxPerRad * vec2(forward(mode,a.x,a.y,centerTan,true) + turn * TAU, forward(mode,a.x,a.y,centerTan,false)) - vec2(0.0, originShift * viewport.y);
+    return pxPerRad * vec2(forward(mode,a.x,a.y,centerTan,true) + turn * TAU, forward(mode,a.x,a.y,centerTan,false)) - vec2(-reviewOffsetX * viewport.x, originShift * viewport.y);
   }
 `
 
@@ -38,7 +38,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
   const uniforms = {
     rotation: { value: new THREE.Matrix3() }, viewport: { value: new THREE.Vector2() },
     pxPerRad: { value: 1 }, centerAz: { value: 0 }, centerTan: { value: 0 },
-    mode: { value: 0 }, originShift: { value: 0 }, turn: { value: 0 }, dpr: { value: 1 },
+    mode: { value: 0 }, originShift: { value: 0 }, reviewOffsetX: { value: 0 }, turn: { value: 0 }, dpr: { value: 1 },
   }
   const rotation = new THREE.Matrix4()
   const scene = new THREE.Scene()
@@ -118,7 +118,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
           #endif
           vec2 first = cylinder(a), last = cylinder(b);
           vec2 delta = screen(last) - screen(first);
-          if (mode < 3.0) delta.x = pxPerRad * wrapped(last.x-first.x);
+          if (mode < 3.0 || mode >= 6.0) delta.x = pxPerRad * wrapped(delta.x / pxPerRad);
           vec2 normal = vec2(-delta.y, delta.x) / max(length(delta), 0.001);
           edge = position.y;
           vec2 xy = screen(first) + position.x * delta + normal * edge;
@@ -147,9 +147,10 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
   }))
   return {
     render(renderer: THREE.WebGLRenderer, view: PanoStripView, width: number, height: number) {
+      const clean = view.reviewOffsetX != null
       stars.visible = source.points.visible
-      figures.visible = source.figures.visible
-      trails.visible = source.trails.visible
+      figures.visible = !clean && source.figures.visible
+      trails.visible = !clean && source.trails.visible
       for (const overlay of overlays) {
         const { path } = overlay
         if (overlay.geometry !== path.geometry) {
@@ -159,7 +160,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
           overlay.mesh = lines(path, false, path !== source.grid)
           overlay.geometry = path.geometry
         }
-        overlay.mesh.visible = path.visible
+        overlay.mesh.visible = !clean && path.visible
         overlay.mesh.material.uniforms.opacity.value = (path.material as THREE.LineBasicMaterial).opacity
       }
       if (!stars.visible && !figures.visible && !trails.visible && !paths.some(path => path.visible)) return
@@ -172,8 +173,9 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
       uniforms.centerTan.value = view.centerTan
       uniforms.dpr.value = renderer.getPixelRatio()
       uniforms.originShift.value = view.originShift
+      uniforms.reviewOffsetX.value = view.reviewOffsetX ?? 0
       uniforms.mode.value = projections.indexOf(view.projection)
-      for (const turn of uniforms.mode.value < 3 ? [-1, 0, 1] : [0]) {
+      for (const turn of uniforms.mode.value < 3 || uniforms.mode.value >= 6 ? [-1, 0, 1] : [0]) {
         uniforms.turn.value = turn
         starMaterial.uniformsNeedUpdate = true
         figures.material.uniformsNeedUpdate = true

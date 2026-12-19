@@ -18,6 +18,10 @@ export function forward(mode: number, lon: number, lat: number, center: number, 
   const north = Math.cos(lat) * Math.cos(lon)
   const up = Math.sin(lat) * Math.cos(center) - north * Math.sin(center)
   const depth = north * Math.cos(center) + Math.sin(lat) * Math.sin(center)
+  if (mode >= 6.0) {
+    const latitude = Math.atan2(up, Math.sqrt(side * side + depth * depth))
+    return horizontal ? Math.atan2(side, depth) : planeHeight(mode - 6.0, latitude)
+  }
   if (mode === 3.0) return (horizontal ? side : up) / Math.max(0.000001, depth)
   if (mode === 4.0) {
     const radius = Math.sqrt(side * side + depth * depth)
@@ -31,6 +35,12 @@ export function stripInverse(mode: number, x: number, y: number, center: number,
   let side = x
   let up = y
   let depth = 1.0
+  if (mode >= 6.0) {
+    const latitude = sphereHeight(mode - 6.0, y)
+    side = Math.cos(latitude) * Math.sin(x)
+    depth = Math.cos(latitude) * Math.cos(x)
+    up = Math.sin(latitude)
+  }
   if (mode === 4.0) {
     const lon = 2.0 * Math.atan(x / 2.0)
     side = Math.sin(lon)

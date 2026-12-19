@@ -127,15 +127,17 @@ uniform sampler2D uMaster, detailMap;
 uniform vec4 detailRegion;
 uniform float uCenterAz;
 uniform float uSpan;
-uniform float mode, center, aspect, topAlt, botAlt, masterBot, masterSpan, originShift;
+uniform float mode, center, aspect, topAlt, botAlt, masterBot, masterSpan, originShift, reviewOffsetX;
 varying vec2 vUv;
 ${projectionGLSL}
 void main() {
   vec2 plane = (vUv - 0.5) * vec2(uSpan, uSpan / aspect);
+  plane.x -= reviewOffsetX * uSpan;
   plane.y += originShift * uSpan / aspect;
   float az = stripInverse(mode, plane.x, plane.y, center, true);
   float altDeg = stripInverse(mode, plane.x, plane.y, center, false) * 57.295779513;
-  if ((mode < 3.0 && abs(plane.x) > 3.141592654) || altDeg < botAlt || altDeg > topAlt) {
+  float latitude = mode >= 6.0 ? sphereHeight(mode - 6.0, plane.y) * 57.295779513 : altDeg;
+  if (((mode < 3.0 || mode >= 6.0) && abs(plane.x) > 3.141592654) || latitude < botAlt || latitude > topAlt) {
     gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
     gl_FragDepth = 0.0;
     return;
@@ -253,7 +255,7 @@ export function createPanoStripPass(
     mode: { value: 0 }, center: { value: 0 }, aspect: { value: 1 },
     topAlt: { value: 80 }, botAlt: { value: -80 },
     masterBot: { value: PANO_STRIP_BOT_DEG }, masterSpan: { value: PANO_STRIP_SPAN_DEG },
-    originShift: { value: 0 },
+    originShift: { value: 0 }, reviewOffsetX: { value: 0 },
   }
   const presentMat = new THREE.ShaderMaterial({
     uniforms: presentUniforms,
@@ -397,6 +399,7 @@ export function createPanoStripPass(
       presentUniforms.uCenterAz.value = view.centerAzDeg * D2R
       presentUniforms.uSpan.value = viewportW / view.pxPerDeg * D2R
       presentUniforms.originShift.value = view.originShift
+      presentUniforms.reviewOffsetX.value = view.reviewOffsetX ?? 0
       presentUniforms.mode.value = projections.indexOf(view.projection)
       presentUniforms.center.value = view.centerTan
       presentUniforms.aspect.value = viewportW / viewportH

@@ -1,4 +1,3 @@
-import type { StripProjection } from './panoProjection'
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   SENSOR_FORMAT_SHORT,
@@ -9,6 +8,7 @@ import {
   type ViewfinderFrameMode,
   type ViewfinderOrientation,
 } from './lensFov'
+import { compositionGrids } from './panoComposition'
 import { type PanoramaPlan } from './panorama'
 import {
   CameraBodyIcon,
@@ -61,10 +61,8 @@ type ViewfinderCaptureCapsuleProps = {
   onFrameRollChange: (deg: number) => void
   onSensorFormatChange: (format: SensorFormat) => void
   onFrameModeChange: (mode: ViewfinderFrameMode) => void
-  stripProjection: StripProjection
-  onStripProjection: (p: StripProjection) => void
-  stripOpen: boolean
-  onStripChange: (open: boolean) => void
+  onDraw: () => void
+  onReview: () => void
   onPanoramaChange: (next: PanoramaPlan) => void
   onTimelapseChange: (next: TimelapsePlan) => void
   onStartTimelapsePreview: () => void
@@ -81,9 +79,8 @@ type ViewfinderCaptureCapsuleProps = {
  * LED · camera summary · Libre/Photo/Pano · Timelapse.
  */
 export function ViewfinderCaptureCapsule({
-  stripProjection, onStripProjection,
-  stripOpen,
-  onStripChange,
+  onDraw,
+  onReview,
   focalMm,
   orientation,
   frameRollDeg,
@@ -184,7 +181,11 @@ export function ViewfinderCaptureCapsule({
       window.removeEventListener(OPEN_TIMELAPSE_SETTINGS_EVENT, openFromHud)
   }, [onFrameModeChange, compact])
 
-  const summary = `${Math.round(focalMm)} mm · ${SENSOR_FORMAT_SHORT[sensorFormat]} · ${
+  const composition = frameMode==='pano' ? panorama.editor?.composition : undefined
+  const lens = composition
+    ? [...new Set(compositionGrids(composition).map(g=>g.focal))].join(' / ')
+    : Math.round(focalMm)
+  const summary = `${lens} mm · ${SENSOR_FORMAT_SHORT[sensorFormat]} · ${
     orientation === 'landscape' ? t('common.landscape') : t('common.portrait')
   }`
 
@@ -201,6 +202,11 @@ export function ViewfinderCaptureCapsule({
     if (compact && !barExpanded) {
       setBarExpanded(true)
       setSettingsPanel(null)
+      return
+    }
+    if (composition) {
+      collapseChrome()
+      onReview()
       return
     }
     if (compact && barExpanded) {
@@ -246,7 +252,7 @@ export function ViewfinderCaptureCapsule({
 
   const lensSummary = (
     <span className="vf-capture-capsule__lens">
-      <b>{Math.round(focalMm)} mm</b>
+      <b>{lens} mm</b>
       <span className="vf-capture-capsule__dot" aria-hidden="true">
         ·
       </span>
@@ -267,7 +273,7 @@ export function ViewfinderCaptureCapsule({
     </span>
   )
 
-  const cameraSettingsTitle = t('viewfinder.capture.cameraSettings', {
+  const cameraSettingsTitle = composition ? t('viewfinder.pano.analysis.open') : t('viewfinder.capture.cameraSettings', {
     summary,
   })
 
@@ -418,10 +424,9 @@ export function ViewfinderCaptureCapsule({
       />
 
       <ViewfinderPanoramaPanel
+        onDraw={()=>{collapseChrome();onDraw()}}
+        onReview={()=>{collapseChrome();onReview()}}
         hideToggle
-        stripProjection={stripProjection} onStripProjection={onStripProjection}
-        stripOpen={stripOpen}
-        onStripChange={onStripChange}
         open={frameMode === 'pano' && settingsPanel === 'pano'}
         onOpenChange={onPanelOpenChange('pano')}
         plan={panorama}

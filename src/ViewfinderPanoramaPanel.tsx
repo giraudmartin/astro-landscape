@@ -1,5 +1,4 @@
-import { projections, type StripProjection } from './panoProjection'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   clampPanoramaCount,
   clampPanoramaOverlap,
@@ -8,6 +7,7 @@ import {
   panoramaCoverageDeg,
   panoramaHeadRangeDeg,
   panoramaShotCount,
+  classicRows, skippedShots,
   PANORAMA_COUNT_MIN,
   PANORAMA_OVERLAP_MAX,
   PANORAMA_OVERLAP_MIN,
@@ -22,6 +22,8 @@ import {
   TIMELAPSE_POSE_MAX_S,
   TIMELAPSE_POSE_MIN_S,
 } from './timelapse'
+import { gridTypes } from './panoRows'
+import { compositionGrids, duration, gridCount, shotCount, maxShots } from './panoComposition'
 import { useT } from './i18n'
 import type { ViewfinderOrientation } from './lensFov'
 import {
@@ -31,10 +33,8 @@ import {
 } from './psIcons'
 
 type ViewfinderPanoramaPanelProps = {
-  stripProjection: StripProjection
-  onStripProjection: (p: StripProjection) => void
-  stripOpen: boolean
-  onStripChange: (open: boolean) => void
+  onDraw: () => void
+  onReview: () => void
   plan: PanoramaPlan
   opticalHFovDeg: number
   opticalVFovDeg: number
@@ -68,9 +68,8 @@ type ViewfinderPanoramaPanelProps = {
  * (« Panorama »), dock toggle kept for non-capsule hosts.
  */
 export function ViewfinderPanoramaPanel({
-  stripProjection, onStripProjection,
-  stripOpen,
-  onStripChange,
+  onDraw,
+  onReview,
   plan,
   opticalHFovDeg,
   opticalVFovDeg,
@@ -88,14 +87,13 @@ export function ViewfinderPanoramaPanel({
   onCaptureTimingChange,
 }: ViewfinderPanoramaPanelProps) {
   const t = useT()
-  const [projectionMenu, setProjectionMenu] = useState(false)
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = openProp ?? uncontrolledOpen
-  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+  const setOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
     const value = typeof next === 'function' ? next(open) : next
     onOpenChange?.(value)
     if (openProp === undefined) setUncontrolledOpen(value)
-  }
+  }, [open, openProp, onOpenChange])
   const rootRef = useRef<HTMLDivElement | null>(null)
   const panelId = useId()
 
@@ -119,13 +117,18 @@ export function ViewfinderPanoramaPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- clamp sync only
   }, [columns, rows, plan.columns, plan.rows])
 
-  const shots = panoramaShotCount(columns, rows)
-  const coverH = panoramaCoverageDeg(
+  const omitted = skippedShots(plan, opticalHFovDeg, opticalVFovDeg, framingPitchDeg ?? 0)
+  const composed = plan.editor?.composition
+  const grids = composed ? compositionGrids(composed) : null
+  const strategy=plan.gridType??'regular'
+  const sizes=classicRows(plan,opticalHFovDeg,opticalVFovDeg,framingPitchDeg??0)
+  const shots = grids ? shotCount(grids) : (sizes?.reduce((a,b)=>a+b,0)??panoramaShotCount(columns, rows)) - omitted.length
+  const coverH = composed?.target.span ?? panoramaCoverageDeg(
     opticalHFovDeg,
     columns,
     plan.overlapPercent,
   )
-  const coverV = panoramaCoverageDeg(opticalVFovDeg, rows, plan.overlapPercent)
+  const coverV = composed ? composed.target.high-composed.target.low : panoramaCoverageDeg(opticalVFovDeg, rows, plan.overlapPercent)
   const headRange =
     framingYawDeg != null &&
     framingPitchDeg != null &&
@@ -158,7 +161,7 @@ export function ViewfinderPanoramaPanel({
     poseValue != null &&
     intervalValue != null &&
     onCaptureTimingChange != null
-  const captureDurationS =
+  const captureDurationS = grids ? duration(grids) :
     poseValue != null && intervalValue != null
       ? panoramaCaptureDurationS(shots, poseValue, intervalValue)
       : null
@@ -208,7 +211,7 @@ export function ViewfinderPanoramaPanel({
       }
       window.removeEventListener('keydown', onKey)
     }
-  }, [open, hideToggle])
+  }, [open, hideToggle, setOpen])
 
   const patch = (partial: Partial<PanoramaPlan>) => {
     const next = { ...plan, ...partial }
@@ -230,7 +233,25 @@ export function ViewfinderPanoramaPanel({
     })
   }
 
-  const summary = plan.enabled
+  const comparison = open ? gridTypes.map(gridType=>{
+    const layers=composed && compositionGrids({...composed,gridType})
+    const counts=layers?undefined:classicRows({columns,rows,gridType,overlapPercent:plan.overlapPercent},
+      opticalHFovDeg,opticalVFovDeg,framingPitchDeg??0)
+    const n=layers?shotCount(layers):counts?.reduce((a,b)=>a+b,0)??columns*rows
+    const time=layers?duration(layers):poseValue!=null && intervalValue!=null?
+      panoramaCaptureDurationS(n,poseValue,intervalValue):null
+    return {gridType,n,time,disabled:!!layers && n>maxShots}
+  }) : []
+  const baseline=comparison[0]?.time
+  const clock=(seconds:number)=>Math.floor(Math.round(seconds)/60)+':'+String(Math.round(seconds)%60).padStart(2,'0')
+  const drawButton = <button type="button" className="pano-draw"
+    aria-label={t('viewfinder.pano.analysis.drawRectangle')} title={t('viewfinder.pano.analysis.drawRectangle')}
+    onClick={()=>{setOpen(false);onDraw()}}>
+    <svg aria-hidden="true" width="14" height="10" viewBox="0 0 14 10" fill="none">
+      <rect x=".75" y=".75" width="12.5" height="8.5" rx="1.25" stroke="currentColor" strokeWidth="1.3"/>
+    </svg>
+  </button>
+  const summary = grids || sizes ? shots+' '+t('viewfinder.pano.viewsUnit') : plan.enabled
     ? `${columns}×${rows} · ${plan.overlapPercent}%`
     : t('viewfinder.pano.summaryOff')
 
@@ -266,52 +287,29 @@ export function ViewfinderPanoramaPanel({
         </button>
       </header>
 
-      <button
-        type="button"
-        className={stripOpen ? 'vf-pano-view-toggle is-on' : 'vf-pano-view-toggle'}
-        role="switch"
-        aria-checked={stripOpen}
-        aria-label={t('immersive.panoStrip.view')}
-        onClick={() => onStripChange(!stripOpen)}
-      >
-        <span className={!stripOpen ? 'is-active' : undefined}>
-          {t('immersive.panoStrip.threeD')}
-        </span>
-        <span className="vf-pano-view-toggle__track" aria-hidden="true">
-          <span className="vf-pano-view-toggle__thumb" />
-        </span>
-        <span className={stripOpen ? 'is-active' : undefined}>
-          {t('immersive.panoStrip.strip')}
-        </span>
-      </button>
-      <div
-        className="moon-preview-select-wrap vf-pano-projection"
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setProjectionMenu(false)
-        }}
-      >
-        <button
-          type="button"
-          className="moon-preview-select-trigger"
-          aria-expanded={projectionMenu}
-          aria-haspopup="listbox"
-          onClick={() => setProjectionMenu(value => !value)}
-        >
-          <span>{t(`immersive.panoStrip.${stripProjection}`)}</span>
-          <ChevronDownIcon size={16} />
-        </button>
-        {projectionMenu && <div className="moon-preview-select-menu moon-preview-select-menu--down" role="listbox"
-          aria-label={t('immersive.panoStrip.projection')}>
-          {projections.map(p => <button key={p} type="button" role="option" aria-selected={p === stripProjection}
-            className={p === stripProjection ? 'moon-preview-select-option moon-preview-select-option--active' : 'moon-preview-select-option'}
-            onClick={() => {
-              onStripProjection(p)
-              // Choosing a projection from 3D switches to the strip view.
-              if (!stripOpen) onStripChange(true)
-              setProjectionMenu(false)
-            }}>{t(`immersive.panoStrip.${p}`)}</button>)}
-        </div>}
+      <button type="button" className="pano-analyze" onClick={() => {
+        setOpen(false)
+        onReview()
+      }}>{t('viewfinder.pano.analysis.open')} <span>↗</span></button>
+      <div className="pano-strategies">
+        <div><span>{t('viewfinder.pano.analysis.gridLabel')}</span><span>{t('viewfinder.pano.viewsUnit')}</span>
+          <span>{t('viewfinder.pano.analysis.gridTime')}</span><span>{t('viewfinder.pano.analysis.savedTime')}</span></div>
+        {comparison.map(({gridType,n,time,disabled})=>
+          <button type="button" key={gridType} data-grid-type={gridType} disabled={disabled}
+            aria-pressed={strategy===gridType && !omitted.length}
+            title={t(`viewfinder.pano.analysis.${gridType}Hint`)}
+            onClick={()=> (strategy!==gridType || !!omitted.length) && patch({gridType,optimization:undefined,editor:plan.editor && {...plan.editor,
+              crop:undefined,composition:composed && {...composed,gridType}}})}>
+            <span>{t(`viewfinder.pano.analysis.${gridType}`)}</span><span>{n}</span>
+            <span>{time==null?'—':clock(time)}</span>
+            <span>{time!=null && baseline!=null && time<baseline?'−'+clock(baseline-time):'—'}</span>
+          </button>)}
       </div>
+      {omitted.length>0 && <div className="pano-optimized">
+        <button type="button" onClick={() => patch({ optimization: undefined })}>
+          {t('viewfinder.pano.analysis.restore')}
+        </button>
+      </div>}
       <div className="vf-pano-pop__summary">
         <div className="vf-pano-pop__summary-main">
           <span className="vf-camera-pop__big">
@@ -328,11 +326,18 @@ export function ViewfinderPanoramaPanel({
             ≈ {coverH.toFixed(0)}° × {coverV.toFixed(0)}°
           </span>
         </div>
-        {cameraPill ? (
+        {grids && drawButton}
+        {!grids && cameraPill ? (
           <span className="vf-pano-pop__pill">{cameraPill}</span>
         ) : null}
       </div>
 
+      {grids ? <div className="pano-optimized">
+        <b>{t('viewfinder.pano.analysis.autoPlan')}</b>
+        {grids.map(g=><div key={g.layer}>{g.layer==='classic'?t('viewfinder.pano.analysis.single'):t(`viewfinder.pano.analysis.${g.layer}`)} · {gridCount(g)} {t('viewfinder.pano.viewsUnit')} · {g.focal} mm · {g.pose} s</div>)}
+        <div>{captureDurationLabel}</div>
+
+      </div> : <>
       {headRange ? (
         <div
           className="vf-pano-pop__extent"
@@ -371,10 +376,10 @@ export function ViewfinderPanoramaPanel({
         </div>
       ) : null}
 
-      <div className="vf-camera-pop__twocol">
+      <div className="vf-camera-pop__twocol vf-pano-pop__counts">
         <div className="vf-camera-pop__field">
           <span className="vf-camera-pop__label">
-            {t('viewfinder.pano.columns')}
+            {t(sizes?'viewfinder.pano.analysis.baseColumns':'viewfinder.pano.columns')}
           </span>
           <div className="moon-preview-stepper">
             <button
@@ -451,6 +456,7 @@ export function ViewfinderPanoramaPanel({
             </button>
           </div>
         </div>
+        {drawButton}
       </div>
 
       <div className="vf-camera-pop__field">
@@ -477,6 +483,7 @@ export function ViewfinderPanoramaPanel({
         />
       </div>
 
+      </>}
       <div className="vf-camera-pop__field">
         <span className="vf-camera-pop__label">
           {t('viewfinder.pano.display')}
@@ -518,7 +525,7 @@ export function ViewfinderPanoramaPanel({
         </div>
       </div>
 
-      {captureTimingEditable && poseValue != null && intervalValue != null ? (
+      {!grids && captureTimingEditable && poseValue != null && intervalValue != null ? (
         <div className="vf-pano-pop__capture">
           <div className="vf-camera-pop__twocol">
             <div className="vf-camera-pop__field">
@@ -602,7 +609,7 @@ export function ViewfinderPanoramaPanel({
         </div>
       ) : null}
 
-      {onEditCamera ? (
+      {!grids && onEditCamera ? (
         <button
           type="button"
           className="vf-pano-pop__camera"

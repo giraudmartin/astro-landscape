@@ -1,5 +1,5 @@
 import { requestRender } from './renderInvalidation'
-import { projections, type StripProjection } from './panoProjection'
+import { isOblique, topAltitude, projections, type StripProjection } from './panoProjection'
 import { planeHeight } from './panoProjectionMath'
 /**
  * Builds the strip one or two slices at a time, then blits the same texture
@@ -19,6 +19,7 @@ import type { TerrainQuality } from './terrainQuality'
 import {
   clampStripVertical,
   fitPanoStripView,
+  panoStripMinPxPerDeg,
   panPanoStripView,
   zoomPanoStripView,
   type PanoStripView,
@@ -27,6 +28,7 @@ import {
 export type PanoStripSession = {
   setProjection: (projection: StripProjection, az: number, alt: number, width: number, height: number) => void
   readonly view: PanoStripView
+  review: PanoStripView | null
   setLook: (azimuth: number, pitch: number, height: number) => void
   readonly displayedUtc: number
   captureTime: (requested: number) => number
@@ -87,13 +89,16 @@ export function createPanoStripSession(input: {
   pass.clear()
   const eye = input.eye.clone()
   let view = fitPanoStripView(1, 1, input.startAzimuthDeg, input.projection)
+  let review: PanoStripView | null = null
   let fitted = false
   const budget = panoStripSlicesPerFrame(input.phone)
 
   const ensureFit = (viewportW: number, viewportH: number) => {
     if (fitted || viewportW < 2 || viewportH < 2) return
     view = fitPanoStripView(viewportW, viewportH, view.centerAzDeg, view.projection)
-    if (projections.indexOf(view.projection) >= 3) view.centerTan = input.startPitch * Math.PI / 180
+    const limit = isOblique(view.projection) ? 90 : topAltitude(view.projection)
+    const pitch = Math.max(-limit, Math.min(limit, input.startPitch))
+    view.centerTan = planeHeight(projections.indexOf(view.projection), pitch * Math.PI / 180)
     fitted = true
   }
 
@@ -114,6 +119,8 @@ export function createPanoStripSession(input: {
   }
 
   return {
+    get review() { return review },
+    set review(next) { review = next },
     get displayedUtc() { return displayedUtc },
     captureTime(requested) {
       if (!staging && requested !== displayedUtc) {
@@ -129,8 +136,15 @@ export function createPanoStripSession(input: {
       if (view.projection === projection) return
       window.clearTimeout(detailTimer)
       detailPending = false
+      if (isOblique(view.projection) && isOblique(projection)) {
+        view = { ...view, projection,
+          pxPerDeg: Math.max(view.pxPerDeg, panoStripMinPxPerDeg(width, height, projection)) }
+        return
+      }
       view = fitPanoStripView(width, height, az, projection)
-      view.centerTan = planeHeight(projections.indexOf(projection), Math.min(89.999, alt) * Math.PI / 180)
+      const limit = isOblique(projection) ? 90 : topAltitude(projection)
+      const pitch = Math.max(-limit, Math.min(limit, alt))
+      view.centerTan = planeHeight(projections.indexOf(projection), pitch * Math.PI / 180)
     },
     get view() {
       return view
@@ -174,12 +188,12 @@ export function createPanoStripSession(input: {
         staging = false
       }
       beforePresent(displayedUtc)
-      pass.present(view, viewportW, viewportH)
+      pass.present(review ?? view, viewportW, viewportH)
       return build.phase !== 'done' || detailPending
     },
     present: (viewportW, viewportH) => {
       ensureFit(viewportW, viewportH)
-      pass.present(view, viewportW, viewportH)
+      pass.present(review ?? view, viewportW, viewportH)
     },
     pan: (dxPx, dyPx, _viewportW, viewportH) => {
       view = panPanoStripView(view, dxPx, dyPx, viewportH)

@@ -1,3 +1,7 @@
+import { rowSizes, type GridType } from './panoRows'
+import { clamp, compositionGrids, maxShots, shotCount, wrapAz, readComposition, type Composition } from './panoComposition'
+import { isCyclic, isOblique, isStripProjection } from './panoProjection'
+
 /** Panorama planner — multi-shot grid with frame overlap (photographer style). */
 
 /**
@@ -6,8 +10,34 @@
  */
 export type PanoramaProjectionMode = 'optical'
 
+export type PanoramaEdit = {
+  composition?: Composition
+  sensorMp?: number
+  projection: import('./panoProjection').StripProjection
+  yawOffset: number
+  pitch: number
+  crop?: import('./panoAnalysis').Box
+}
+
+export function normalizePanoramaEditor(value: unknown): PanoramaPlan['editor'] {
+  if (!value || typeof value !== 'object') return
+  const e = value as Record<string, unknown>
+  if (typeof e.geometry !== 'string' || !isStripProjection(e.projection) ||
+      typeof e.pitch !== 'number' || !(Math.abs(e.pitch) <= 90) ||
+      typeof e.yawOffset !== 'number' || !(Math.abs(e.yawOffset) <= 180)) return
+  const c = e.crop as Partial<PanoramaEdit['crop']>
+  const crop = c && [c.x, c.y, c.width, c.height].every(Number.isInteger)
+    ? { x: Number(c.x), y: Number(c.y), width: Number(c.width), height: Number(c.height) } : undefined
+  const sensorMp = typeof e.sensorMp==='number' && e.sensorMp>=1 && e.sensorMp<=500 ? e.sensorMp : undefined
+  return { sensorMp, composition: readComposition(e.composition), geometry: e.geometry, projection: e.projection, pitch: e.pitch, yawOffset: e.yawOffset, crop }
+}
+
 export type PanoramaPlan = {
+  gridType?: GridType
+  editor?: PanoramaEdit & { geometry: string }
   enabled: boolean
+  /** Zero-based positions in the original grid, valid only for this geometry. */
+  optimization?: { geometry: string; omitted: number[] }
   /** Horizontal shots (columns). */
   columns: number
   /** Vertical shots (rows). */
@@ -22,6 +52,43 @@ export type PanoramaPlan = {
   showNumbers: boolean
   /** Landscape projection model. */
   projectionMode: PanoramaProjectionMode
+}
+
+/** Translate a drawn plan as one angular rectangle, stopping at either pole. */
+export function aimPanorama(plan:PanoramaPlan, yaw:number, pitch:number):PanoramaPlan {
+  const editor=plan.editor
+  const composition=editor?.composition
+  if(!editor||!composition)return plan
+  const t=composition.target
+  const height=t.high-t.low
+  const low=clamp(pitch-height/2,-90,90-height)
+  const target={...t,yaw:wrapAz(yaw),low,high:low+height}
+  if(Math.abs(target.yaw-t.yaw)<1e-7&&Math.abs(low-t.low)<1e-7)return plan
+  const moved={...composition,target}
+  const shots=shotCount(compositionGrids(moved))
+  if(!shots||shots>maxShots)return plan
+  const level=isCyclic(editor.projection)&&!isOblique(editor.projection)
+  return {...plan,editor:{...editor,composition:moved,
+    pitch:level?editor.pitch:clamp(editor.pitch+low-t.low,-90,90),
+    crop:undefined}}
+}
+
+export function classicRows(plan:{columns:number;rows:number;overlapPercent:number;gridType?:GridType},h:number,v:number,pitch:number) {
+  const dy=panoramaRowStepDeg(v,plan.overlapPercent,plan.rows)
+  return rowSizes(plan.gridType,{columns:plan.columns,rows:plan.rows,h,v,dy,
+    dx:panoramaStepDeg(h,plan.overlapPercent),top:panoramaTopRowPitch(pitch,plan.rows,dy)},plan.overlapPercent)
+}
+
+export function geometryKey(plan: PanoramaPlan, h: number, v: number, pitch: number) {
+  return [plan.columns, plan.rows, plan.overlapPercent, h, v, pitch].map(n => n.toFixed(5)).join('/')
+}
+
+export function skippedShots(plan: PanoramaPlan, h: number, v: number, pitch: number): number[] {
+  if(plan.gridType && plan.gridType!=='regular')return []
+  const opt = plan.optimization
+  if (!opt || !Array.isArray(opt.omitted) || opt.geometry !== geometryKey(plan, h, v, pitch)) return []
+  return [...new Set(opt.omitted.filter(i => Number.isInteger(i) && i >= 0 &&
+    i < plan.rows * plan.columns && i % plan.columns > 0 && i % plan.columns < plan.columns - 1))]
 }
 
 export const DEFAULT_PANORAMA_PLAN: PanoramaPlan = {
@@ -223,6 +290,20 @@ export function buildPanoramaOverlapBands(
     }
   }
   return bands
+}
+
+/** Inverse of the angular coverage displayed by the 3D grid controls. */
+export function gridForRectangle(width:number,height:number,hFov:number,vFov:number,overlap:number) {
+  function count(span:number,fov:number,limit:number) {
+    const step=panoramaStepDeg(fov,overlap)
+    if(!(step>0))return 1
+    const needed=1+Math.ceil((span-fov)/step-1e-10)
+    return clampPanoramaCount(needed,maxPanoramaCountForCoverage(fov,overlap,limit))
+  }
+  return {
+    columns:count(width,hFov,PANORAMA_COVERAGE_MAX_DEG),
+    rows:count(height,vFov,PANORAMA_VERTICAL_COVERAGE_MAX_DEG),
+  }
 }
 
 /** Covered FOV (deg) along one axis from one-shot FOV + grid + overlap. */

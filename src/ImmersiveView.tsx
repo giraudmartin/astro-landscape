@@ -1,7 +1,6 @@
 import { LoaderProgress } from './LoaderProgress'
-import { isStripProjection, projections, skyAt, type StripProjection } from './panoProjection'
+import { isCyclic, isOblique, isStripProjection, projections, skyAt, type StripProjection } from './panoProjection'
 import { sphereHeight } from './panoProjectionMath'
-import { panoStripPixelsPerDegree } from './panoStrip'
 import { sampleMoonSkyAt } from "./skySamples"
 import {
   useCallback,
@@ -130,6 +129,8 @@ import {
   type MilkyWayNebLook,
 } from './milkyWayNebLook'
 import { createSkyBodies } from './skyBodies'
+import { PanoDraw } from './PanoDraw'
+import { PanoReview } from './PanoReview'
 import { PhotoFrameOverlay } from './PhotoFrameOverlay'
 import { PanoStripOverlay, type PanoStripOverlayHandle } from './PanoStripOverlay'
 import {
@@ -161,7 +162,7 @@ import {
   type MoveStepMultiplier,
 } from './presets'
 import { ViewBearingHud } from './ViewBearingHud'
-import { panoramaTopRowPitch, panoramaRowStepDeg, type PanoramaPlan } from './panorama'
+import { classicRows, aimPanorama, geometryKey, skippedShots, panoramaTopRowPitch, panoramaRowStepDeg, type PanoramaPlan } from './panorama'
 import {
   DEFAULT_TIMELAPSE_PLAN,
   normalizeTimelapsePlan,
@@ -485,6 +486,8 @@ export function ImmersiveView({
   const stripOverlayRef = useRef<PanoStripOverlayHandle>(null)
   const stripMarksRef = useRef<ConstellationAltAz[]>([])
   const [stripFrameView, setStripFrameView] = useState<PanoStripView | null>(null)
+  const [drawFrame,setDrawFrame]=useState(false)
+
   const [preferStrip, setPreferStrip] = useState(initialView?.panoMode === true && initialView.strip === true)
   const immersiveRootRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -724,7 +727,17 @@ export function ImmersiveView({
   const [pitchDeg, setPitchDeg] = useState(
     Math.max(LOOK_PITCH_MIN, Math.min(LOOK_PITCH_MAX, initialPitchDeg)),
   )
-  const [framesLocked, setFramesLocked] = useState(false)
+  const [manualLock, setFramesLocked] = useState(false)
+  useEffect(()=>{
+    if(!active||frameMode!=='pano')setDrawFrame(false)
+  },[active,frameMode])
+  const [followPano,setFollowPano]=useState(false)
+  // Follow the live camera without writing settings on every pointer move.
+  const activePanorama=useMemo(()=>followPano && frameMode==='pano'
+    ? aimPanorama(panorama,yawDeg,pitchDeg) : panorama,
+    [followPano,frameMode,panorama,yawDeg,pitchDeg])
+  const composed = frameMode==='pano' ? activePanorama.editor?.composition?.target : undefined
+  const framesLocked = composed ? !followPano : manualLock
   const [lockLook, setLockLook] = useState({
     yaw: bearingDeg,
     pitch: Math.max(LOOK_PITCH_MIN, Math.min(LOOK_PITCH_MAX, initialPitchDeg)),
@@ -1354,20 +1367,46 @@ export function ImmersiveView({
       return isStripProjection(saved) ? saved : null
     } catch { return null }
   })
-  // A centred projection rotates about the crop. Dragging its projection centre
-  // must not move an unlocked shot plan along with the map bearing.
-  const centredStrip = stripOpen && chosenProjection != null && projections.indexOf(chosenProjection) >= 3
-  const cropAim = useRef({ yaw: yawDeg, pitch: pitchDeg })
-  if (!centredStrip || framesLocked) {
-    cropAim.current = framesLocked ? lockLook : { yaw: yawDeg, pitch: pitchDeg }
-  }
-  const framePitch = cropAim.current.pitch
-  const frameYaw = cropAim.current.yaw
-  const cropTop = panoramaTopRowPitch(framePitch, panorama.rows,
-    panoramaRowStepDeg(optical.v, panorama.overlapPercent, panorama.rows)) + optical.v / 2
-  const stripProjection = chosenProjection ?? (cropTop > 80 ? 'equirectangular' : 'mercator')
-  const lowStripResolution = Boolean(stripFrameView && ['rectilinear','panini'].includes(stripProjection) &&
-            stripFrameView.pxPerDeg * (window.devicePixelRatio || 1) > panoStripPixelsPerDegree({ quality: terrainQuality, phone: isPhone, pass: 'sharp' }))
+  const framePitch = composed ? (composed.high+composed.low)/2 : framesLocked ? lockLook.pitch : pitchDeg
+  const frameYaw = composed?.yaw ?? (framesLocked ? lockLook.yaw : yawDeg)
+  const planKey = geometryKey(panorama, optical.h, optical.v, framePitch)
+  const savedEditor = composed || panorama.editor?.geometry === planKey ? activePanorama.editor : undefined
+  const cropStep = panoramaRowStepDeg(optical.v, panorama.overlapPercent, panorama.rows)
+  const cropTop = panoramaTopRowPitch(framePitch, panorama.rows, cropStep) + optical.v / 2
+  const cropBottom = cropTop - optical.v - (panorama.rows - 1) * cropStep
+  const stripProjection = savedEditor?.projection ?? chosenProjection ??
+    (cropTop > 80 || cropBottom < -80 ? 'equirectangular' : 'mercator')
+  const reviewView = useRef<PanoStripView | null>(null)
+  const [reviewProfile,setReviewProfile] = useState<number[]|null>(null)
+  useEffect(() => {
+    let current=true
+    setReviewProfile(null)
+    if(stripOpen && terrainReady && !flatTerrain) {
+      void getImmersiveCommands()?.horizonProfile().then(profile=>{
+        if(current && profile) setReviewProfile(Array.from(profile))
+      })
+    }
+    return ()=>{current=false}
+  }, [stripOpen,terrainReady,flatTerrain,observerLat,observerLon])
+  const captureReview = useRef<{utc:number; ready:(source:HTMLCanvasElement)=>void}|null>(null)
+  const simulateTime = useCallback((utc:number|null,ready?:(source:HTMLCanvasElement)=>void) => {
+    captureReview.current = ready && utc!==null ? {utc,ready} : null
+    apiRef.current?.setSkyUtc(utc ?? skyUtcLiveRef.current)
+    requestRender()
+  }, [])
+  const showReview = stripOpen && size.w > 24 && size.h > 0
+  const reviewGeometry = useMemo(() => ({
+    gridType:panorama.gridType, sizes:classicRows(panorama,optical.h,optical.v,framePitch),
+    columns: panorama.columns, rows: panorama.rows, overlapPercent: panorama.overlapPercent,
+    h: optical.h, v: optical.v, yaw: frameYaw, pitch: framePitch, projection: stripProjection,
+  }), [panorama, optical, frameYaw, framePitch, stripProjection])
+  const omissions = useMemo(() => skippedShots(panorama, optical.h, optical.v, framePitch),
+    [panorama, optical, framePitch])
+  const presentReview = useCallback((view: PanoStripView | null) => {
+    reviewView.current = view
+    if (stripSessionRef.current) stripSessionRef.current.review = view
+    requestRender()
+  }, [])
   const cropRef = useRef({ projection: stripProjection, az: yawDeg, alt: framePitch })
   cropRef.current = { projection: stripProjection, az: frameYaw, alt: framePitch }
   useLayoutEffect(() => {
@@ -1384,6 +1423,10 @@ export function ImmersiveView({
   }
 
   const applyFrameMode = (mode: ViewfinderFrameMode) => {
+    if(mode!=='pano'&&followPano){
+      setPanorama(activePanorama)
+      setFollowPano(false)
+    }
     setFrameMode(mode)
     // Mode radios own the sticky save kind (clears a prior Timelapse lock).
     setCadrageSaveMode(
@@ -1439,10 +1482,10 @@ export function ImmersiveView({
           orientation,
           sensorFormat,
           frameRollDeg: rollDeg,
-          bearingDeg: look.yaw,
-          pitchDeg: look.pitch,
+          bearingDeg: kind === 'pano' ? cropRef.current.az : look.yaw,
+          pitchDeg: kind === 'pano' ? cropRef.current.alt : look.pitch,
           eyeHeightM: clampEyeHeightM(eyeHeightM),
-          panorama: kind === 'pano' ? panorama : null,
+          panorama: kind === 'pano' ? activePanorama : null,
           timelapse: null,
         }
       },
@@ -1466,7 +1509,12 @@ export function ImmersiveView({
           window.dispatchEvent(new Event(OPEN_TIMELAPSE_SETTINGS_EVENT))
         } else {
           applyFrameMode(view.frameMode)
-          if (view.panorama) setPanorama(view.panorama)
+          if (view.panorama) {
+            setFollowPano(false)
+            setPanorama(view.panorama)
+            setLockLook({ yaw: view.bearingDeg, pitch: view.pitchDeg })
+            setFramesLocked(Boolean(view.panorama.optimization))
+          }
           if (view.timelapse) setTimelapse(view.timelapse)
         }
         setFocalMm(view.focalMm)
@@ -1503,7 +1551,7 @@ export function ImmersiveView({
     sensorFormat,
     frameRollDeg,
     eyeHeightM,
-    panorama,
+    activePanorama,
     timelapse,
   ])
 
@@ -3022,6 +3070,7 @@ export function ImmersiveView({
     let stripHorizon: Float32Array | null = null
     let stripHorizonRequest: Promise<Float32Array | null> | null = null
     const syncStripLook = (view: PanoStripView) => {
+      if (reviewView.current) return
       setStripFrameView(view)
       const nextPitch = sphereHeight(projections.indexOf(view.projection), view.centerTan) * 180 / Math.PI
       if (yaw !== view.centerAzDeg || pitch !== nextPitch || roll !== 0) {
@@ -3060,7 +3109,9 @@ export function ImmersiveView({
         yawDeg: yaw,
         pitchDeg: pitch,
         stripProjection: panoModeRef.current ? cropRef.current.projection : undefined,
-        stageVfovDeg: strip ? skyAt(strip,w,h,w/2,0).alt - skyAt(strip,w,h,w/2,h).alt : stageFov,
+        stageVfovDeg: strip ? (isOblique(strip.projection)
+          ? 2 * sphereHeight(projections.indexOf(strip.projection) - 6, h * Math.PI / (360 * strip.pxPerDeg)) * 180 / Math.PI
+          : skyAt(strip,w,h,w/2,0).alt - skyAt(strip,w,h,w/2,h).alt) : stageFov,
         hfovDeg: strip ? Math.min(360, 2 * (skyAt({ ...strip, centerTan: 0 },w,h,w,h/2).az - strip.centerAzDeg)) : horizontalFovDeg(stageFov, aspect, projectionNow),
         projection: projectionNow,
         focalMm: focalMmRef.current,
@@ -4237,6 +4288,7 @@ export function ImmersiveView({
           })
         }
         const session = stripSessionRef.current
+        session.review = reviewView.current
         if (skyToggles.showConstellations && activeTerrain?.ready && !flatTerrain) {
           const request = horizonProfile()
           if (request !== stripHorizonRequest) {
@@ -4275,6 +4327,12 @@ export function ImmersiveView({
           return
         }
         raf = 0
+        // Copy synchronously, before WebGL discards the presentation buffer.
+        const capture=captureReview.current
+        if(capture && capture.utc===session.displayedUtc && session.review) {
+          captureReview.current=null
+          capture.ready(renderer.domElement)
+        }
         return
       }
       if (stripSessionRef.current) {
@@ -4747,7 +4805,7 @@ export function ImmersiveView({
     const api: QaImmersiveApi = {
       getMapView: getImmersiveView,
       setMapYaw: yaw => getImmersiveCommands()?.setYaw(yaw),
-      getStripView: () => stripSessionRef.current?.view ?? null,
+      getStripView: () => stripSessionRef.current?.review ?? stripSessionRef.current?.view ?? null,
       setLook: (yaw, pitch, rollDeg = 0) =>
         apiRef.current?.setLook(yaw, pitch, rollDeg),
       setStageFov: (vfovDeg) => apiRef.current?.setStageFov(vfovDeg),
@@ -4988,6 +5046,7 @@ export function ImmersiveView({
         chromeAdapted ? 'immersive--chrome-adapted' : '',
         timelapsePreviewActive ? 'immersive--tlapse-playing' : '',
         stripOpen ? 'immersive--strip' : '',
+        showReview ? 'immersive--review' : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -5029,12 +5088,26 @@ export function ImmersiveView({
         }
       >
         <div ref={hostRef} className="immersive__canvas" />
-        {stripOpen && lowStripResolution && <div className="pano-resolution-hint">{t('immersive.panoStrip.resolution')}</div>}
         <PanoStripOverlay
           ref={stripOverlayRef}
           visible={stripOpen}
         />
-        <PhotoFrameOverlay
+        {drawFrame && frameMode==='pano' && !showReview && <PanoDraw
+          width={size.w} height={size.h} yaw={yawDeg} pitch={pitchDeg} fov={stageVfovDeg}
+          hFov={optical.h} vFov={optical.v} plan={panorama} orientation={orientation}
+          close={()=>setDrawFrame(false)} apply={({columns,rows,yaw,pitch,composition})=>{
+            setLockLook({yaw,pitch})
+            apiRef.current?.setLook(yaw,pitch,0)
+            setFramesLocked(true)
+            setFollowPano(false)
+            const next={...panorama,columns,rows,optimization:undefined}
+            const editor=panorama.editor
+            applyPanorama({...next,editor:editor && {...editor,composition,crop:undefined,
+              geometry:geometryKey(next,optical.h,optical.v,pitch),
+              pitch:isCyclic(editor.projection)&&!isOblique(editor.projection)?0:Math.max(-90,Math.min(90,editor.pitch+pitch-framePitch))}})
+            setDrawFrame(false)
+          }}/>}
+        {!drawFrame && !showReview && <PhotoFrameOverlay
           stripView={stripOpen ? stripFrameView : null}
           stageW={size.w}
           stageH={size.h}
@@ -5043,7 +5116,7 @@ export function ImmersiveView({
           stageVfovDeg={stageVfovDeg}
           opticalVfovDeg={optical.v}
           opticalHfovDeg={optical.h}
-          panorama={panorama}
+          panorama={activePanorama}
           frameRollDeg={frameRollDeg + timelapseFrameRollDeg}
           hideGrid={timelapsePreviewActive}
           compositionGuide={
@@ -5057,10 +5130,33 @@ export function ImmersiveView({
             locked: framesLocked && !timelapsePreviewActive,
             lockYawDeg: lockLook.yaw,
             lockPitchDeg: lockLook.pitch,
-            lookYawDeg: centredStrip ? frameYaw : yawDeg,
-            lookPitchDeg: centredStrip ? framePitch : pitchDeg,
+            lookYawDeg: yawDeg,
+            lookPitchDeg: pitchDeg,
           }}
-        />
+        />}
+        {showReview && <PanoReview geometry={reviewGeometry} width={size.w} height={size.h}
+          omitted={omissions} interval={timelapse.intervalS} pose={timelapse.poseS}
+          lat={observerLat} lon={observerLon} focal={focalMm} utc={skyUtcMs} profile={reviewProfile} onSimulate={simulateTime}
+          saved={savedEditor} onView={presentReview} onClose={() => setPreferStrip(false)}
+          onApply={(omitted, draft, reframe) => {
+            setFollowPano(false)
+            if (draft.composition) {
+              const {yaw,low,high}=draft.composition.target
+              const pitch=(low+high)/2
+              setLockLook({yaw,pitch})
+              setFramesLocked(false)
+              apiRef.current?.setLook(yaw,pitch,0)
+            } else if (omitted.length) {
+              setLockLook({ yaw: frameYaw, pitch: framePitch })
+              setFramesLocked(true)
+            }
+            chooseStripProjection(draft.projection)
+            applyPanorama({ ...panorama, showNumbers: panorama.showNumbers || !!omitted.length,
+              editor: { ...draft, geometry: planKey },
+              optimization: omitted.length ? { geometry: planKey, omitted } : undefined })
+            setPreferStrip(false)
+            if(reframe)setDrawFrame(true)
+          }} />}
       </div>
 
       <ViewBearingHud
@@ -5196,6 +5292,7 @@ export function ImmersiveView({
               }
               aria-pressed={framesLocked}
               disabled={timelapsePreviewActive}
+              data-frame-lock
               title={
                 framesLocked
                   ? t('immersive.lock.unlockTitle')
@@ -5207,6 +5304,14 @@ export function ImmersiveView({
                   : t('immersive.lock.lock')
               }
               onClick={() => {
+                if(composed){
+                  if(followPano){
+                    const {yaw,pitch}=lookRef.current
+                    setPanorama(aimPanorama(panorama,yaw,pitch))
+                  }
+                  setFollowPano(!followPano)
+                  return
+                }
                 if (framesLocked) {
                   setFramesLocked(false)
                   return
@@ -5225,7 +5330,7 @@ export function ImmersiveView({
               title={t('immersive.lock.recenter')}
               aria-label={t('immersive.lock.recenter')}
               onClick={() => {
-                const { yaw, pitch } = lockLook
+                const yaw=frameYaw, pitch=framePitch
                 lookRef.current = { yaw, pitch, roll: 0 }
                 setYawDeg(yaw)
                 setPitchDeg(pitch)
@@ -5234,56 +5339,58 @@ export function ImmersiveView({
             >
               <FrameRecenterIcon />
             </button>
-            <button
-              type="button"
-              className={
-                frameMode === 'dslr' && compositionGuide !== 'off'
-                  ? 'moon-preview-hud-tool is-active'
-                  : 'moon-preview-hud-tool'
-              }
-              aria-pressed={frameMode === 'dslr' && compositionGuide !== 'off'}
-              disabled={frameMode !== 'dslr'}
-              title={
-                frameMode !== 'dslr'
-                  ? t('immersive.guide.photoOnly')
-                  : t('immersive.guide.cycle', {
-                      label: compositionGuideLabel(compositionGuide),
-                    })
-              }
-              aria-label={
-                frameMode !== 'dslr'
-                  ? t('immersive.guide.photoOnly')
-                  : t('immersive.guide.cycle', {
-                      label: compositionGuideLabel(compositionGuide),
-                    })
-              }
-              onClick={() =>
-                setCompositionGuide((mode) => nextCompositionGuideMode(mode))
-              }
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 16 16"
-                fill="none"
-                aria-hidden="true"
+            {frameMode === 'dslr' && (
+              <button
+                type="button"
+                className={
+                  frameMode === 'dslr' && compositionGuide !== 'off'
+                    ? 'moon-preview-hud-tool is-active'
+                    : 'moon-preview-hud-tool'
+                }
+                aria-pressed={frameMode === 'dslr' && compositionGuide !== 'off'}
+                disabled={frameMode !== 'dslr'}
+                title={
+                  frameMode !== 'dslr'
+                    ? t('immersive.guide.photoOnly')
+                    : t('immersive.guide.cycle', {
+                        label: compositionGuideLabel(compositionGuide),
+                      })
+                }
+                aria-label={
+                  frameMode !== 'dslr'
+                    ? t('immersive.guide.photoOnly')
+                    : t('immersive.guide.cycle', {
+                        label: compositionGuideLabel(compositionGuide),
+                      })
+                }
+                onClick={() =>
+                  setCompositionGuide((mode) => nextCompositionGuideMode(mode))
+                }
               >
-                <rect
-                  x="2.5"
-                  y="2.5"
-                  width="11"
-                  height="11"
-                  rx="1"
-                  stroke="currentColor"
-                  strokeWidth="1.3"
-                />
-                <path
-                  d="M2.5 6.17H13.5M2.5 9.83H13.5M6.17 2.5V13.5M9.83 2.5V13.5"
-                  stroke="currentColor"
-                  strokeWidth="1.15"
-                />
-              </svg>
-            </button>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <rect
+                    x="2.5"
+                    y="2.5"
+                    width="11"
+                    height="11"
+                    rx="1"
+                    stroke="currentColor"
+                    strokeWidth="1.3"
+                  />
+                  <path
+                    d="M2.5 6.17H13.5M2.5 9.83H13.5M6.17 2.5V13.5M9.83 2.5V13.5"
+                    stroke="currentColor"
+                    strokeWidth="1.15"
+                  />
+                </svg>
+              </button>
+            )}
           </div>
         ) : null}
         <div
@@ -5353,18 +5460,15 @@ export function ImmersiveView({
 
       <div className="immersive__top-bar">
         <ViewfinderCaptureCapsule
-          stripOpen={stripOpen}
-          onStripChange={setPreferStrip}
-          stripProjection={stripProjection}
-          onStripProjection={chooseStripProjection}
-
+          onDraw={() => setDrawFrame(true)}
+          onReview={() => {setDrawFrame(false);setPreferStrip(true)}}
           compact={chromeCompact}
           focalMm={focalMm}
           orientation={orientation}
           frameRollDeg={frameRollDeg}
           sensorFormat={sensorFormat}
           frameMode={frameMode}
-          panorama={panorama}
+          panorama={activePanorama}
           timelapse={timelapse}
           opticalHFovDeg={optical.h}
           opticalVFovDeg={optical.v}
@@ -5375,7 +5479,10 @@ export function ImmersiveView({
           onFrameRollChange={(deg) => setFrameRollDeg(clampFrameRollDeg(deg))}
           onSensorFormatChange={setSensorFormat}
           onFrameModeChange={applyFrameMode}
-          onPanoramaChange={applyPanorama}
+          onPanoramaChange={next=>{
+            if(composed&&!next.editor){setFollowPano(false);setFramesLocked(false)}
+            applyPanorama(next)
+          }}
           onTimelapseChange={setTimelapse}
           onStartTimelapsePreview={() => {
             if (frameMode !== 'dslr') applyFrameMode('dslr')

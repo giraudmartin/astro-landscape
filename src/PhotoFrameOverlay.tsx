@@ -1,5 +1,11 @@
-import { projectFrameEdge } from './panoFrameEdge'
-import { projectSky, projections } from './panoProjection'
+import { adjacentRange, rowOffset } from './panoRows'
+import { compositionGrids, gridCount, type ShotGrid } from './panoComposition'
+import {
+  cameraBasis, dot, lookDirection, normalize, opticalOverlapTanPoly, isFinitePt,
+  clipPolygonToRect, lockLocalVec, lockLocalDir, opticalFrustumEdgeDirs,
+  type Vec3, type TanPt, type Pt2, type LockedPanoTile, type LockedPanoOverlap,
+} from './panoOptics'
+import { projectPanoramaOnStrip } from './panoStripFrames'
 import { stripClip, type PanoStripView } from './panoStripView'
 import { CompositionGuideOverlay } from './CompositionGuideOverlay'
 import {
@@ -17,6 +23,7 @@ import {
 import { getStageProjection, perspectiveFovDeg, stelProjectEye } from './stelProjector'
 import {
   clampPanoramaCount,
+  classicRows, skippedShots,
   panoramaStepDeg,
   panoramaTopRowPitch,
   panoramaRowStepDeg,
@@ -62,53 +69,6 @@ type PhotoFrameOverlayProps = {
   compositionGuide?: CompositionGuideMode
   /** Outside-matte opacity 0…1 (default soft letterbox). */
   outsideDimOpacity?: number
-}
-
-type Vec3 = { x: number; y: number; z: number }
-type Pt2 = { x: number; y: number }
-
-function lookDirection(yawDeg: number, pitchDeg: number): Vec3 {
-  const yaw = (yawDeg * Math.PI) / 180
-  const pitch = (pitchDeg * Math.PI) / 180
-  const cp = Math.cos(pitch)
-  return {
-    x: Math.sin(yaw) * cp,
-    y: Math.sin(pitch),
-    z: -Math.cos(yaw) * cp,
-  }
-}
-
-function cross(a: Vec3, b: Vec3): Vec3 {
-  return {
-    x: a.y * b.z - a.z * b.y,
-    y: a.z * b.x - a.x * b.z,
-    z: a.x * b.y - a.y * b.x,
-  }
-}
-
-function dot(a: Vec3, b: Vec3): number {
-  return a.x * b.x + a.y * b.y + a.z * b.z
-}
-
-function normalize(v: Vec3): Vec3 | null {
-  const len = Math.hypot(v.x, v.y, v.z)
-  if (len < 1e-8) return null
-  return { x: v.x / len, y: v.y / len, z: v.z / len }
-}
-
-/** Camera basis matching ImmersiveView / Three.js lookAt with world up. */
-function cameraBasis(
-  yawDeg: number,
-  pitchDeg: number,
-): { forward: Vec3; right: Vec3; up: Vec3 } {
-  const forward = lookDirection(yawDeg, pitchDeg)
-  const zAxis: Vec3 = { x: -forward.x, y: -forward.y, z: -forward.z }
-  let right = normalize(cross({ x: 0, y: 1, z: 0 }, zAxis))
-  if (!right) {
-    const yaw = (yawDeg * Math.PI) / 180
-    right = { x: Math.cos(yaw), y: 0, z: Math.sin(yaw) }
-  }
-  return { forward, right, up: cross(zAxis, right) }
 }
 
 /** Eye-space point: x=right, y=up, z=forward (depth). */
@@ -194,58 +154,6 @@ function clipEyeNear(poly: EyePt[], minZ = nearClipMinZForStage()): EyePt[] {
   return out
 }
 
-function isFinitePt(p: Pt2): boolean {
-  return Number.isFinite(p.x) && Number.isFinite(p.y)
-}
-
-/** Axis-aligned rect clip (sequential half-spaces) — safe for convex polys. */
-function clipPolygonToRect(
-  subject: Pt2[],
-  left: number,
-  top: number,
-  right: number,
-  bottom: number,
-): Pt2[] {
-  const planes: Array<(p: Pt2) => number> = [
-    (p) => p.x - left,
-    (p) => right - p.x,
-    (p) => p.y - top,
-    (p) => bottom - p.y,
-  ]
-  let poly = subject.filter(isFinitePt)
-  for (const dist of planes) {
-    if (poly.length === 0) return []
-    const out: Pt2[] = []
-    for (let i = 0; i < poly.length; i += 1) {
-      const a = poly[i]!
-      const b = poly[(i + 1) % poly.length]!
-      const da = dist(a)
-      const db = dist(b)
-      const aIn = da >= -1e-9
-      const bIn = db >= -1e-9
-      if (aIn && bIn) {
-        out.push(b)
-      } else if (aIn && !bIn) {
-        const denom = da - db
-        if (Math.abs(denom) < 1e-12) continue
-        const t = Math.min(1, Math.max(0, da / denom))
-        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
-      } else if (!aIn && bIn) {
-        const denom = da - db
-        if (Math.abs(denom) < 1e-12) {
-          out.push(b)
-          continue
-        }
-        const t = Math.min(1, Math.max(0, da / denom))
-        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
-        out.push(b)
-      }
-    }
-    poly = out.filter(isFinitePt)
-  }
-  return poly.length >= 3 ? poly : []
-}
-
 /**
  * Project a direction polygon with near-plane clip (used by the single locked
  * optical frame).
@@ -268,27 +176,6 @@ function softClipToStage(poly: Pt2[], stageW: number, stageH: number): Pt2[] {
   const mx = stageW * 0.25
   const my = stageH * 0.25
   return clipPolygonToRect(poly, -mx, -my, stageW + mx, stageH + my)
-}
-
-/** Unnormalized ray through the shot image plane (z=1 in camera tan-space). */
-function lockLocalVec(
-  lock: { forward: Vec3; right: Vec3; up: Vec3 },
-  xCam: number,
-  yCam: number,
-): Vec3 {
-  return {
-    x: lock.forward.x + xCam * lock.right.x + yCam * lock.up.x,
-    y: lock.forward.y + xCam * lock.right.y + yCam * lock.up.y,
-    z: lock.forward.z + xCam * lock.right.z + yCam * lock.up.z,
-  }
-}
-
-function lockLocalDir(
-  lock: { forward: Vec3; right: Vec3; up: Vec3 },
-  xCam: number,
-  yCam: number,
-): Vec3 | null {
-  return normalize(lockLocalVec(lock, xCam, yCam))
 }
 
 type LockLookBases = {
@@ -403,30 +290,6 @@ function projectLockedOpticalQuad(input: {
   }
 }
 
-type LockedPanoTile = {
-  index: number
-  col: number
-  row: number
-  /** Shot aim (deg) — used to build angular overlap bands. */
-  yaw: number
-  pitch: number
-  /**
-   * Densified on-stage cells (mask + coverage). A single outline polygon
-   * self-intersects / false-wraps under stereographic pan and drops the
-   * left side — mesh cells keep every projectable patch.
-   */
-  cells: Pt2[][]
-  /** Outer boundary stroke pieces (broken at singularity jumps). */
-  strokes: Pt2[][]
-  center: Pt2 | null
-  badge: Pt2 | null
-}
-
-type LockedPanoOverlap = {
-  key: string
-  cells: Pt2[][]
-}
-
 function polygonSignedArea(poly: Pt2[]): number {
   let area = 0
   for (let i = 0; i < poly.length; i += 1) {
@@ -439,40 +302,6 @@ function polygonSignedArea(poly: Pt2[]): number {
 
 /** Samples per edge — dense optical boundaries. */
 const PANO_EDGE_SAMPLES = 32
-
-/** Tessellate optical frustum edges on the planar image rectangle (z=1). */
-function opticalFrustumEdgeDirs(
-  shotYawDeg: number,
-  shotPitchDeg: number,
-  tanHalfH: number,
-  tanHalfV: number,
-  samples: number,
-): Vec3[] {
-  const shot = cameraBasis(shotYawDeg, shotPitchDeg)
-  const corners: [number, number][] = [
-    [-tanHalfH, tanHalfV],
-    [tanHalfH, tanHalfV],
-    [tanHalfH, -tanHalfV],
-    [-tanHalfH, -tanHalfV],
-  ]
-  const dirs: Vec3[] = []
-  for (let e = 0; e < 4; e += 1) {
-    const a = corners[e]!
-    const b = corners[(e + 1) % 4]!
-    const n = e === 3 ? samples : samples + 1
-    for (let i = 0; i < n; i += 1) {
-      const t = i / samples
-      dirs.push(
-        lockLocalVec(
-          shot,
-          a[0] + (b[0] - a[0]) * t,
-          a[1] + (b[1] - a[1]) * t,
-        ),
-      )
-    }
-  }
-  return dirs
-}
 
 /** Far outside the stage (stereographic balloon / antipode ring). */
 function isFarOffstage(
@@ -761,90 +590,6 @@ function opticalCellDirs(
     push(x0, y0 + (y1 - y0) * t)
   }
   return dirs
-}
-
-type TanPt = { x: number; y: number }
-
-function scaleAdd(a: Vec3, sa: number, b: Vec3, sb: number): Vec3 {
-  return {
-    x: a.x * sa + b.x * sb,
-    y: a.y * sa + b.y * sb,
-    z: a.z * sa + b.z * sb,
-  }
-}
-
-/** Clip polygon by half-plane a + bx·x + by·y ≤ 0 (tan-space). */
-function clipTanPolyByHalfPlane(
-  poly: TanPt[],
-  a: number,
-  bx: number,
-  by: number,
-): TanPt[] {
-  if (poly.length === 0) return []
-  const dist = (p: TanPt) => a + bx * p.x + by * p.y
-  const out: TanPt[] = []
-  for (let i = 0; i < poly.length; i += 1) {
-    const s = poly[i]!
-    const e = poly[(i + 1) % poly.length]!
-    const ds = dist(s)
-    const de = dist(e)
-    const sIn = ds <= 1e-9
-    const eIn = de <= 1e-9
-    if (sIn && eIn) {
-      out.push(e)
-    } else if (sIn && !eIn) {
-      const denom = ds - de
-      if (Math.abs(denom) < 1e-12) continue
-      const t = Math.min(1, Math.max(0, ds / denom))
-      out.push({ x: s.x + (e.x - s.x) * t, y: s.y + (e.y - s.y) * t })
-    } else if (!sIn && eIn) {
-      const denom = ds - de
-      if (Math.abs(denom) < 1e-12) {
-        out.push(e)
-        continue
-      }
-      const t = Math.min(1, Math.max(0, ds / denom))
-      out.push({ x: s.x + (e.x - s.x) * t, y: s.y + (e.y - s.y) * t })
-      out.push(e)
-    }
-  }
-  return out
-}
-
-/**
- * Exact optical overlap in shot A's image plane: sensor rectangle ∩ shot B's
- * frustum. B's frustum sides are planes through the origin → straight half-planes
- * in A's tan-space (no stair-step grid).
- */
-function opticalOverlapTanPoly(
-  shotA: { forward: Vec3; right: Vec3; up: Vec3 },
-  shotB: { forward: Vec3; right: Vec3; up: Vec3 },
-  tanHalfH: number,
-  tanHalfV: number,
-): TanPt[] {
-  // CCW sensor rectangle in A.
-  let poly: TanPt[] = [
-    { x: -tanHalfH, y: tanHalfV },
-    { x: tanHalfH, y: tanHalfV },
-    { x: tanHalfH, y: -tanHalfV },
-    { x: -tanHalfH, y: -tanHalfV },
-  ]
-  // Inside B: |x_B|≤tH, |y_B|≤tV, z_B≥0 — homogeneous → linear in A's (x,y).
-  const normals: Vec3[] = [
-    scaleAdd(shotB.right, 1, shotB.forward, -tanHalfH),
-    scaleAdd(shotB.right, -1, shotB.forward, -tanHalfH),
-    scaleAdd(shotB.up, 1, shotB.forward, -tanHalfV),
-    scaleAdd(shotB.up, -1, shotB.forward, -tanHalfV),
-    { x: -shotB.forward.x, y: -shotB.forward.y, z: -shotB.forward.z },
-  ]
-  for (const n of normals) {
-    const a0 = dot(shotA.forward, n)
-    const bx = dot(shotA.right, n)
-    const by = dot(shotA.up, n)
-    poly = clipTanPolyByHalfPlane(poly, a0, bx, by)
-    if (poly.length < 3) return []
-  }
-  return poly
 }
 
 /**
@@ -1233,6 +978,8 @@ function projectBoundaryStrokesSplit(
  * Every cell is the sensor frustum. Never FOV-culled.
  */
 function projectLockedPanorama(input: {
+  grids?: ShotGrid[]
+  grid?: ShotGrid
   stageW: number
   stageH: number
   stageVfovDeg: number
@@ -1244,6 +991,8 @@ function projectLockedPanorama(input: {
   lookPitchDeg: number
   columns: number
   rows: number
+  sizes?: number[]
+  omitted?: number[]
   overlapPercent: number
   showOverlap: boolean
   showFrames: boolean
@@ -1251,6 +1000,25 @@ function projectLockedPanorama(input: {
   frameW: number
   frameH: number
 }): { tiles: LockedPanoTile[]; overlaps: LockedPanoOverlap[] } {
+  if (input.grids) {
+    const tiles:LockedPanoTile[] = []
+    const overlaps:LockedPanoOverlap[] = []
+    let offset=0
+    for (const g of input.grids) {
+      const result=projectLockedPanorama({...input, grids:undefined, grid:g, omitted:[],
+        opticalHfovDeg:g.h,opticalVfovDeg:g.v, lockYawDeg:g.yaw,lockPitchDeg:g.pitch,
+        columns:g.columns,rows:g.rows,overlapPercent:g.overlap})
+      for(const tile of result.tiles) {
+        const size=g.sizes?.[tile.row]??g.columns
+        const col=g.snake && tile.row%2 ? size-1-tile.col : tile.col
+        const start=g.sizes?.slice(0,tile.row).reduce((a,b)=>a+b,0)??tile.row*g.columns
+        tiles.push({...tile,index:offset+start+col+1,layer:g.layer})
+      }
+      for(const band of result.overlaps) overlaps.push({...band,key:g.layer+'-'+band.key})
+      offset+=gridCount(g)
+    }
+    return {tiles,overlaps}
+  }
   const look = cameraBasis(input.lookYawDeg, input.lookPitchDeg)
   const halfHDeg = Math.max(input.opticalHfovDeg, 0.5) / 2
   const halfVDeg = Math.max(input.opticalVfovDeg, 0.5) / 2
@@ -1258,10 +1026,10 @@ function projectLockedPanorama(input: {
   const tanHalfV = Math.tan((halfVDeg * Math.PI) / 180)
   const columns = clampPanoramaCount(input.columns, Number.POSITIVE_INFINITY)
   const rows = clampPanoramaCount(input.rows, Number.POSITIVE_INFINITY)
-  const stepYaw = panoramaStepDeg(input.opticalHfovDeg, input.overlapPercent)
-  const stepPitch = panoramaRowStepDeg(input.opticalVfovDeg, input.overlapPercent, rows)
-  const midC = (columns - 1) / 2
-  const top = panoramaTopRowPitch(input.lockPitchDeg, rows, stepPitch)
+  const stepYaw = input.grid?.dx ?? panoramaStepDeg(input.opticalHfovDeg, input.overlapPercent)
+  const stepPitch = input.grid?.dy ?? panoramaRowStepDeg(input.opticalVfovDeg, input.overlapPercent, rows)
+  const sizes=input.grid?.sizes ?? input.sizes
+  const top = input.grid?.top ?? panoramaTopRowPitch(input.lockPitchDeg, rows, stepPitch)
   const projection = getStageProjection()
   const diagonal = Math.tan(perspectiveFovDeg(input.stageVfovDeg) * Math.PI / 360) *
     Math.hypot(1, input.stageW / input.stageH)
@@ -1271,10 +1039,14 @@ function projectLockedPanorama(input: {
   const minDot = Math.cos(Math.min(Math.PI, viewRadius + tileRadius))
 
   const tiles: LockedPanoTile[] = []
+  let shotIndex = 0
   for (let row = 0; row < rows; row += 1) {
     for (let col = 0; col < columns; col += 1) {
-      const index = row * columns + col + 1
-      const cyaw = input.lockYawDeg + (col - midC) * stepYaw
+      const size=sizes?.[row]??columns
+      if(col>=size)break
+      if (input.omitted?.includes(row * columns + col)) continue
+      const index = ++shotIndex
+      const cyaw = input.lockYawDeg + rowOffset(col,size,columns,stepYaw)
       const cpitch = top - row * stepPitch
       const aim = lookDirection(cyaw, cpitch)
       if (dot(aim, look.forward) < minDot - 1e-10) continue
@@ -1376,18 +1148,26 @@ function projectLockedPanorama(input: {
     )
 
   for (const tile of tiles) {
-    const right = byKey.get(`${tile.col + 1},${tile.row}`)
+    let next = tile.col + 1
+    while (next < columns && input.omitted?.includes(tile.row * columns + next)) next++
+    const right = byKey.get(`${next},${tile.row}`)
     if (right) {
       const cells = overlapMeshBetween(tile, right)
       if (cells.length > 0) {
         overlaps.push({ key: `h-${tile.col}-${tile.row}`, cells })
       }
     }
-    const below = byKey.get(`${tile.col},${tile.row + 1}`)
-    if (below) {
-      const cells = overlapMeshBetween(tile, below)
-      if (cells.length > 0) {
-        overlaps.push({ key: `v-${tile.col}-${tile.row}`, cells })
+    // A tile can straddle several columns of a denser adjacent row.
+    const current=sizes?.[tile.row]??columns
+    const nextSize=sizes?.[tile.row+1]??columns
+    const [first,last]=adjacentRange(tile.col,current,nextSize)
+    for(let col=first;col<=last;col++){
+      const below = byKey.get(`${col},${tile.row + 1}`)
+      if (below) {
+        const cells = overlapMeshBetween(tile, below)
+        if (cells.length > 0) {
+          overlaps.push({ key: `v-${tile.col}-${tile.row}` + (col===tile.col?'':'-'+col), cells })
+        }
       }
     }
   }
@@ -1397,272 +1177,6 @@ function projectLockedPanorama(input: {
 
 function pointsToSvg(points: Pt2[]): string {
   return points.map((p) => `${p.x},${p.y}`).join(' ')
-}
-
-function dirToAltAz(dir: Vec3): { az: number; alt: number } {
-  return {
-    az: (Math.atan2(dir.x, -dir.z) * 180) / Math.PI,
-    alt: (Math.atan2(dir.y, Math.hypot(dir.x, dir.z)) * 180) / Math.PI,
-  }
-}
-
-function projectDirToStrip(
-  dir: Vec3,
-  stripView: PanoStripView,
-  stageW: number,
-  stageH: number,
-): Pt2 | null {
-  const n = normalize(dir)
-  if (!n) return null
-  const { az, alt } = dirToAltAz(n)
-  const p = projectSky(stripView, stageW, stageH, az, alt)
-  if (!p.visible) return null
-  return { x: p.x, y: p.y }
-}
-
-function stripSeamPx(stripView: PanoStripView): number {
-  return projections.indexOf(stripView.projection) < 3
-    ? 180 * stripView.pxPerDeg
-    : Number.POSITIVE_INFINITY
-}
-
-/** Closed dir loop → strip polygon, or null if a wrap chord would fan-fill. */
-function projectDirsToStripPoly(
-  dirs: Vec3[],
-  stripView: PanoStripView,
-  stageW: number,
-  stageH: number,
-): Pt2[] | null {
-  if (dirs.length < 3) return null
-  const seam = stripSeamPx(stripView)
-  const pts: Pt2[] = []
-  for (const d of dirs) {
-    const p = projectDirToStrip(d, stripView, stageW, stageH)
-    if (!p) return null
-    pts.push(p)
-  }
-  for (let i = 0; i < pts.length; i += 1) {
-    const a = pts[i]!
-    const b = pts[(i + 1) % pts.length]!
-    if (Math.abs(a.x - b.x) > seam) return null
-  }
-  return pts
-}
-
-function projectOpticalFrustumMeshOnStrip(
-  shotYawDeg: number,
-  shotPitchDeg: number,
-  tanHalfH: number,
-  tanHalfV: number,
-  stripView: PanoStripView,
-  stageW: number,
-  stageH: number,
-): Pt2[][] {
-  const shot = cameraBasis(shotYawDeg, shotPitchDeg)
-  const outlineDirs = opticalFrustumEdgeDirs(
-    shotYawDeg,
-    shotPitchDeg,
-    tanHalfH,
-    tanHalfV,
-    48,
-  )
-  const outline = projectDirsToStripPoly(outlineDirs, stripView, stageW, stageH)
-  if (outline) return [outline]
-
-  const cells: Pt2[][] = []
-  const meshDiv = 10
-  for (let i = 0; i < meshDiv; i += 1) {
-    const u0 = i / meshDiv
-    const u1 = (i + 1) / meshDiv
-    for (let j = 0; j < meshDiv; j += 1) {
-      const v0 = j / meshDiv
-      const v1 = (j + 1) / meshDiv
-      const x0 = -tanHalfH + 2 * tanHalfH * u0
-      const x1 = -tanHalfH + 2 * tanHalfH * u1
-      const y0 = -tanHalfV + 2 * tanHalfV * v0
-      const y1 = -tanHalfV + 2 * tanHalfV * v1
-      for (const samples of [4, 1] as const) {
-        const cell = projectDirsToStripPoly(
-          opticalCellDirs(shot, x0, x1, y0, y1, samples),
-          stripView,
-          stageW,
-          stageH,
-        )
-        if (cell) {
-          cells.push(cell)
-          break
-        }
-      }
-    }
-  }
-  return cells
-}
-
-function projectOpticalOverlapOnStrip(
-  yawA: number,
-  pitchA: number,
-  yawB: number,
-  pitchB: number,
-  tanHalfH: number,
-  tanHalfV: number,
-  stripView: PanoStripView,
-  stageW: number,
-  stageH: number,
-): Pt2[][] {
-  const shotA = cameraBasis(yawA, pitchA)
-  const shotB = cameraBasis(yawB, pitchB)
-  const tanPoly = opticalOverlapTanPoly(shotA, shotB, tanHalfH, tanHalfV)
-  if (tanPoly.length < 3) return []
-  const n = 28
-  const dirs: Vec3[] = []
-  for (let i = 0; i < tanPoly.length; i += 1) {
-    const a = tanPoly[i]!
-    const b = tanPoly[(i + 1) % tanPoly.length]!
-    const count = i === tanPoly.length - 1 ? n : n + 1
-    for (let s = 0; s < count; s += 1) {
-      const t = s / n
-      const dir = normalize(
-        lockLocalVec(shotA, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t),
-      )
-      if (!dir) return []
-      dirs.push(dir)
-    }
-  }
-  const poly = projectDirsToStripPoly(dirs, stripView, stageW, stageH)
-  return poly ? [poly] : []
-}
-
-function projectPanoramaOnStrip(input: {
-  stripView: PanoStripView
-  stageW: number
-  stageH: number
-  opticalVfovDeg: number
-  opticalHfovDeg: number
-  framingYawDeg: number
-  framingPitchDeg: number
-  columns: number
-  rows: number
-  overlapPercent: number
-  showFrames: boolean
-  showOverlap: boolean
-}): { tiles: LockedPanoTile[]; overlaps: LockedPanoOverlap[] } {
-  const halfHDeg = Math.max(input.opticalHfovDeg, 0.5) / 2
-  const halfVDeg = Math.max(input.opticalVfovDeg, 0.5) / 2
-  const tanHalfH = Math.tan((halfHDeg * Math.PI) / 180)
-  const tanHalfV = Math.tan((halfVDeg * Math.PI) / 180)
-  const columns = clampPanoramaCount(input.columns, Number.POSITIVE_INFINITY)
-  const rows = clampPanoramaCount(input.rows, Number.POSITIVE_INFINITY)
-  const stepYaw = panoramaStepDeg(input.opticalHfovDeg, input.overlapPercent)
-  const stepPitch = panoramaRowStepDeg(
-    input.opticalVfovDeg,
-    input.overlapPercent,
-    rows,
-  )
-  const midC = (columns - 1) / 2
-  const top = panoramaTopRowPitch(input.framingPitchDeg, rows, stepPitch)
-  const tiles: LockedPanoTile[] = []
-
-  for (let row = 0; row < rows; row += 1) {
-    for (let col = 0; col < columns; col += 1) {
-      const index = row * columns + col + 1
-      const cyaw = input.framingYawDeg + (col - midC) * stepYaw
-      const cpitch = top - row * stepPitch
-      const shot = cameraBasis(cyaw, cpitch)
-      const cells = projectOpticalFrustumMeshOnStrip(
-        cyaw,
-        cpitch,
-        tanHalfH,
-        tanHalfV,
-        input.stripView,
-        input.stageW,
-        input.stageH,
-      )
-      const strokes: Pt2[][] = []
-      if (input.showFrames) {
-        const corners = [
-          lockLocalVec(shot, -tanHalfH, tanHalfV),
-          lockLocalVec(shot, tanHalfH, tanHalfV),
-          lockLocalVec(shot, tanHalfH, -tanHalfV),
-          lockLocalVec(shot, -tanHalfH, -tanHalfV),
-        ]
-        for (let i = 0; i < 4; i += 1) {
-          const a = corners[i]!
-          const b = corners[(i + 1) % 4]!
-          for (const run of projectFrameEdge(
-            a,
-            b,
-            input.stripView,
-            input.stageW,
-            input.stageH,
-          )) {
-            if (run.length >= 2) strokes.push(run)
-          }
-        }
-      }
-      const center = projectDirToStrip(
-        shot.forward,
-        input.stripView,
-        input.stageW,
-        input.stageH,
-      )
-      const badgeDir =
-        lockLocalDir(shot, -tanHalfH * 0.72, tanHalfV * 0.72) ?? shot.forward
-      const badge = projectDirToStrip(
-        badgeDir,
-        input.stripView,
-        input.stageW,
-        input.stageH,
-      )
-      tiles.push({
-        index,
-        col,
-        row,
-        yaw: cyaw,
-        pitch: cpitch,
-        cells,
-        strokes,
-        center,
-        badge,
-      })
-    }
-  }
-
-  const overlaps: LockedPanoOverlap[] = []
-  if (!input.showOverlap) return { tiles, overlaps }
-  const byKey = new Map(tiles.map((t) => [`${t.col},${t.row}`, t]))
-  for (const tile of tiles) {
-    const right = byKey.get(`${tile.col + 1},${tile.row}`)
-    if (right) {
-      const cells = projectOpticalOverlapOnStrip(
-        tile.yaw,
-        tile.pitch,
-        right.yaw,
-        right.pitch,
-        tanHalfH,
-        tanHalfV,
-        input.stripView,
-        input.stageW,
-        input.stageH,
-      )
-      if (cells.length > 0) overlaps.push({ key: `h-${tile.col}-${tile.row}`, cells })
-    }
-    const below = byKey.get(`${tile.col},${tile.row + 1}`)
-    if (below) {
-      const cells = projectOpticalOverlapOnStrip(
-        tile.yaw,
-        tile.pitch,
-        below.yaw,
-        below.pitch,
-        tanHalfH,
-        tanHalfV,
-        input.stripView,
-        input.stageW,
-        input.stageH,
-      )
-      if (cells.length > 0) overlaps.push({ key: `v-${tile.col}-${tile.row}`, cells })
-    }
-  }
-  return { tiles, overlaps }
 }
 
 /** Map normalized frame UV (top-left origin) into lock tan-space. */
@@ -1849,6 +1363,8 @@ export function PhotoFrameOverlay({
       opticalHfovDeg: derivedHfov,
       framingYawDeg,
       framingPitchDeg,
+      sizes:panoOn ? classicRows(panorama,derivedHfov,opticalVfovDeg,framingPitchDeg) : undefined,
+      omitted: panoOn ? skippedShots(panorama, derivedHfov, opticalVfovDeg, framingPitchDeg) : [],
       columns,
       rows,
       overlapPercent,
@@ -1928,7 +1444,7 @@ export function PhotoFrameOverlay({
                             key={`stroke-${tile.index}-${si}`}
                             points={pointsToSvg(stroke)}
                             fill="none"
-                            stroke="rgba(232, 244, 255, 0.88)"
+                            stroke={tile.layer==='sky'?'#86c6ff':tile.layer==='ground'?'#89e9b5':'rgba(232, 244, 255, 0.88)'}
                             strokeWidth={1.6}
                             strokeLinejoin="round"
                             strokeLinecap="round"
@@ -1986,6 +1502,7 @@ export function PhotoFrameOverlay({
   const projectedPano =
     canProjectAngles && panoOn
       ? projectLockedPanorama({
+          grids: panorama.editor?.composition ? compositionGrids(panorama.editor.composition) : undefined,
           stageW,
           stageH,
           stageVfovDeg,
@@ -1995,6 +1512,8 @@ export function PhotoFrameOverlay({
           lockPitchDeg: framingPitchDeg,
           lookYawDeg: worldLock.lookYawDeg,
           lookPitchDeg: worldLock.lookPitchDeg,
+          sizes: classicRows(panorama,derivedHfov,opticalVfovDeg,framingPitchDeg),
+          omitted: skippedShots(panorama, derivedHfov, opticalVfovDeg, framingPitchDeg),
           columns: panorama.columns,
           rows: panorama.rows,
           overlapPercent: panorama.overlapPercent,
@@ -2148,7 +1667,7 @@ export function PhotoFrameOverlay({
                           key={`stroke-${tile.index}-${si}`}
                           points={pointsToSvg(stroke)}
                           fill="none"
-                          stroke="rgba(232, 244, 255, 0.88)"
+                          stroke={tile.layer==='sky'?'#86c6ff':tile.layer==='ground'?'#89e9b5':'rgba(232, 244, 255, 0.88)'}
                           strokeWidth={1.6}
                           strokeLinejoin="round"
                           strokeLinecap="round"

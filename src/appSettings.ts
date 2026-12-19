@@ -23,6 +23,7 @@ import {
   clampPanoramaOverlap,
   DEFAULT_PANORAMA_PLAN,
   normalizePanoramaProjectionMode,
+  normalizePanoramaEditor,
   type PanoramaPlan,
 } from './panorama'
 import {
@@ -335,6 +336,11 @@ function normalizeSensorFormat(value: unknown): SensorFormat {
 function normalizePanorama(value: unknown): PanoramaPlan {
   const row = asRecord(value)
   if (!row) return { ...DEFAULT_PANORAMA_PLAN }
+  const editor = normalizePanoramaEditor(row.editor)
+  const opt = asRecord(row.optimization)
+  const optimization = opt && typeof opt.geometry === 'string' && Array.isArray(opt.omitted)
+    ? { geometry: opt.geometry, omitted: opt.omitted.filter(Number.isInteger) }
+    : undefined
   return {
     enabled: readBoolean(row.enabled, DEFAULT_PANORAMA_PLAN.enabled),
     columns: clampPanoramaCount(
@@ -345,6 +351,9 @@ function normalizePanorama(value: unknown): PanoramaPlan {
     overlapPercent: clampPanoramaOverlap(Number(row.overlapPercent)),
     showOverlap: readBoolean(row.showOverlap, DEFAULT_PANORAMA_PLAN.showOverlap),
     showFrames: readBoolean(row.showFrames, DEFAULT_PANORAMA_PLAN.showFrames),
+    ...(editor && { editor }),
+    ...(optimization && { optimization }),
+    ...(row.gridType==='adaptive'||row.gridType==='optimized' ? {gridType:row.gridType} : {}),
     showNumbers: readBoolean(row.showNumbers, DEFAULT_PANORAMA_PLAN.showNumbers),
     projectionMode: normalizePanoramaProjectionMode(row.projectionMode),
   }

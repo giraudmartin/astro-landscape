@@ -2204,7 +2204,7 @@ export default function App() {
         />
       ) : null}
 
-      {showTimeline ? (
+      {showTimeline && !stripOpen ? (
         <TimelineDock
           lat={observer.lat}
           lon={timelineLon}

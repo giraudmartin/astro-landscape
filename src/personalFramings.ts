@@ -17,6 +17,7 @@ import {
 } from './lensFov'
 import {
   DEFAULT_PANORAMA_PLAN,
+  normalizePanoramaEditor,
   normalizePanoramaProjectionMode,
   type PanoramaPlan,
 } from './panorama'
@@ -147,6 +148,7 @@ export function framingTypeLabel(frameMode: FramingCaptureMode): string {
 /** List badge: `Pano 5×2` when grid is known, else plain type label. */
 export function framingTypeBadgeLabel(view: FramingViewSnapshot): string {
   if (view.frameMode !== 'pano') return framingTypeLabel(view.frameMode)
+  if (view.panorama?.editor?.composition || view.panorama?.optimization?.omitted?.length) return t('framings.type.pano')
   const columns = view.panorama?.columns
   const rows = view.panorama?.rows
   if (
@@ -383,6 +385,7 @@ function normalizeViewSnapshot(value: unknown): FramingViewSnapshot {
     panorama = {
       ...DEFAULT_PANORAMA_PLAN,
       ...stored,
+      editor: normalizePanoramaEditor(stored.editor),
       projectionMode: normalizePanoramaProjectionMode(stored.projectionMode),
     }
   }

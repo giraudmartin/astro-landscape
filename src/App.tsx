@@ -555,6 +555,7 @@ export default function App() {
                 : undefined,
           focalMm: shareLink.focalMm,
           eyeHeightM: shareLink.eyeHeightM,
+          nakedEye: shareLink.nakedEye,
         }
       : undefined,
   )

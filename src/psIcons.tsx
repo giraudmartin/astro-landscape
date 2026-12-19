@@ -137,6 +137,16 @@ export function AltitudeCurvesIcon({ size = 14, className }: IconProps) {
 }
 
 /** Photo Sightline viewfinder — Milky Way toggle. */
+export function NakedEyeIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none"
+      stroke="currentColor" strokeWidth="1.25" aria-hidden="true" className={className}>
+      <path d="M1 8Q8 -2 15 8Q8 18 1 8Z" />
+      <circle cx="8" cy="8" r="2.15" />
+    </svg>
+  )
+}
+
 export function MilkyWayIcon({ size = 14, className }: IconProps) {
   return (
     <svg

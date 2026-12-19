@@ -215,6 +215,7 @@ import {
   FrameLockIcon,
   FrameRecenterIcon,
   MilkyWayIcon,
+  NakedEyeIcon,
   RaDecGridIcon,
 } from './psIcons'
 import {
@@ -387,6 +388,7 @@ type ImmersiveViewProps = {
 }
 
 export type ImmersiveInitialView = {
+  nakedEye?: boolean
   stripProjection?: StripProjection
   panoMode?: boolean
   strip?: boolean
@@ -885,6 +887,8 @@ export function ImmersiveView({
   const moveStepMultRef = useRef<MoveStepMultiplier>(1)
   const keyboard = useRef(emptyMoveHeld())
   const pad = useRef(emptyMoveHeld())
+  // Temporary preview only. Never write the visual overrides into saved settings.
+  const [nakedEye, setNakedEye] = useState(initialView?.nakedEye === true)
   const [showMilkyWay, setShowMilkyWay] = useState(savedImmersive.showMilkyWay)
   const [milkyWayNebLook, setMilkyWayNebLook] = useState<MilkyWayNebLook>(
     DEFAULT_MILKY_WAY_NEB_LOOK,
@@ -1145,6 +1149,7 @@ export function ImmersiveView({
   }, [active])
 
   const skyTogglesRef = useRef({
+    nakedEye,
     showMilkyWay: savedImmersive.showMilkyWay,
     milkyWayNebLook: DEFAULT_MILKY_WAY_NEB_LOOK,
     atmosphereAmount: clampAtmosphereAmount(savedImmersive.atmosphereAmount),
@@ -1162,6 +1167,7 @@ export function ImmersiveView({
     showAzimuthGrid: savedImmersive.showAzimuthGrid,
   })
   skyTogglesRef.current = {
+    nakedEye,
     showMilkyWay,
     milkyWayNebLook,
     atmosphereAmount,
@@ -2083,6 +2089,7 @@ export function ImmersiveView({
         * THREE.MathUtils.smoothstep(cloudMoonDirection.y, 0, 0.25)
 
       updateAstroSkyDome(sky, {
+        nakedEye: skyTogglesRef.current.nakedEye,
         moonDirection: cloudMoonDirection,
         moonStrength: cloudMoonStrength,
         sunAltitudeDeg: alt,
@@ -2165,7 +2172,7 @@ export function ImmersiveView({
 
       const groundTint = groundAlbedoFromSky(palette, alt, {
         atmosphereOn,
-        nightBrightness: groundNightBrightnessRef.current,
+        nightBrightness: groundNightBrightnessRef.current * (skyTogglesRef.current.nakedEye ? 0.12 : 1),
         nightContrast: groundNightContrastRef.current,
         nightTemperature: groundNightTemperatureRef.current,
         nightTint: groundNightTintRef.current,
@@ -3040,6 +3047,7 @@ export function ImmersiveView({
         lon: site.lon,
         groundElevM: eyeGroundElevMsl,
         eyeHeightM: eyeHeightRef.current,
+        nakedEye: skyTogglesRef.current.nakedEye,
         panoMode: panoModeRef.current,
         stripRequested: stripRequestedRef.current,
         cylindrical: Boolean(strip),
@@ -3063,6 +3071,7 @@ export function ImmersiveView({
         snap.lon.toFixed(6),
         snap.groundElevM.toFixed(0),
         snap.eyeHeightM.toFixed(2),
+        snap.nakedEye,
         snap.yawDeg.toFixed(1),
         snap.pitchDeg.toFixed(1),
         snap.stageVfovDeg.toFixed(1),
@@ -4131,6 +4140,7 @@ export function ImmersiveView({
           elevationM: sceneGroundElevM,
           sunAltitudeDeg: sunAlt,
           camera,
+          nakedEye: skyToggles.nakedEye,
           showMilkyWay: skyToggles.showMilkyWay,
           milkyWayNebLook: skyToggles.milkyWayNebLook,
           atmosphereAmount: skyToggles.atmosphereAmount,
@@ -4581,6 +4591,7 @@ export function ImmersiveView({
   }, [
     skyUtcMs,
     localHalo,
+    nakedEye,
     showMilkyWay,
     milkyWayNebLook,
     renderWeather,
@@ -4664,10 +4675,10 @@ export function ImmersiveView({
     else publishImmersiveView(null)
   }, [active])
 
-  // Focal / eye height are React state: the scene publishes on its next frame.
+  // Publish shareable settings even when the camera is stationary.
   useEffect(() => {
     publishViewRef.current()
-  }, [focalMm, eyeHeightM])
+  }, [focalMm, eyeHeightM, nakedEye])
 
   // Drop session stage zoom when leaving immersive so the next open is default FOV.
   useEffect(() => {
@@ -4905,6 +4916,61 @@ export function ImmersiveView({
     change('date')
   } : undefined
 
+  // Only explicit appearance edits leave the preview. Site changes can also
+  // reset airglow internally and must not toggle the eye.
+  const editLook = <Args extends unknown[],>(apply: (...args: Args) => void) =>
+    (...args: Args) => {
+      setNakedEye(false)
+      apply(...args)
+    }
+  const sceneLookProps = {
+    landscape: {
+      brightness: groundNightBrightness,
+      contrast: groundNightContrast,
+      temperature: groundNightTemperature,
+      tint: groundNightTint,
+      onBrightnessChange: editLook(setGroundNightBrightness),
+      onContrastChange: editLook(setGroundNightContrast),
+      onTemperatureChange: editLook(setGroundNightTemperature),
+      onTintChange: editLook(setGroundNightTint),
+    },
+    sky: {
+      atmosphereAmount,
+      moonlightEnabled,
+      onMoonlightChange: setMoonlightEnabled,
+      showTrajectories,
+      onShowTrajectoriesChange: setShowTrajectories,
+      airglowAuto: !airglowUserAdjusted,
+      onAirglowAutoChange: editLook(setAirglowAuto),
+      airglowAmount: airglowShown,
+      airglowHue,
+      airglowWaves,
+      zodiacalAmount,
+      lightPollutionAmount,
+      starMagDepth,
+      starZoomSpan,
+      starBrightness,
+      starGlow,
+      onAtmosphereAmountChange: editLook(setAtmosphereAmount),
+      onAirglowAmountChange: editLook(setAirglowAmountFromUser),
+      onAirglowHueChange: editLook(setAirglowHue),
+      onAirglowWavesChange: editLook(setAirglowWaves),
+      onZodiacalAmountChange: editLook(setZodiacalAmount),
+      onLightPollutionAmountChange: setLightPollutionAmount,
+      localHalo,
+      onLocalHaloChange: patchLocalHalo,
+      onStarMagDepthChange: editLook(setStarMagDepth),
+      onStarZoomSpanChange: editLook(setStarZoomSpan),
+      onStarBrightnessChange: editLook(setStarBrightness),
+      onStarGlowChange: editLook(setStarGlow),
+    },
+    milkyWayNeb: {
+      look: milkyWayNebLook,
+      onChange: editLook(patchMilkyWayNebLook),
+      onReset: editLook(() => setMilkyWayNebLook(DEFAULT_MILKY_WAY_NEB_LOOK)),
+    },
+  }
+
   return (
     <div
       ref={immersiveRootRef}
@@ -5097,6 +5163,18 @@ export function ImmersiveView({
         role="toolbar"
         aria-label={t('immersive.toolbar.sky')}
       >
+        <div className="moon-preview-hud-tools__group">
+          <button
+            type="button"
+            className={nakedEye ? 'moon-preview-hud-tool is-active' : 'moon-preview-hud-tool'}
+            aria-pressed={nakedEye}
+            title={t('immersive.layer.nakedEye')}
+            aria-label={t('immersive.layer.nakedEye')}
+            onClick={() => setNakedEye(v => !v)}
+          >
+            <NakedEyeIcon />
+          </button>
+        </div>
         {frameMode === 'dslr' || frameMode === 'pano' ? (
           <div
             className="moon-preview-hud-tools__group"
@@ -5536,51 +5614,7 @@ export function ImmersiveView({
                   emitTerrainQualityChange(next)
                 },
               }}
-              landscape={{
-                brightness: groundNightBrightness,
-                contrast: groundNightContrast,
-                temperature: groundNightTemperature,
-                tint: groundNightTint,
-                onBrightnessChange: setGroundNightBrightness,
-                onContrastChange: setGroundNightContrast,
-                onTemperatureChange: setGroundNightTemperature,
-                onTintChange: setGroundNightTint,
-              }}
-              sky={{
-                atmosphereAmount,
-                moonlightEnabled,
-                onMoonlightChange: setMoonlightEnabled,
-                showTrajectories,
-                onShowTrajectoriesChange: setShowTrajectories,
-                airglowAuto: !airglowUserAdjusted,
-                onAirglowAutoChange: setAirglowAuto,
-                airglowAmount: airglowShown,
-                airglowHue,
-                airglowWaves,
-                zodiacalAmount,
-                lightPollutionAmount,
-                starMagDepth,
-                starZoomSpan,
-                starBrightness,
-                starGlow,
-                onAtmosphereAmountChange: setAtmosphereAmount,
-                onAirglowAmountChange: setAirglowAmountFromUser,
-                onAirglowHueChange: setAirglowHue,
-                onAirglowWavesChange: setAirglowWaves,
-                onZodiacalAmountChange: setZodiacalAmount,
-                onLightPollutionAmountChange: setLightPollutionAmount,
-                localHalo,
-                onLocalHaloChange: patchLocalHalo,
-                onStarMagDepthChange: setStarMagDepth,
-                onStarZoomSpanChange: setStarZoomSpan,
-                onStarBrightnessChange: setStarBrightness,
-                onStarGlowChange: setStarGlow,
-              }}
-              milkyWayNeb={{
-                look: milkyWayNebLook,
-                onChange: patchMilkyWayNebLook,
-                onReset: () => setMilkyWayNebLook(DEFAULT_MILKY_WAY_NEB_LOOK),
-              }}
+              {...sceneLookProps}
             />
           </>
         ) : (
@@ -5624,51 +5658,7 @@ export function ImmersiveView({
                   emitTerrainQualityChange(next)
                 },
               }}
-              landscape={{
-                brightness: groundNightBrightness,
-                contrast: groundNightContrast,
-                temperature: groundNightTemperature,
-                tint: groundNightTint,
-                onBrightnessChange: setGroundNightBrightness,
-                onContrastChange: setGroundNightContrast,
-                onTemperatureChange: setGroundNightTemperature,
-                onTintChange: setGroundNightTint,
-              }}
-              sky={{
-                atmosphereAmount,
-                moonlightEnabled,
-                onMoonlightChange: setMoonlightEnabled,
-                showTrajectories,
-                onShowTrajectoriesChange: setShowTrajectories,
-                airglowAuto: !airglowUserAdjusted,
-                onAirglowAutoChange: setAirglowAuto,
-                airglowAmount: airglowShown,
-                airglowHue,
-                airglowWaves,
-                zodiacalAmount,
-                lightPollutionAmount,
-                starMagDepth,
-                starZoomSpan,
-                starBrightness,
-                starGlow,
-                onAtmosphereAmountChange: setAtmosphereAmount,
-                onAirglowAmountChange: setAirglowAmountFromUser,
-                onAirglowHueChange: setAirglowHue,
-                onAirglowWavesChange: setAirglowWaves,
-                onZodiacalAmountChange: setZodiacalAmount,
-                onLightPollutionAmountChange: setLightPollutionAmount,
-                localHalo,
-                onLocalHaloChange: patchLocalHalo,
-                onStarMagDepthChange: setStarMagDepth,
-                onStarZoomSpanChange: setStarZoomSpan,
-                onStarBrightnessChange: setStarBrightness,
-                onStarGlowChange: setStarGlow,
-              }}
-              milkyWayNeb={{
-                look: milkyWayNebLook,
-                onChange: patchMilkyWayNebLook,
-                onReset: () => setMilkyWayNebLook(DEFAULT_MILKY_WAY_NEB_LOOK),
-              }}
+              {...sceneLookProps}
             />
           </div>
         )}

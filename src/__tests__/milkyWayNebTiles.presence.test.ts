@@ -6,6 +6,16 @@ import { MILKY_WAY_TILE_LAYER } from '../nightSky'
 const root = join(process.cwd(), 'public', 'sky', 'tiles')
 
 describe('shipping milky-way tiles', () => {
+  it('ships a fixed-resolution naked-eye layer from the original NASA panorama', () => {
+    const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'))
+    expect(manifest.layers['milkyway-eye']).toMatchObject({
+      source: 'milkyway_2020_32k.exr', width: 2048, height: 1024, tileSize: 1024, minZ: 0, maxZ: 0,
+    })
+    for (const x of [0, 1]) {
+      expect(statSync(join(root, 'milkyway-eye', 'z0', `${x}_0.exr`)).size).toBeGreaterThan(0)
+    }
+  })
+
   it('points at the milkyway layer', () => {
     expect(MILKY_WAY_TILE_LAYER).toBe('milkyway')
   })

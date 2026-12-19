@@ -19,6 +19,7 @@ export type ImmersiveViewSnapshot = {
   /** DEM ground MSL under the eye (m). */
   groundElevM: number
   eyeHeightM: number
+  nakedEye?: boolean
   /** Compass heading of the view center (° clockwise from north). */
   yawDeg: number
   pitchDeg: number

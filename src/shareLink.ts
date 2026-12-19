@@ -23,6 +23,7 @@ export type ShareLinkState = {
   lat: number
   lon: number
   eyeHeightM?: number
+  nakedEye?: boolean
   azimuthDeg?: number
   pitchDeg?: number
   stageVfovDeg?: number
@@ -40,6 +41,7 @@ export type ShareLinkState = {
 export const SHARE_LINK_PARAMS = [
   'at',
   'h',
+  'nakedEye',
   'az',
   'pitch',
   'fov',
@@ -105,6 +107,7 @@ export function parseShareLink(search: string): ShareLinkState | null {
 
   const h = inRange(finiteNumber(params.get('h')), EYE_HEIGHT_MIN_M, SHARE_EYE_HEIGHT_MAX_M)
   if (h != null) state.eyeHeightM = h
+  if (params.get('nakedEye') === '1') state.nakedEye = true
 
   const az = finiteNumber(params.get('az'))
   if (az != null && Math.abs(az) <= 3600) {
@@ -176,6 +179,7 @@ export function buildShareSearch(
   // Always write h/lens when set: open path falls back to the recipient's
   // saved prefs, not product defaults, so omitting would lose the sharer's value.
   if (state.eyeHeightM != null) params.set('h', trimNumber(state.eyeHeightM, 2))
+  if (state.nakedEye) params.set('nakedEye', '1')
   if (state.azimuthDeg != null) {
     params.set('az', trimNumber(((state.azimuthDeg % 360) + 360) % 360, 1).replace(/^360$/, '0'))
   }

@@ -34,7 +34,7 @@ try {
   await page.route('**/*', route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<body style="margin:0">' })
-    if (/^\/sky\/tiles\/(manifest\.json|milkyway\/z\d+\/\d+_\d+\.exr)$/.test(path)) {
+    if (/^\/sky\/tiles\/(manifest\.json|milkyway(-eye)?\/z\d+\/\d+_\d+\.exr)$/.test(path)) {
       return route.fulfill({ path: 'public' + path })
     }
     return route.abort()
@@ -58,7 +58,8 @@ try {
       const sky = createAstroSkyDome()
       const night = createNightSky({ mobile: width < 500 })
       scene.add(sky.mesh, sky.zodiacalMesh, night.root)
-      const update = (showMilkyWay, moonDirection) => night.update({
+      const update = (showMilkyWay, moonDirection, nakedEye = false) => night.update({
+        nakedEye,
         moonDirection, moonStrength: moonDirection ? 1 : 0,
         camera, showMilkyWay, utcMs: Date.UTC(2026, 11, 10, 23, 41),
         lat: 30, lon: 0, elevationM: 567, sunAltitudeDeg: -25, drawingHeight: height,
@@ -68,10 +69,17 @@ try {
         if (night.root.getObjectByName('tile:0/0/0') && night.root.getObjectByName('tile:0/1/0')) break
         await new Promise(resolve => setTimeout(resolve, 50))
       }
+      update(true, undefined, true)
+      const eyeTiles = night.root.getObjectByName('nasaSkyTiles:milkyway-eye')
+      for (let i = 0; i < 100 && eyeTiles.children.length < 2; i++) {
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      if (eyeTiles.children.length !== 2) throw new Error('Missing diffuse Milky Way tiles')
       const gl = renderer.getContext()
       function render(visible, airglowAmount, zodiacalAmount, profile = window.autoGlow, moonDirection) {
-        update(visible, moonDirection)
+        update(visible, moonDirection, profile.nakedEye)
         updateAstroSkyDome(sky, {
+          nakedEye: profile.nakedEye,
           sunAltitudeDeg: -25, sunDirection: new THREE.Vector3(0, -0.423, -0.906),
           eyeElevationMslM: 567, eclipticPole: new THREE.Vector3(1, 0, 0),
           airglowAmount, zodiacalAmount, airglowWaves: profile.airglowWaves, airglowHue: profile.airglowHue,
@@ -84,6 +92,13 @@ try {
       // Compare the green-channel increment of each glow, excluding clipped pixels.
       const off = render(false, 0, 0)
       const on = render(true, 0, 0)
+      // Static sky: a round trip through naked-eye mode must restore every pixel.
+      const original = render(true, 0.6, 0.4)
+      const eye = render(true, 0.6, 0.4, { ...window.autoGlow, nakedEye: true })
+      const restored = render(true, 0.6, 0.4)
+      if (!eye.some((v, i) => v !== original[i]) || !restored.every((v, i) => v === original[i])) {
+        throw new Error('Naked-eye preview failed to change or restore the sky')
+      }
       let galaxy = 0
       for (let i = 1; i < on.length; i += 4) galaxy += Math.abs(on[i] - off[i])
       const check = (ag, zl) => {

@@ -235,6 +235,7 @@ export function createAstroSkyDome(): AstroSkyDome {
       uExposure: { value: 0.55 },
       uEyeElevM: { value: 0 },
       uAtmosphere: { value: 1 },
+      uEyeAdaptation: { value: 0 },
       uAirglow: { value: 0 },
       uAirglowHue: { value: 0 },
       uAirglowWaves: { value: 0.55 },
@@ -276,6 +277,7 @@ export function createAstroSkyDome(): AstroSkyDome {
       uniform float uExposure;
       uniform float uEyeElevM;
       uniform float uAtmosphere;
+      uniform float uEyeAdaptation;
       uniform float uAirglow;
       uniform float uAirglowHue;
       uniform float uAirglowWaves;
@@ -515,6 +517,13 @@ export function createAstroSkyDome(): AstroSkyDome {
             * (0.19 * agAmt * nightAg * transmission / (1.0 + veil));
         }
 
+        if (uEyeAdaptation > 0.0) {
+          const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+          // Keep the night exposure while retaining the sky's blue and airglow tint.
+          mapped = mix(mapped, vec3(dot(mapped, luma)), uEyeAdaptation * 0.42)
+            * (1.0 - 0.21 * uEyeAdaptation);
+          airglowRgb = mix(airglowRgb, vec3(dot(airglowRgb, luma)), uEyeAdaptation * 0.56);
+        }
         float atmo = clamp(uAtmosphere, 0.0, 1.0);
 
         if (atmo < 0.001) {
@@ -898,6 +907,7 @@ export function updateAstroSkyDome(
      * `showAtmosphere: false` still accepted as amount 0.
      */
     atmosphereAmount?: number
+    nakedEye?: boolean
     showAtmosphere?: boolean
     /** Additive OI airglow 0…1 (independent of atmosphereAmount). */
     moonStrength?: number
@@ -949,7 +959,9 @@ export function updateAstroSkyDome(
   const agAmt = clampAirglowAmount(input.airglowAmount ?? 0)
   const agHue = clampAirglowHue(input.airglowHue ?? 0)
   const agWaves = clampAirglowWaves(input.airglowWaves ?? 0.55)
-  sky.material.uniforms.uAirglow.value = agAmt
+  const adaptation = input.nakedEye ? palette.nightAmount : 0
+  sky.material.uniforms.uEyeAdaptation.value = adaptation
+  sky.material.uniforms.uAirglow.value = agAmt * (1 - 0.8 * adaptation)
   sky.material.uniforms.uAirglowHue.value = agHue
   sky.material.uniforms.uAirglowWaves.value = agWaves
   if (
@@ -963,7 +975,7 @@ export function updateAstroSkyDome(
   ;(zlMat.uniforms.uSunDir.value as THREE.Vector3).copy(input.sunDirection)
   zlMat.uniforms.uSunAltitude.value = input.sunAltitudeDeg
   zlMat.uniforms.uEyeElevM.value = Math.max(0, input.eyeElevationMslM)
-  zlMat.uniforms.uZodiacal.value = zlAmt
+  zlMat.uniforms.uZodiacal.value = zlAmt * (1 - 0.65 * adaptation)
   if (input.eclipticPole) {
     ;(zlMat.uniforms.uEclipticPole.value as THREE.Vector3)
       .copy(input.eclipticPole)

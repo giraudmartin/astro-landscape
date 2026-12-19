@@ -812,6 +812,7 @@ export const fr = {
     },
     layersAria: 'Couches célestes',
     layer: {
+      nakedEye: 'Vision à l’œil nu',
       milkyWay: 'Voie lactée',
       constellations: 'Constellations',
       radec: 'Grille RA/Dec',

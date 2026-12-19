@@ -8,6 +8,16 @@ import {
 } from '../shareLink'
 
 describe('parseShareLink', () => {
+  it('only shares active naked-eye mode and clears stale flags', () => {
+    const site = { lat: 45, lon: 6 }
+    const url = buildShareSearch({ ...site, nakedEye: true }, '?debug=1')
+    expect(new URLSearchParams(url).get('nakedEye')).toBe('1')
+    expect(parseShareLink(url)).toEqual({ ...site, nakedEye: true })
+    expect(buildShareSearch({ ...site, nakedEye: false }, url)).not.toContain('nakedEye')
+    expect(parseShareLink('?at=45,6&nakedEye=0')).toEqual(site)
+    expect(stripShareSearch(url)).toBe('?debug=1')
+  })
+
   it('keeps a landmark and celestial target independently', () => {
     const site = { lat: -39.4, lon: 174.1, targetId: 'dso:NGC0224' }
     const landmark = { lat: -39.296123, lon: 174.06412 }

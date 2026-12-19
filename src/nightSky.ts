@@ -26,6 +26,11 @@ import {
  * Bumped slightly vs the old 0.34 / 5 so the band is less washed out.
  */
 export const MILKY_WAY_EXPOSURE = 8.5
+const EYE_MILKY_WAY: MilkyWayNebLook = {
+  exposure: MILKY_WAY_EXPOSURE,
+  brightness: 0.46,
+  saturation: 0.62,
+}
 export const MILKY_WAY_DOME_OPACITY = 0.72
 /** Atmosphere off: stronger read on a black sky. */
 export const MILKY_WAY_DOME_OPACITY_NO_ATMO = 0.96
@@ -118,6 +123,7 @@ export type NightSkyHandle = {
     camera: THREE.PerspectiveCamera
     moonDirection?: THREE.Vector3
     moonStrength?: number
+    nakedEye?: boolean
     showMilkyWay?: boolean
     /** Session grade from the VL settings card. */
     milkyWayNebLook?: MilkyWayNebLook
@@ -235,7 +241,7 @@ export function createNightSky(opts?: {
     ReturnType<typeof loadNasaSkyTilesManifest>
   > = null
   let milkyFolderMounted: NasaSkyTileLayerId | null = null
-  let milkyReady = false
+  const milkyLayers = new Map<NasaSkyTileLayerId, NasaSkyTileLayerHandle>()
   let lastRotation: { utcMs: number; lat: number; lon: number; elevationM: number } | undefined
   let disposed = false
 
@@ -310,10 +316,13 @@ export function createNightSky(opts?: {
       return false
     }
     if (milkyWayTiles && milkyFolderMounted === folder) return true
-    if (milkyWayTiles) {
-      celestialLayers.remove(milkyWayTiles.root)
-      milkyWayTiles.dispose()
-      milkyWayTiles = null
+    // Retain the photo cache on toggles. The entire eye layer is two 1024² tiles.
+    milkyWayTiles?.setVisible(false)
+    const cached = milkyLayers.get(folder)
+    if (cached) {
+      milkyWayTiles = cached
+      milkyFolderMounted = folder
+      return true
     }
     milkyWayTiles = createNasaSkyTileLayer({
       mobile: opts?.mobile,
@@ -324,13 +333,12 @@ export function createNightSky(opts?: {
       blending: THREE.AdditiveBlending,
       transparent: true,
       depthTest: true,
-      cacheTag: 'milky-v19-exr',
+      cacheTag: folder === 'milkyway-eye' ? 'eye-v4' : 'milky-v19-exr',
       configureMaterial: milkyShaderHook,
     })
     if (!milkyWayTiles) {
       console.warn('[nightSky] createNasaSkyTileLayer returned null', folder)
       milkyFolderMounted = null
-      milkyReady = false
       return false
     }
     milkyWayTiles.setVisible(false)
@@ -338,7 +346,7 @@ export function createNightSky(opts?: {
     celestialLayers.remove(vectorLayers.root)
     celestialLayers.add(vectorLayers.root)
     milkyFolderMounted = folder
-    milkyReady = true
+    milkyLayers.set(folder, milkyWayTiles)
     console.info('[nightSky] milky layer mounted', folder)
     return true
   }
@@ -369,6 +377,7 @@ export function createNightSky(opts?: {
       camera,
       moonDirection,
       moonStrength = 0,
+      nakedEye = false,
       showMilkyWay = true,
       milkyWayNebLook = DEFAULT_MILKY_WAY_NEB_LOOK,
       showAtmosphere = true,
@@ -436,6 +445,16 @@ export function createNightSky(opts?: {
         Number.isFinite(lightPollutionMilkyWayMul)
           ? Math.min(1, Math.max(0, lightPollutionMilkyWayMul))
           : 1
+      // Visual preview: fixed limiting magnitude before site and lunar extinction.
+      // Zooming changes framing only, independent of the photographic star controls.
+      if (nakedEye) {
+        starMagDepth = 1.8
+        starZoomSpan = 0
+        starBrightness = 1.45
+        starGlow = 0.65
+        starTrailArcRad = 0
+        milkyWayNebLook = EYE_MILKY_WAY
+      }
       vectorLayers.setOpacity(layerOpacity)
       vectorLayers.setStarBrightness(starBrightness * lpStarMul)
       vectorLayers.setStarGlow(starGlow * (0.55 + 0.45 * lpStarMul))
@@ -448,6 +467,7 @@ export function createNightSky(opts?: {
           ? (camera.userData.stageVfovDeg as number)
           : camera.fov
       vectorLayers.setView(stageFov, {
+        nakedEye,
         depth: starMagDepth,
         zoomSpan: starZoomSpan,
         magPenalty: lightPollutionMagPenalty,
@@ -488,7 +508,10 @@ export function createNightSky(opts?: {
       azimuthGrid.update(gridView)
 
       milkyWayAmountUniform.value = showMilkyWay ? 1 : 0
-      if (milkyManifest) remountMilkyFolder(MILKY_WAY_TILE_LAYER)
+      if (milkyManifest) {
+        const eyeLayer = nakedEye && milkyManifest.layers['milkyway-eye']
+        remountMilkyFolder(eyeLayer ? 'milkyway-eye' : MILKY_WAY_TILE_LAYER)
+      }
       const nebExp = milkyWayNebLook.exposure
       const expNoAtmo =
         Math.abs(nebExp - MILKY_WAY_EXPOSURE) < 0.05
@@ -520,10 +543,10 @@ export function createNightSky(opts?: {
       nightVeil.visible = showVeil
       nightVeilMaterial.opacity = showVeil ? mwOp : 0
 
-      if (milkyWayTiles && milkyReady) {
+      if (milkyWayTiles) {
         const showDome = showVeil && showMilkyWay
         milkyWayTiles.setVisible(showDome)
-        milkyWayTiles.setOpacity(mwOp)
+        milkyWayTiles.setOpacity(nakedEye ? mwOp * 0.7 : mwOp)
         if (showDome) milkyWayTiles.update(camera, drawingHeight ?? viewSize?.height)
       }
     },
@@ -536,11 +559,11 @@ export function createNightSky(opts?: {
       root.remove(nightVeil)
       nightVeil.geometry.dispose()
       nightVeilMaterial.dispose()
-      milkyWayTiles?.dispose()
+      for (const layer of milkyLayers.values()) layer.dispose()
+      milkyLayers.clear()
       milkyWayTiles = null
       milkyFolderMounted = null
       milkyManifest = null
-      milkyReady = false
     },
   }
 }

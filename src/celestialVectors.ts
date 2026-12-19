@@ -146,7 +146,7 @@ export type CelestialVectorLayerHandle = {
   /** Extra gain so stars punch through residual atmosphere (1 = none). */
   setSkyComp: (comp: number) => void
   /** Drive mag reveal + zoom punch from the viewfinder FOV. */
-  setView: (fovYDeg: number, reveal?: StarRevealOptions) => void
+  setView: (fovYDeg: number, reveal?: StarRevealOptions & { nakedEye?: boolean }) => void
   /**
    * Fixed-tripod star trail: sky arc (rad) swept during the exposure.
    * 0 hides trails; equatorial tracking should pass 0.
@@ -221,9 +221,19 @@ export function starDisplayColorFromBv(
 }
 
 export const STAR_POINT_SIZE_GLSL = /* glsl */ `
+        // In naked-eye mode, let the bright constellation stars stand out.
+        float g = clamp(uGlow, 0.0, 1.0);
+        if (uEyeCore > 0.5) {
+          float bright = 1.0 - smoothstep(1.0, 4.0, aMag);
+          g *= mix(0.31, 1.0, bright);
+        }
+        vHalo = aHalo * (0.25 * g + 0.75 * g * g);
         float glowPad = 1.0 + g * clamp(aHalo, 0.0, 1.0) * 2.6;
         float r = aSize * uPixelRatio * uZoomBoost * glowPad;
-        gl_PointSize = clamp(max(r, 2.4), 2.4, uMaxPointSize);
+        // Keep faint pinpoints visible at wide FOV without turning bright stars into discs.
+        float eyeSize = (6.2 + 6.0 * aHalo) * min(uPixelRatio, 1.6);
+        gl_PointSize = clamp(max(r, uEyeCore * eyeSize), 2.4, uMaxPointSize);
+        vColor = mix(vColor, vec3(0.94), uEyeCore * (0.8 - 0.45 * aHalo));
 `
 
 export const STAR_FRAGMENT_GLSL = /* glsl */ `
@@ -309,6 +319,7 @@ function createHygStarPoints(
       uMagLimit: { value: 6.5 },
       // FOV adaptation (Stellarium lnfovFactor): grows as FOV shrinks.
       uZoomBoost: { value: 1 },
+      uEyeCore: { value: 0 },
       // >1 helps stars punch through residual Rayleigh glow.
       uSkyComp: { value: 1 },
       // User glow on bright stars (0 = cores only).
@@ -335,6 +346,7 @@ function createHygStarPoints(
       ${MOON_CONTRAST_GLSL}
       uniform float uMagLimit;
       uniform float uZoomBoost;
+      uniform float uEyeCore;
       uniform float uGlow;
       varying vec3 vColor;
       varying float vBrightness;
@@ -343,9 +355,6 @@ function createHygStarPoints(
         float reveal = smoothstep(uMagLimit + 0.7, uMagLimit - 0.25, aMag);
         vColor = aColor;
         vBrightness = aBrightness * reveal * moonContrast(0.18 + 0.35 * smoothstep(0.0, 6.0, aMag));
-        // Glow → diffuse weight; max spreads wide, not a hard pâté.
-        float g = clamp(uGlow, 0.0, 1.0);
-        vHalo = aHalo * (0.25 * g + 0.75 * g * g);
         if (vBrightness < 0.03) {
           vStelRay = vec3(0.0, 0.0, -1.0);
           vStelSt = vec2(0.0);
@@ -642,7 +651,10 @@ export function createCelestialVectorLayers(
     starMat.uniforms.uOpacity.value = trailing ? gain * 0.35 : gain
     trailMat.uniforms.uOpacity.value = gain
     starMat.uniforms.uSkyComp.value = skyComp
-    starMat.uniforms.uGlow.value = starGlow * starGlowMulForFov(viewFovDeg)
+    const glowScale = starGlowMulForFov(viewFovDeg)
+    starMat.uniforms.uGlow.value = starGlow * (starMat.uniforms.uEyeCore.value
+      ? Math.max(0.8, glowScale)
+      : glowScale)
   }
 
   const syncTrailVisibility = () => {
@@ -699,6 +711,7 @@ export function createCelestialVectorLayers(
       viewFovDeg = Number.isFinite(fovYDeg) ? fovYDeg : 40
       const mag = starMagLimitForFov(viewFovDeg, reveal)
       starMat.uniforms.uMagLimit.value = mag
+      starMat.uniforms.uEyeCore.value = reveal?.nakedEye ? 1 : 0
       starMat.uniforms.uZoomBoost.value = starZoomBoostForFov(viewFovDeg)
       trailMat.uniforms.uMagLimit.value = mag
       // Glow mul depends on FOV — refresh uGlow without waiting for slider.

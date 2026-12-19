@@ -5,6 +5,16 @@
   "tileSize": 1024,
   "pathTemplate": "/sky/tiles/{layer}/z{z}/{x}_{y}.exr",
   "layers": {
+    "milkyway-eye": {
+      "layer": "milkyway-eye",
+      "source": "milkyway_2020_32k.exr",
+      "width": 2048,
+      "height": 1024,
+      "tileSize": 1024,
+      "maxZ": 0,
+      "minZ": 0,
+      "note": "NASA SVS #4851 diffuse naked-eye preview, profile A"
+    },
     "milkyway": {
       "layer": "milkyway",
       "source": "milkyway_2020_32k_enhanced_6.exr",

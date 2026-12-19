@@ -804,6 +804,7 @@ export const en = {
     },
     layersAria: 'Sky layers',
     layer: {
+      nakedEye: 'Naked-eye view',
       milkyWay: 'Milky Way',
       constellations: 'Constellations',
       radec: 'RA/Dec grid',

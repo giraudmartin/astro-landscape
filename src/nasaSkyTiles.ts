@@ -3,7 +3,7 @@ import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
 import { requestRender } from './renderInvalidation'
 import type { SkyTileResult } from './skyTile.worker'
 
-export type NasaSkyTileLayerId = 'milkyway' | 'hiptyc'
+export type NasaSkyTileLayerId = 'milkyway' | 'milkyway-eye' | 'hiptyc'
 
 export type NasaSkyTilesManifest = {
   version: number

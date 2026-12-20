@@ -33,6 +33,7 @@ import { requestCoachTip } from './onboarding/coach/coachEvents'
 type ScenePanelId =
   | 'landscape'
   | 'sky'
+  | 'aurora'
   | 'quality'
   /** Temporary A/B grade for enhanced milky-way tiles. */
   | 'milkyWayNeb'
@@ -46,6 +47,7 @@ type ViewfinderSceneSettingsControlProps = {
     onChange: (quality: TerrainQuality) => void
   }
   water: WaterControlProps
+  aurora: import('react').ReactNode
   landscape: {
     brightness: number
     contrast: number
@@ -100,6 +102,7 @@ const PANEL_IDS: ReadonlyArray<ScenePanelId> = [
   'quality',
   'landscape',
   'sky',
+  'aurora',
   'milkyWayNeb',
 ]
 
@@ -116,6 +119,7 @@ export function ViewfinderSceneSettingsControl({
   quality,
   landscape,
   water,
+  aurora,
   sky,
   milkyWayNeb,
   iconOnly: _iconOnly = false,
@@ -199,6 +203,10 @@ export function ViewfinderSceneSettingsControl({
       if (!(target instanceof Element)) return
       if (rootRef.current?.contains(target)) return
       if (target.closest('[data-scene-settings-panel]')) return
+      // Keep the simulated activity curve visible while changing the playhead.
+      if (panel === 'aurora' && target.closest(
+        '.moon-timeline-dock, .moon-timeline-dock__collapsed, .moon-calendar-popover',
+      )) return
       if (target.closest('.app-toast')) return
       // "Compris" on the coach card explaining this panel must not close it.
       if (target.closest('.coach-card')) return
@@ -208,7 +216,7 @@ export function ViewfinderSceneSettingsControl({
     return () => {
       window.removeEventListener('pointerdown', onPointerDown)
     }
-  }, [chromeOpen, closeAll])
+  }, [chromeOpen, closeAll, panel])
 
   useEffect(() => {
     if (panel === 'quality' || panel === 'sky') requestCoachTip(panel)
@@ -344,6 +352,9 @@ export function ViewfinderSceneSettingsControl({
           highlightPollution={panel === 'sky' && skyFocus === 'pollution'}
           embed
         />
+        {panel === 'aurora' && (
+          <section className="vf-sky-panel__section-body">{aurora}</section>
+        )}
         {milkyWayNeb ? (
           <ViewfinderMilkyWayNebControl
             look={milkyWayNeb.look}

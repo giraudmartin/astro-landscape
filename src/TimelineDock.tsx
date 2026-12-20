@@ -58,6 +58,7 @@ type TimelineDockProps = {
   zoneUnavailable?: boolean
   /** PL Bortle legend is docking in this slot — slide the timeline away. */
   coveredByLegend?: boolean
+  stormKp?: number | null
   /** Immersive / search selection → optional 4th altitude curve. */
   selectedCelestial?: CelestialObject | null
   /**
@@ -95,6 +96,7 @@ export function TimelineDock({
   clockIsUtc = false,
   zoneUnavailable = false,
   coveredByLegend = false,
+  stormKp,
   selectedCelestial = null,
   forceCompact = false,
   onDateChange,
@@ -121,6 +123,27 @@ export function TimelineDock({
     setCompactPeek(false)
   }
   const showCollapsed = forceCompact ? !compactPeek : collapsed
+  const dockRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const dock = dockRef.current
+    if (!phoneDock || !dock) return
+    const root = document.body
+    const resize = () => {
+      const height = dock.offsetHeight
+      root.classList.toggle('storm-dock-fits', window.innerHeight-height >= 300)
+      root.style.setProperty('--storm-dock-space', (height+24)+'px')
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(dock)
+    window.addEventListener('resize',resize)
+    resize()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize',resize)
+      root.classList.remove('storm-dock-fits')
+      root.style.removeProperty('--storm-dock-space')
+    }
+  }, [phoneDock,showCollapsed])
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [jumpRequest, setJumpRequest] = useState(0)
   const [editingClock, setEditingClock] = useState(false)
@@ -275,6 +298,7 @@ export function TimelineDock({
     const zoneLabel = showUtc ? t('timeline.utc') : t('timeline.local')
     return (
       <div
+        ref={dockRef}
         className={[
           'moon-timeline-dock__collapsed',
           coveredByLegend ? 'is-legend-covered' : '',
@@ -308,6 +332,7 @@ export function TimelineDock({
   return (
     <>
       <div
+        ref={dockRef}
         className={[
           advanced
             ? 'moon-timeline-dock moon-timeline-dock--advanced'
@@ -524,6 +549,7 @@ export function TimelineDock({
 
         <div className="moon-timeline-dock__timeline">
           <DayTimeline
+            stormKp={stormKp}
             dayInfo={dayInfo}
             elevationM={elevationM}
             playheadUtcMs={playheadUtcMs}

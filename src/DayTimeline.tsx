@@ -19,6 +19,7 @@ import {
 } from './celestialObjects'
 import { moonFractionAt, timelineColor } from './dayLight'
 import { useT } from './i18n'
+import { substormAt } from './auroraSubstorm'
 
 export const TIMELINE_VISIBLE_RADIUS_STEPS_MS = [
   15 * 60_000,
@@ -99,6 +100,7 @@ type Mark = {
 }
 
 type DayTimelineProps = {
+  stormKp?: number | null
   dayInfo: DayInfo
   elevationM: number
   playheadUtcMs: number
@@ -138,6 +140,7 @@ function pointerPairDistance(
  * Absolute click-to-position on a centered window causes yoyo jitter.
  */
 export function DayTimeline({
+  stormKp,
   dayInfo,
   elevationM,
   playheadUtcMs,
@@ -519,7 +522,7 @@ export function DayTimeline({
     >
       <div
         ref={viewportRef}
-        className="moon-preview-timeline__viewport"
+        className={'moon-preview-timeline__viewport' + (stormKp != null ? ' has-storm' : '')}
         role="slider"
         tabIndex={0}
         aria-valuenow={playheadUtcMs}
@@ -794,6 +797,7 @@ export function DayTimeline({
             )
           })}
         </div>
+        {stormKp != null && <StormCurve kp={stormKp} start={windowStart} span={span} width={width} />}
         {!advanced ? (
           <>
             <span className="moon-preview-timeline__caret moon-preview-timeline__caret--top" />
@@ -825,4 +829,45 @@ export function DayTimeline({
       ) : null}
     </div>
   )
+}
+
+function StormCurve({kp,start,span,width}:{kp:number;start:number;span:number;width:number}) {
+  const t = useT()
+  const [showInfo, setShowInfo] = useState(false)
+  const infoId = useId()
+  // Sample on exact UTC minutes, including the actual peaks. Move the
+  // cached path by the fractional offset while the pointer is dragged.
+  const origin = Math.floor(start/60000)*60000
+  const points = useMemo(()=>{
+    const count = Math.ceil(span/60000)+2
+    return Array.from({length:count},(_,i)=>{
+      const {energy} = substormAt(origin+i*60000,kp)
+      return `${(i*60000*width/span).toFixed(2)},${(26-22*energy).toFixed(2)}`
+    }).join(' ')
+  },[kp,origin,span,width])
+  const current = substormAt(start+span/2,kp).energy
+  return <div className="timeline-storm">
+    <button type="button" className="timeline-storm__info"
+      aria-expanded={showInfo} aria-controls={infoId}
+      onPointerDown={e=>e.stopPropagation()}
+      onClick={()=>setShowInfo(open=>!open)}
+      onBlur={()=>setShowInfo(false)}
+      onKeyDown={e=>{
+        e.stopPropagation()
+        if (e.key==='Escape') setShowInfo(false)
+      }}>
+      {t('timeline.simulatedAurora')} <span aria-hidden="true">ⓘ</span>
+    </button>
+    <span id={infoId} className="timeline-storm__note" hidden={!showInfo}>
+      {t('timeline.simulatedAuroraHelp')}
+    </span>
+    <svg width={width} height="30" aria-hidden="true">
+      <g transform={`translate(${(origin-start)*width/span},0)`}>
+        <polygon points={`0,30 ${points} ${width+120000*width/span},30`} fill="currentColor" opacity=".12"/>
+        <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
+      </g>
+      <path d={`M${width/2} 0v30`} stroke="currentColor" opacity=".55"/>
+      <circle cx={width/2} cy={26-22*current} r="3" fill="white"/>
+    </svg>
+  </div>
 }

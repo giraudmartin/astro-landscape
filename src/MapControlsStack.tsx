@@ -32,6 +32,9 @@ type MapControlsStackProps = {
   onPlHeatmapOpacityCommit?: (next: number) => void
   plLegendOpen: boolean
   onPlLegendOpenChange: (next: boolean) => void
+  auroraEnabled: boolean
+  onAuroraEnabledChange: (enabled: boolean) => void
+  onAuroraLegendChange: (next: {validAt?:number} | null) => void
   addressSearchOpen: boolean
   onAddressSearchOpenChange: (open: boolean) => void
   onAddressSelect: (result: AddressSearchResult) => void
@@ -57,6 +60,9 @@ export function MapControlsStack({
   onPlHeatmapOpacityCommit,
   plLegendOpen,
   onPlLegendOpenChange,
+  auroraEnabled,
+  onAuroraEnabledChange,
+  onAuroraLegendChange,
   addressSearchOpen,
   onAddressSearchOpenChange,
   onAddressSelect,
@@ -183,7 +189,12 @@ export function MapControlsStack({
             </svg>
           </button>
         </div>
-        <AuroraControl mapRef={mapRef} />
+        <AuroraControl mapRef={mapRef} enabled={auroraEnabled}
+          onEnabledChange={(next) => {
+            if (next && plHeatmapEnabled) onPlHeatmapEnabledChange(false)
+            onAuroraEnabledChange(next)
+          }}
+          onLegendChange={onAuroraLegendChange} />
         <MapZoomControls mapRef={mapRef} />
       </div>
 
@@ -191,7 +202,10 @@ export function MapControlsStack({
         enabled={plHeatmapEnabled}
         loading={plHeatmapLoading}
         opacity={plHeatmapOpacity}
-        onEnabledChange={onPlHeatmapEnabledChange}
+        onEnabledChange={(next) => {
+          if (next) onAuroraEnabledChange(false)
+          onPlHeatmapEnabledChange(next)
+        }}
         onOpacityChange={onPlHeatmapOpacityChange}
         onOpacityCommit={onPlHeatmapOpacityCommit}
         legendOpen={plLegendOpen}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { matchesForecast } from './auroraSettings'
 import { track } from './analytics/umami'
 import { pushToast } from './toastStore'
 import { parseSkyPoint } from './celestialObjects/skyPick'
@@ -291,6 +292,8 @@ export default function App() {
     savedMap.plHeatmapOpacity,
   )
   const [plLegendOpen, setPlLegendOpen] = useState(false)
+  const [auroraEnabled, setAuroraEnabled] = useState(false)
+  const [auroraLegend, setAuroraLegend] = useState<{validAt?:number} | null>(null)
   const [addressSearchOpen, setAddressSearchOpen] = useState(false)
   const [shareLink] = useState(readInitialShareLink)
   useEffect(() => {
@@ -583,6 +586,7 @@ export default function App() {
   )
   /** Immersive terrain fully loaded — timeline stays hidden until then. */
   const [immersiveTerrainReady, setImmersiveTerrainReady] = useState(false)
+  const [stormKp, setStormKp] = useState<number | null>(null)
   /** Timelapse preview occupies the timeline slot — hide the dock. */
   const [timelapsePreviewPlaying, setTimelapsePreviewPlaying] = useState(false)
   const [immersiveMovePadOpen, setImmersiveMovePadOpen] = useState(false)
@@ -747,6 +751,8 @@ export default function App() {
     },
     [],
   )
+
+  const forecastTime = auroraEnabled ? auroraLegend?.validAt : undefined
 
   const findSpotAt = useCallback(
     (lat: number, lon: number) =>
@@ -1773,6 +1779,9 @@ export default function App() {
           plHeatmapOpacity={plHeatmapOpacity}
           plLegendOpen={plLegendOpen}
           onPlLegendOpenChange={setPlLegendOpen}
+          auroraEnabled={auroraEnabled}
+          onAuroraEnabledChange={setAuroraEnabled}
+          onAuroraLegendChange={setAuroraLegend}
           addressSearchOpen={addressSearchOpen}
           spot={spot}
           onModeChange={(next, opts) => {
@@ -1954,6 +1963,7 @@ export default function App() {
             selectedCelestial={selectedCelestial}
             onSelectCelestial={setSelectedCelestial}
             onTerrainReadyChange={setImmersiveTerrainReady}
+            onStormKpChange={setStormKp}
             onTimelapsePreviewPlayingChange={setTimelapsePreviewPlaying}
             onMovePadOpenChange={setImmersiveMovePadOpen}
             movePadSuppressed={dockLayout === 'half'}
@@ -2339,6 +2349,20 @@ export default function App() {
         />
       ) : null}
 
+      {forecastTime != null && !scrubbingMapTime && !matchesForecast(playheadUtcMs, forecastTime) && (
+        <ConfirmCard
+          tone="primary"
+          title={t('map.aurora.syncTitle')}
+          message={t('map.aurora.syncMessage', {
+            current: new Date(playheadUtcMs).toISOString().slice(0,16).replace('T',' '),
+            forecast: new Date(forecastTime).toISOString().slice(0,16).replace('T',' '),
+          })}
+          confirmLabel={t('map.aurora.syncConfirm')}
+          onConfirm={() => onPlayheadChange(forecastTime)}
+          onClose={() => setAuroraEnabled(false)}
+        />
+      )}
+
       {discardPrompt && (
         <ConfirmCard
           title={t('framings.unsaved')}
@@ -2379,6 +2403,7 @@ export default function App() {
 
       {showTimeline && !stripOpen ? (
         <TimelineDock
+          stormKp={immersive ? stormKp : null}
           lat={observer.lat}
           lon={timelineLon}
           elevationM={observer.elevationM}
@@ -2386,7 +2411,7 @@ export default function App() {
           playheadUtcMs={playheadUtcMs}
           clockIsUtc={clockIsUtc}
           zoneUnavailable={zoneUnavailable}
-          coveredByLegend={plHeatmapEnabled && plLegendOpen}
+          coveredByLegend={auroraLegend !== null || (plHeatmapEnabled && plLegendOpen)}
           selectedCelestial={selectedCelestial}
           forceCompact={dockLayout === 'half' || (dockLayout === 'mini' && mapDockPhoneBand)}
           onScrubbingChange={setScrubbingMapTime}

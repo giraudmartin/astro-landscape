@@ -1,3 +1,4 @@
+import { encodeAurora, decodeAurora, type AuroraSettings } from './auroraSettings'
 import { encodeWater, decodeWater, type WaterSettings } from './waterSettings'
 import { isStripProjection, type StripProjection } from './panoProjection'
 import {
@@ -24,6 +25,7 @@ export type ShareLinkState = {
   lat: number
   lon: number
   eyeHeightM?: number
+  aurora?: AuroraSettings
   water?: WaterSettings
   nakedEye?: boolean
   azimuthDeg?: number
@@ -43,6 +45,7 @@ export type ShareLinkState = {
 export const SHARE_LINK_PARAMS = [
   'at',
   'h',
+  'aurora',
   'waterView',
   'nakedEye',
   'az',
@@ -108,6 +111,8 @@ export function parseShareLink(search: string): ShareLinkState | null {
   if (!at) return null
   const state: ShareLinkState = { ...at }
 
+  const aurora = decodeAurora(params.get('aurora'))
+  if (aurora) state.aurora = aurora
   const water = decodeWater(params.get('waterView'))
   if (water) state.water = water
   const h = inRange(finiteNumber(params.get('h')), EYE_HEIGHT_MIN_M, SHARE_EYE_HEIGHT_MAX_M)
@@ -217,6 +222,7 @@ export function buildShareSearch(
   if (state.landmark) {
     params.set('landmark', [state.landmark.lat, state.landmark.lon].map(n => trimNumber(n, 6)).join(','))
   }
+  if (state.aurora?.enabled) params.set('aurora', encodeAurora(state.aurora))
   if (state.water) params.set('waterView', encodeWater(state.water))
   if (state.focalMm != null) params.set('lens', trimNumber(state.focalMm, 0))
   if (state.map != null && state.map !== SHARE_DEFAULT_MAP) {

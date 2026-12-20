@@ -2718,6 +2718,7 @@ html.is-rail-resizing .map-dock-separator::before {
   padding: 0 0.85rem 0.75rem;
 }
 
+.aurora-legend__actions button,
 .spot-bortle-card__sky-btn {
   display: flex;
   align-items: center;
@@ -2743,12 +2744,14 @@ html.is-rail-resizing .map-dock-separator::before {
     color var(--motion-fast) ease;
 }
 
+.aurora-legend__actions button:hover,
 .spot-bortle-card__sky-btn:hover {
   border-color: rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.06);
   color: #fff;
 }
 
+.aurora-legend__actions button:focus-visible,
 .spot-bortle-card__sky-btn:focus-visible {
   outline: 2px solid var(--ui-focus-ring);
   outline-offset: 2px;
@@ -3338,6 +3341,7 @@ html.is-rail-resizing .map-dock-separator::before {
 }
 
 /* Standalone PL heatmap control — below the map button group. */
+.aurora-control,
 .pl-heatmap-control {
   display: flex;
   flex-direction: column;
@@ -3380,6 +3384,7 @@ html.is-rail-resizing .map-dock-separator::before {
   animation: map-basemap-applying 900ms ease-in-out infinite;
 }
 
+.aurora-control__toggle,
 .pl-heatmap-control__toggle {
   display: grid;
   place-items: center;
@@ -3393,10 +3398,12 @@ html.is-rail-resizing .map-dock-separator::before {
   cursor: pointer;
 }
 
+.aurora-control__toggle:active,
 .pl-heatmap-control__toggle:active {
   transform: scale(0.95);
 }
 
+.aurora-control__toggle svg,
 .pl-heatmap-control__toggle svg {
   /* Match Mes spots / cadrages — not --map-control-icon (quick-actions pill). */
   width: calc(var(--map-control-size) * 0.36);
@@ -3408,6 +3415,7 @@ html.is-rail-resizing .map-dock-separator::before {
   stroke-linejoin: round;
 }
 
+.aurora-control__toggle:focus-visible,
 .pl-heatmap-control__toggle:focus-visible {
   outline: 2px solid var(--ui-focus-ring);
   outline-offset: -3px;
@@ -14740,8 +14748,8 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
    * does not sit on top of the dock. */
   body:has(.vf-capture-capsule.is-panel-open) .moon-timeline-dock,
   body:has(.vf-capture-capsule.is-panel-open) .moon-timeline-dock--advanced,
-  body:has(.immersive .vf-sky-panel.vf-sky-panel--float) .moon-timeline-dock,
-  body:has(.immersive .vf-sky-panel.vf-sky-panel--float) .moon-timeline-dock--advanced {
+  body:has(.immersive .vf-sky-panel.vf-sky-panel--float):not(.storm-dock-fits:has(.aurora-disclaimer)) .moon-timeline-dock,
+  body:has(.immersive .vf-sky-panel.vf-sky-panel--float):not(.storm-dock-fits:has(.aurora-disclaimer)) .moon-timeline-dock--advanced {
     opacity: 0;
     transform: translateY(18px);
     pointer-events: none;
@@ -14753,7 +14761,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   }
 
   body:has(.vf-capture-capsule.is-panel-open) .moon-timeline-dock__collapsed,
-  body:has(.immersive .vf-sky-panel.vf-sky-panel--float) .moon-timeline-dock__collapsed {
+  body:has(.immersive .vf-sky-panel.vf-sky-panel--float):not(.storm-dock-fits:has(.aurora-disclaimer)) .moon-timeline-dock__collapsed {
     opacity: 0;
     transform: translateX(-50%) translateY(18px);
     pointer-events: none;
@@ -15222,6 +15230,9 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   }
 
   /* Nested scene panels (Qualité / Paysage / Ciel / Météo): same full-width sheet. */
+  .storm-dock-fits .immersive .vf-sky-panel--float:has(.aurora-disclaimer) {
+    --float-bottom: var(--storm-dock-space);
+  }
   .immersive .vf-sky-panel.vf-sky-panel--float {
     position: fixed !important;
     left: max(8px, env(safe-area-inset-left, 0px)) !important;
@@ -15232,7 +15243,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     max-width: none !important;
     max-height: calc(
       100dvh - var(--imm-phone-top) - var(--imm-phone-bar-h) -
-        max(12px, env(safe-area-inset-bottom, 0px)) - 28px
+        max(12px, env(safe-area-inset-bottom, 0px)) - var(--float-bottom, 28px)
     ) !important;
     z-index: 31;
     transform: none !important;

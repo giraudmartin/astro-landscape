@@ -43,6 +43,7 @@ export function shareStateFromView(
     lat: view.lat,
     lon: view.lon,
     eyeHeightM: view.eyeHeightM,
+    aurora: view.aurora,
     water: view.water,
     nakedEye: view.nakedEye,
     azimuthDeg: view.yawDeg,

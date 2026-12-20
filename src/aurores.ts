@@ -1,6 +1,7 @@
-import { forecastURL, projectForecast, sampleForecast, size } from './ovation'
+import { distantOval, ovalBoundary, forecastURL, projectForecast, sampleForecast, size } from './ovation'
 import * as T from 'three'
-import fragmentShader from './aurores.frag?raw'
+import skyShader from './aurores.frag?raw'
+import curtains from './aurora.glsl?raw'
 
 const canvas = document.querySelector('canvas')!
 const renderer = new T.WebGLRenderer({ canvas })
@@ -15,14 +16,14 @@ field.needsUpdate = true
 let forecast: ReturnType<typeof projectForecast> | undefined
 let request: AbortController | undefined
 const uniforms = {
+  storm: {value:new T.Vector3()},
   field: { value: field }, forecast: { value: false }, mlt: { value: 0 }, tilt: { value: 1 },
   latitude: { value: 0 }, oval: { value: new T.Vector4() },
-  time: { value: 0 }, phase: { value: 0 }, aspect: { value: 1 }, pan: { value: new T.Vector2(0, 20 * rad) },
+  distant: { value: 0 }, drift: { value: 0 }, pulse: { value: 0 }, time: { value: 0 }, phase: { value: 0 }, aspect: { value: 1 }, pan: { value: new T.Vector2(0, 20 * rad) },
   kp: { value: 6 }, light: { value: 1 }, clarity: { value: 1 }, water: { value: 1 },
-  edge: { value: new T.Color() }, core: { value: new T.Color() }, top: { value: new T.Color() },
 }
 scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
-  uniforms, fragmentShader,
+  uniforms, fragmentShader: curtains + skyShader,
   vertexShader: 'varying vec2 v; void main(){v=uv; gl_Position=vec4(position.xy,0.,1.);}',
 })))
 const draw = () => renderer.render(scene, camera)
@@ -82,7 +83,13 @@ element('noaa').onclick = async () => {
     map.width = map.height = size
     const ctx = map.getContext('2d')!
     const img = ctx.createImageData(size,size)
-    forecast.pixels.forEach((value,i) => img.data.set([102,255,190,Math.sqrt(value)*40],4*i))
+    for (let i=0;i<forecast.pixels.length;i++) {
+      const offset=4*i
+      img.data[offset]=102
+      img.data[offset+1]=255
+      img.data[offset+2]=190
+      img.data[offset+3]=Math.sqrt(forecast.pixels[i])*40
+    }
     ctx.putImageData(img,0,0)
     element('field').setAttribute('href',map.toDataURL())
     element('status').textContent = 'Prévision du ' + forecast.date.toLocaleString('fr',{timeZone:'UTC'}) +
@@ -99,8 +106,6 @@ element('noaa').onclick = async () => {
 function update() {
   for (const id of ['kp', 'light', 'clarity', 'water'] as const)
     uniforms[id].value = input(id).valueAsNumber
-  for (const id of ['edge', 'core', 'top'] as const)
-    uniforms[id].value.set(input(id).value).convertLinearToSRGB()
   const k = uniforms.kp.value
   const lat = input('latitude').valueAsNumber
   uniforms.latitude.value = lat * rad
@@ -131,10 +136,9 @@ function update() {
   element('latText').textContent = lat.toLocaleString('fr') + '° N'
   element('widthText').textContent = width.toFixed(1) + '°'
   // Intersect the selected MLT meridian with both ellipse boundaries.
-  const A = midnight**2 + (east/(1-shape))**2
-  const B = shift*midnight
-  const boundary = (r: number) => 90-(B+Math.sqrt(B*B+A*(r*r-shift*shift)))/A
-  const south = boundary(radius), north = boundary(radius-width)
+  const south = ovalBoundary(angle,radius,shape,shift)
+  const north = ovalBoundary(angle,radius-width,shape,shift)
+  uniforms.distant.value = live ? 0 : distantOval(lat,south,k)
   let delta = T.MathUtils.clamp(lat,south,north) - lat
   element('bounds').textContent = 'Ovale ' + south.toFixed(1) + '° – ' + north.toFixed(1) + '° N'
   if (live) {
@@ -179,18 +183,21 @@ update()
 let paused = false
 let last = performance.now()
 function frame(now: number) {
-  if (!paused) {
-    const dt = Math.min(.1, (now - last) / 1000) * input('speed').valueAsNumber
-    uniforms.time.value += dt
-    uniforms.phase.value += dt * (uniforms.forecast.value ? .16 : .08 + .15 * uniforms.kp.value / 9)
-    draw()
-  }
+  const dt = Math.min(.1, (now - last) / 1000) * input('speed').valueAsNumber
+  uniforms.time.value += dt
+  uniforms.phase.value += dt * (uniforms.forecast.value ? .16 : .08 + .15 * uniforms.kp.value / 9)
+  draw()
   last = now
-  requestAnimationFrame(frame)
+  frameId = requestAnimationFrame(frame)
 }
-requestAnimationFrame(frame)
+let frameId = requestAnimationFrame(frame)
 element('pause').onclick = () => {
   paused = !paused
+  if (paused) cancelAnimationFrame(frameId)
+  else {
+    last = performance.now()
+    frameId = requestAnimationFrame(frame)
+  }
   element('pause').textContent = paused ? '▶' : '❚❚'
   element('pause').ariaLabel = paused ? 'Reprendre' : 'Pause'
 }

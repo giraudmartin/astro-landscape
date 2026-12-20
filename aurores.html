@@ -28,7 +28,6 @@ input{accent-color:var(--mint);cursor:pointer;margin:0;width:100%;height:30px}
 #panel{position:fixed;right:4%;bottom:calc(4% + 106px);width:min(330px,92%);max-height:calc(92dvh - 110px);overflow:auto}
 label{display:flex;align-items:center;justify-content:space-between;min-height:44px}
 label input{width:44%}
-input[type=color]{width:54px;background:none;border:none}
 p{font-size:12px;line-height:1.5;color:#b8cbd3}
 #reset{width:100%}
 body.clean :is(header div,nav button:not(#hide),footer,#panel){display:none}
@@ -104,9 +103,6 @@ footer{flex-direction:column-reverse;gap:6px}
 <label>Ellipticité<input id="shape" type="range" min="0" max=".35" step=".01" value=".12"></label>
 <p>Le point blanc représente votre position. La bande verte indique la zone d’activité possible. Le bord équatorial suit la moyenne NOAA (66° − 2° × Kp). Largeur et forme sont illustratives.</p></div>
 <small>RIDEAUX LUMINEUX</small>
-<label>Bord inférieur<input id="edge" type="color" value="#ff58ad"></label>
-<label>Corps<input id="core" type="color" value="#26ff91"></label>
-<label>Haute altitude<input id="top" type="color" value="#bd488c"></label>
 <label>Vitesse<input id="speed" type="range" min=".1" max="5" step=".1" value="1"></label>
 <label>Exposition<input id="light" type="range" min=".2" max="3" step=".05" value="1"></label>
 <label>Clarté du ciel<input id="clarity" type="range" min="0" max="1" step=".01" value=".95"></label>

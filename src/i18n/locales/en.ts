@@ -366,7 +366,12 @@ export const en = {
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
     view3d: '3D view',
-    aurora: { north: 'Arctic', south: 'Antarctic', title: 'Aurora', forecast: 'NOAA forecast', low: 'Low', high: 'High', loading: 'Loading…', error: 'Forecast unavailable', stale: 'Refresh failed' },
+    aurora: {
+      north: 'Arctic', south: 'Antarctic', title: 'Aurora', forecast: 'NOAA forecast', low: 'Low', high: 'High', loading: 'Loading…', error: 'Forecast unavailable', stale: 'Refresh failed',
+      syncTitle: 'Change the map time?',
+      syncMessage: 'The map is set to {current} UTC. Switch to {forecast} UTC to see the aurora at the NOAA forecast time?',
+      syncConfirm: 'Use NOAA time',
+    },
     myLocation: 'My location',
     basemap: {
       satellite: 'Satellite',
@@ -755,6 +760,8 @@ export const en = {
     darkNight: 'Dark night',
     moonlight: 'Moonlight',
     curvesAria: 'Curves',
+    simulatedAurora: 'Simulated activity',
+    simulatedAuroraHelp: 'Activity varies automatically in this simulation. Peaks do not predict real auroras.',
     legend: {
       sun: 'Sun',
       moon: 'Moon',
@@ -1250,6 +1257,8 @@ export const en = {
       landscapeHint: '3D buildings, water and night ground',
       sky: 'Sky',
       skyHint: 'Atmosphere, stars, pollution',
+      aurora: 'Aurora',
+      auroraHint: 'Kp, OVATION forecast and intensity',
       milkyWayNeb: 'Milky Way',
       milkyWayNebHint: 'Exposure, brightness, saturation',
       weather: 'Weather',

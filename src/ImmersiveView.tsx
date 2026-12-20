@@ -15,6 +15,11 @@ import {
 } from 'react'
 import * as THREE from 'three'
 import { readInitialShareLink } from './shareLinkSync'
+import { AuroraSkyControl, useAuroraForecast } from './AuroraSkyControl'
+import { useForecastTime } from './useForecastTime'
+import { createAurora } from './immersiveAurora'
+import { defaultAurora, encodeAurora } from './auroraSettings'
+import { magneticSite } from './ovation'
 import { encodeWater, type WaterSettings, type WaterStatus } from './waterSettings'
 import { loadAppSettings, patchAppSettings } from './appSettings'
 import {
@@ -363,6 +368,7 @@ type ImmersiveViewProps = {
   onTripodPlaceRequest: (lat: number, lon: number, distanceFromRegionM: number) => void
   /** True once full terrain LOD is ready (timeline can show). */
   onTerrainReadyChange?: (ready: boolean) => void
+  onStormKpChange?: (kp: number | null) => void
   /** So App can hide the timeline dock while playback mode is active. */
   onTimelapsePreviewPlayingChange?: (active: boolean) => void
   /** Phone: move pad replaces the timeline dock while open. */
@@ -472,6 +478,7 @@ export function ImmersiveView({
   onExit,
   onTripodPlaceRequest,
   onTerrainReadyChange,
+  onStormKpChange,
   onTimelapsePreviewPlayingChange,
   onMovePadOpenChange,
   movePadSuppressed = false,
@@ -665,6 +672,17 @@ export function ImmersiveView({
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const savedImmersive = useMemo(() => loadAppSettings().immersive, [])
+  const [auroraSettings,setAuroraSettings] = useState(() => readInitialShareLink()?.aurora ?? defaultAurora)
+  const stormKp = active && auroraSettings.enabled && !auroraSettings.forecast && auroraSettings.peaks
+    ? auroraSettings.kp : null
+  useEffect(() => {
+    onStormKpChange?.(stormKp)
+    return () => onStormKpChange?.(null)
+  }, [stormKp,onStormKpChange])
+  const auroraForecast = useAuroraForecast(active && auroraSettings.enabled && auroraSettings.forecast,
+    auroraSettings.forecast && magneticSite(observerLat,observerLon,skyUtcMs).latitude<0)
+  const auroraRef = useRef({settings:auroraSettings, field:auroraForecast.field})
+  auroraRef.current = {settings:auroraSettings, field:auroraForecast.field}
   const [waterSettings, setWaterSettings] = useState<WaterSettings>(() => {
     const shared = readInitialShareLink()?.water
     if (shared) return shared
@@ -1644,6 +1662,8 @@ export function ImmersiveView({
     onFrameRollChange: setTimelapseFrameRollDeg,
   })
   const timelapsePreviewActive = timelapsePreview.status.active
+  useForecastTime(auroraSettings.enabled && auroraSettings.forecast,
+    active ? auroraForecast.field?.date.getTime() : undefined, skyUtcMs, onSkyUtcChange, timelapsePreviewActive)
   /** Whole preview session (play / pause / ended) — look stays locked. */
   const timelapsePreviewLookLockedRef = useRef(false)
   timelapsePreviewLookLockedRef.current = timelapsePreviewActive
@@ -1807,6 +1827,8 @@ export function ImmersiveView({
 
     const sky = createAstroSkyDome()
     scene.add(sky.mesh)
+    const aurora = createAurora(sky)
+    scene.add(aurora.mesh)
     // LP is a post-frame fullscreen overlay (not in the stereo-warped scene).
     scene.add(sky.zodiacalMesh)
     const eclipticPoleLocal = new THREE.Vector3()
@@ -3162,6 +3184,7 @@ export function ImmersiveView({
         lat: site.lat,
         lon: site.lon,
         groundElevM: eyeGroundElevMsl,
+        aurora: auroraRef.current.settings,
         water: waterRef.current,
         eyeHeightM: eyeHeightRef.current,
         nakedEye: skyTogglesRef.current.nakedEye,
@@ -3190,6 +3213,7 @@ export function ImmersiveView({
         snap.lon.toFixed(6),
         snap.groundElevM.toFixed(0),
         snap.eyeHeightM.toFixed(2),
+        encodeAurora(auroraRef.current.settings),
         encodeWater(waterRef.current),
         snap.nakedEye,
         snap.yawDeg.toFixed(1),
@@ -4138,7 +4162,7 @@ export function ImmersiveView({
       }
       return water?.frame(renderer, scene, view, origin, activeTerrain,
         latestSunDir, cloudMoonDirection, cloudMoonStrength, direct,
-        [sky.mesh, sky.zodiacalMesh, nightSky.root], framingMarker.root,
+        [sky.mesh, sky.zodiacalMesh, aurora.mesh, nightSky.root], framingMarker.root,
         cam => renderImmersiveLightPollution(sky, renderer, cam),
         localHaloField, localHaloTuning(), localHaloTerrainFrame(), waterRef.current, width, height)
     }
@@ -4282,6 +4306,7 @@ export function ImmersiveView({
       lpMat.uniforms.uLpIntensity.value = lightPollutionPeakIntensityRef.current
       lpMat.uniforms.uLpMean.value = lightPollutionMeanRef.current
       lpMat.uniforms.uSunAltitude.value = latestSunAltDeg
+      let auroraAnimating = false
       const updateCelestialLayers = (utc: number) => {
         const sunAlt = utc === latestSkyUtc ? latestSunAltDeg :
           sunPositionAt(origin.lat, origin.lon, sceneGroundElevM, utc).altitudeDeg
@@ -4342,6 +4367,9 @@ export function ImmersiveView({
           camera,
           showTrajectories: skyTogglesRef.current.showTrajectories,
         })
+        auroraAnimating = aurora.update(auroraRef.current.settings, auroraRef.current.field,
+          siteAt(camera.position.x,camera.position.z), utc, sunAlt, performance.now(),
+          stripWantedRef.current || timelapsePreviewLookLockedRef.current)
       }
       updateCelestialLayers(captureUtc)
 
@@ -4466,7 +4494,7 @@ export function ImmersiveView({
         }
       }
 
-      const waterAnimating = prepareWater(camera, !useCubemap)
+      const waterAnimating = prepareWater(camera, !useCubemap) || auroraAnimating
       if (useCubemap) {
         stereoPass.setAtlasPreview(atlasOn)
         const stage = Number(camera.userData.stageVfovDeg) || stageFov
@@ -4681,6 +4709,7 @@ export function ImmersiveView({
     if (activeRef.current) invalidate()
 
     return () => {
+      aurora.dispose()
       water?.dispose()
       disposed = true
       stopBuildingSettings()
@@ -4794,6 +4823,8 @@ export function ImmersiveView({
     apiRef.current?.setSkyUtc(skyUtcMs)
   }, [
     skyUtcMs,
+    auroraSettings,
+    auroraForecast.field,
     waterSettings,
     localHalo,
     nakedEye,
@@ -4883,7 +4914,7 @@ export function ImmersiveView({
   // Publish shareable settings even when the camera is stationary.
   useEffect(() => {
     publishViewRef.current()
-  }, [focalMm, eyeHeightM, nakedEye, waterSettings])
+  }, [focalMm, eyeHeightM, nakedEye, waterSettings, auroraSettings])
 
   // Drop session stage zoom when leaving immersive so the next open is default FOV.
   useEffect(() => {
@@ -5129,6 +5160,9 @@ export function ImmersiveView({
       apply(...args)
     }
   const sceneLookProps = {
+    aurora: <AuroraSkyControl value={auroraSettings} onChange={setAuroraSettings}
+      seek={timelapsePreviewActive ? undefined : onSkyUtcChange}
+      lat={observerLat} lon={observerLon} utc={skyUtcMs} {...auroraForecast} />,
     water: {
       value: waterSettings,
       status: waterStatus,

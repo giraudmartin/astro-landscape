@@ -54,7 +54,6 @@ export function WaterControl({value, onChange}: WaterControlProps) {
           <button type="button" onClick={()=>onChange(DEFAULT_WATER)}>{t('viewfinder.water.reset')}</button>
         </div>
       </details>
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors · VersaTiles</a>
     </>}
   </section>
 }

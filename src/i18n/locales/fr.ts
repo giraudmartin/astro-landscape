@@ -368,7 +368,12 @@ export const fr = {
     zoomIn: 'Zoomer la carte',
     zoomOut: 'Dézoomer la carte',
     view3d: 'Vue 3D',
-    aurora: { north: 'Arctique', south: 'Antarctique', title: 'Aurores', forecast: 'Prévision NOAA', low: 'Faible', high: 'Forte', loading: 'Chargement…', error: 'Prévision indisponible', stale: 'Actualisation impossible' },
+    aurora: {
+      north: 'Arctique', south: 'Antarctique', title: 'Aurores', forecast: 'Prévision NOAA', low: 'Faible', high: 'Forte', loading: 'Chargement…', error: 'Prévision indisponible', stale: 'Actualisation impossible',
+      syncTitle: 'Changer l’heure de la carte ?',
+      syncMessage: 'La carte est réglée sur le {current} UTC. Passer au {forecast} UTC pour afficher les aurores à l’heure de la prévision NOAA ?',
+      syncConfirm: 'Utiliser l’heure NOAA',
+    },
     myLocation: 'Ma position',
     basemap: {
       satellite: 'Satellite',
@@ -762,6 +767,8 @@ export const fr = {
     darkNight: 'Nuit noire',
     moonlight: 'Clair de lune',
     curvesAria: 'Courbes',
+    simulatedAurora: 'Activité simulée',
+    simulatedAuroraHelp: 'Les variations sont générées pour la simulation. Les pics ne prédisent aucune aurore réelle.',
     legend: {
       sun: 'Soleil',
       moon: 'Lune',
@@ -1260,6 +1267,8 @@ export const fr = {
       landscapeHint: 'Bâtiments 3D, eau et sol de nuit',
       sky: 'Ciel',
       skyHint: 'Atmosphère, étoiles, pollution',
+      aurora: 'Aurores',
+      auroraHint: 'Kp, prévisions OVATION et intensité',
       milkyWayNeb: 'Voie lactée',
       milkyWayNebHint: 'Exposition, luminosité, saturation',
       weather: 'Météo',

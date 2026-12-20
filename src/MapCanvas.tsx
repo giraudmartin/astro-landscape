@@ -161,6 +161,9 @@ type MapCanvasProps = {
   plHeatmapOpacity: number
   plLegendOpen: boolean
   onPlLegendOpenChange: (next: boolean) => void
+  auroraEnabled: boolean
+  onAuroraEnabledChange: (enabled: boolean) => void
+  onAuroraLegendChange: (next: {validAt?:number} | null) => void
   addressSearchOpen: boolean
   spot: SpotState | null
   onModeChange: (
@@ -390,6 +393,9 @@ export function MapCanvas({
   plHeatmapOpacity,
   plLegendOpen,
   onPlLegendOpenChange,
+  auroraEnabled,
+  onAuroraEnabledChange,
+  onAuroraLegendChange,
   addressSearchOpen,
   spot,
   onModeChange,
@@ -1866,6 +1872,9 @@ export function MapCanvas({
         onPlHeatmapOpacityCommit={commitPlHeatmapOpacity}
         plLegendOpen={plLegendOpen}
         onPlLegendOpenChange={onPlLegendOpenChange}
+        auroraEnabled={auroraEnabled}
+        onAuroraEnabledChange={onAuroraEnabledChange}
+        onAuroraLegendChange={onAuroraLegendChange}
         addressSearchOpen={addressSearchOpen}
         onAddressSearchOpenChange={onAddressSearchOpenChange}
         onAddressSelect={(result) => apiRef.current?.flyToAddress(result)}

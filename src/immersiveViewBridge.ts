@@ -19,6 +19,7 @@ export type ImmersiveViewSnapshot = {
   /** DEM ground MSL under the eye (m). */
   groundElevM: number
   eyeHeightM: number
+  aurora?: import('./auroraSettings').AuroraSettings
   water?: import('./waterSettings').WaterSettings
   nakedEye?: boolean
   /** Compass heading of the view center (° clockwise from north). */

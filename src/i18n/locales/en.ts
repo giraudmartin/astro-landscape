@@ -751,6 +751,8 @@ export const en = {
     calendar: 'Calendar',
     collapse: 'Collapse timeline',
     collapseHandle: 'Drag down to collapse the timeline',
+    darkNight: 'Dark night',
+    moonlight: 'Moonlight',
     curvesAria: 'Curves',
     legend: {
       sun: 'Sun',

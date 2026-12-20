@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { MoonPhase } from 'astronomy-engine'
+import { moonFractionAt, moonlightStrength } from './dayLight'
 import { loadAppSettings, patchAppSettings } from './appSettings'
 import {
   buildDayInfo,
+  phaseLabelFromFraction,
   buildMonthCalendar,
   civilClockFromUtc,
   civilDayEndUtcMs,
@@ -199,9 +202,9 @@ export function TimelineDock({
 
   const playheadClock = civilClockFromUtc(playheadUtcMs, civil)
   const sunAlt = sunAltitudeDegAt(lat, lon, elevationM, playheadUtcMs)
-  const moonAlt = advanced
-    ? moonAltitudeDegAt(lat, lon, elevationM, playheadUtcMs)
-    : null
+  const moonAlt = moonAltitudeDegAt(lat, lon, elevationM, playheadUtcMs)
+  const fraction = moonFractionAt(playheadUtcMs)
+  const waxing = MoonPhase(new Date(playheadUtcMs)) < 180
   const milkyAlt = advanced
     ? galacticCenterAltitudeDegAt(lat, lon, elevationM, playheadUtcMs)
     : null
@@ -221,6 +224,12 @@ export function TimelineDock({
   const phase = skyEventFromSunAltitude(sunAlt, {
     morning: isMorningAt(playheadUtcMs, civil),
   })
+
+  const periodLabel = phase.id === 'night'
+    ? moonlightStrength(moonAlt, fraction) >= 0.05
+      ? t('timeline.moonlight')
+      : t('timeline.darkNight')
+    : phase.label
 
   const focusUtc =
     dayInfo.sunset?.datetimeUtc ??
@@ -531,8 +540,8 @@ export function TimelineDock({
 
         <div className="moon-timeline-dock__ephemeris">
           <span>
-            {phase.label} · {t('timeline.legend.sun')} {sunAlt.toFixed(1)}°
-            {moonAlt != null
+            {periodLabel} · {t('timeline.legend.sun')} {sunAlt.toFixed(1)}°
+            {advanced
               ? ` · ${t('timeline.legend.moon')} ${moonAlt.toFixed(1)}°`
               : ''}
             {milkyAlt != null
@@ -543,8 +552,8 @@ export function TimelineDock({
               : ''}
           </span>
           <span>
-            {t('timeline.legend.moon')} {dayInfo.illuminationPercent}% ·{' '}
-            {dayInfo.phaseLabel}
+            {t('timeline.legend.moon')} {Math.round(fraction * 100)}% ·{' '}
+            {phaseLabelFromFraction(fraction, waxing)}
           </span>
         </div>
       </div>

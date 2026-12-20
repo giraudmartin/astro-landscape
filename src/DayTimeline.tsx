@@ -4,7 +4,6 @@ import {
   civilDateFromUtc,
   civilDayEndUtcMs,
   civilDayStartUtcMs,
-  civilFractionFromUtc,
   type CivilPlace,
   galacticCenterAltitudeDegAt,
   moonAltitudeDegAt,
@@ -18,7 +17,7 @@ import {
   objectAltitudeDegAt,
   type CelestialObject,
 } from './celestialObjects'
-import { dayLightGradientCssAlongUtc } from './dayLight'
+import { moonFractionAt, timelineColor } from './dayLight'
 import { useT } from './i18n'
 
 export const TIMELINE_VISIBLE_RADIUS_STEPS_MS = [
@@ -223,29 +222,10 @@ export function DayTimeline({
     return list
   }, [dayInfo, dayStart, dayEnd])
 
-  const sunriseFrac = dayInfo.sunrise
-    ? civilFractionFromUtc(Date.parse(dayInfo.sunrise.datetimeUtc), place)
-    : null
-  const sunsetFrac = dayInfo.sunset
-    ? civilFractionFromUtc(Date.parse(dayInfo.sunset.datetimeUtc), place)
-    : null
-
   const windowStart = playheadUtcMs - radius
   const windowEnd = playheadUtcMs + radius
   const span = Math.max(windowEnd - windowStart, 1)
   const pxPerMs = width / span
-
-  const gradient = useMemo(
-    () =>
-      dayLightGradientCssAlongUtc(
-        windowStart,
-        windowEnd,
-        sunriseFrac,
-        sunsetFrac,
-        (utcMs) => civilFractionFromUtc(utcMs, place),
-      ),
-    [windowStart, windowEnd, sunriseFrac, sunsetFrac, place],
-  )
 
   const tickStep = pickTickStepMs(pxPerMs)
   const ticks: Array<{ utcMs: number; label: string; major: boolean }> = []
@@ -277,20 +257,25 @@ export function DayTimeline({
       : null
 
   const altitudeSamples = useMemo(() => {
-    if (!advanced) return null
     const times: number[] = []
     const sun: number[] = []
     const moon: number[] = []
     const milky: number[] = []
     const target: number[] = []
-    let targetOk = plotOverlay != null
+    // Phase varies slowly across the visible window (at most 16 hours).
+    const startFraction = moonFractionAt(sampleStart)
+    const endFraction = moonFractionAt(sampleEnd)
+    const colors: string[] = []
+    let targetOk = advanced && plotOverlay != null
     const denom = Math.max(1, sampleCount - 1)
     for (let i = 0; i < sampleCount; i += 1) {
       const t = sampleStart + ((sampleEnd - sampleStart) * i) / denom
       times.push(t)
       sun.push(sunAltitudeDegAt(lat, lon, elevationM, t))
       moon.push(moonAltitudeDegAt(lat, lon, elevationM, t))
-      milky.push(galacticCenterAltitudeDegAt(lat, lon, elevationM, t))
+      const fraction = startFraction + (endFraction - startFraction) * i / denom
+      colors.push(timelineColor(sun[i]!, moon[i]!, fraction))
+      if (advanced) milky.push(galacticCenterAltitudeDegAt(lat, lon, elevationM, t))
       if (plotOverlay && targetOk) {
         const alt = objectAltitudeDegAt(plotOverlay, lat, lon, elevationM, t)
         if (alt == null) {
@@ -302,6 +287,7 @@ export function DayTimeline({
     }
     return {
       times,
+      colors,
       sun,
       moon,
       milky,
@@ -318,8 +304,14 @@ export function DayTimeline({
     plotOverlay,
   ])
 
+  // Keep the gradient aligned with the curves between cached sample boundaries.
+  const stops = altitudeSamples.times.map((time, i) =>
+    `${altitudeSamples.colors[i]} ${(((time - windowStart) / span) * 100).toFixed(2)}%`,
+  )
+  const gradient = `linear-gradient(90deg, ${stops.join(', ')})`
+
   const altitudeCurves = useMemo(() => {
-    if (!altitudeSamples || !(width > 0)) return null
+    if (!advanced || !(width > 0)) return null
     const xs = altitudeSamples.times.map(
       (t) => ((t - windowStart) / span) * width,
     )
@@ -330,7 +322,7 @@ export function DayTimeline({
       milky: altitudeSamples.milky,
       target: altitudeSamples.target,
     }
-  }, [altitudeSamples, windowStart, span, width])
+  }, [advanced, altitudeSamples, windowStart, span, width])
 
   const playheadAlts = useMemo(() => {
     if (!advanced) return null

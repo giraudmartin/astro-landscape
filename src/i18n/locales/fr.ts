@@ -758,6 +758,8 @@ export const fr = {
     calendar: 'Calendrier',
     collapse: 'Réduire la timeline',
     collapseHandle: 'Glisser pour réduire la timeline',
+    darkNight: 'Nuit noire',
+    moonlight: 'Clair de lune',
     curvesAria: 'Courbes',
     legend: {
       sun: 'Soleil',

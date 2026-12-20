@@ -1,0 +1,23 @@
+{
+  "errors": [],
+  "http": {
+    "api.open-meteo.com400": 3
+  },
+  "sites": {
+    "stokksnes": "8 Kio · 482 ms · Détection Baie · 0.00 m niveau moyen · 75 % abrité",
+    "vestrahorn": "8 Kio · 1402 ms · Détection Baie · 0.00 m niveau moyen · 69 % abrité",
+    "raz": "27 Kio · 1270 ms · Détection Mer · 0.00 m niveau moyen · 23 % abrité"
+  },
+  "stokksnes": 104.00612713231654,
+  "damp": 103.88919149573218,
+  "wet": 110.03897193700138,
+  "mask": 203.00319084458118,
+  "vestrahorn": 108.62725538650416,
+  "sea": 94.68327357559447,
+  "lake": 111.46641068059931,
+  "river": 102.73572910726732,
+  "inlet": 108.60548717642075,
+  "wind": 99.30614089290857,
+  "panel": 102.0349653361392,
+  "raz": 94.13280082560246
+}

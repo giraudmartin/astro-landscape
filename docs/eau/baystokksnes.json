@@ -1,0 +1,13 @@
+{
+  "errors": [],
+  "http": {
+    "api.open-meteo.com400": 1
+  },
+  "sites": {
+    "stokksnes": "8 Kio · 491 ms · Détection Baie · 0.00 m niveau moyen · 75 % abrité"
+  },
+  "stokksnes": 104.00612713231654,
+  "damp": 103.1779328213993,
+  "wet": 110.2287077332053,
+  "mask": 203.00319084458118
+}

@@ -261,8 +261,28 @@ async function applyNamedState(name: string): Promise<{ state: string }> {
   return { state: name }
 }
 
+let openedWater = false
+
 /** Call once from App mount. */
 export function installThreeGameTestHooks(): void {
+  const query = new URLSearchParams(location.search)
+  const spot = query.get('spot')
+  if (!openedWater && query.get('water') === '1' && !query.has('at') &&
+      (spot === 'annecy' || spot === 'loire' || spot === 'raz' ||
+        spot === 'vestrahorn' || spot === 'stokksnes')) {
+    openedWater = true
+    const position = spot === 'vestrahorn' || spot === 'stokksnes'
+      ? {lat:64.246275,lon:spot==='stokksnes'?-14.9705:-14.965782,heightM:2,bearingDeg:0}
+      : spot === 'raz'
+      ? {lat:48.04,lon:-4.744,heightM:0,bearingDeg:255}
+      : spot === 'loire'
+        ? {lat:47.398,lon:0.683,heightM:44,bearingDeg:260}
+        : {lat:45.893,lon:6.158,heightM:447,bearingDeg:157}
+    queueMicrotask(() => window.__astroQaApp?.enterImmersive({
+      ...position, pitchDeg: -6,
+      date: '2026-06-15', localHour: 15,
+    }))
+  }
   let paused = false
   window.__THREE_GAME_TEST_HOOKS__ = {
     seed: () => {

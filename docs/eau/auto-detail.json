@@ -1,0 +1,41 @@
+{
+  "errors": [],
+  "http": {
+    "api.open-meteo.com400": 1
+  },
+  "sites": {
+    "annecy": "149 Kio · 1220 ms · Lac · 447.00 m médiane MNT"
+  },
+  "annecy": 114.32660912177352,
+  "wind10": 108.39408939286746,
+  "wind0": 116.86160890958928,
+  "lp0": 28.084916775200107,
+  "lp1": 51.31486836344027,
+  "halo": 98.85724100841676,
+  "haloStatus": {
+    "source": "app",
+    "status": "ready",
+    "label": "VIIRS VNL 2024 · relief Mapterhorn",
+    "sources": 2124,
+    "referenceAltitudeKm": 0.44,
+    "yMinKm": 0.2404739201068878,
+    "yMaxKm": 8.240473920106888,
+    "progress": 1,
+    "cacheKey": "halo-field-v1:5c1c200",
+    "readyMs": 40371,
+    "centerScene": {
+      "x": 0,
+      "z": 0
+    },
+    "active": true,
+    "controls": {
+      "enabled": true,
+      "intensity": 1,
+      "heightKm": 1.4,
+      "haze": 0.45,
+      "tempK": 2800,
+      "viirsGround": false,
+      "viirsOpacity": 0.85
+    }
+  }
+}

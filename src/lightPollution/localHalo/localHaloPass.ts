@@ -741,7 +741,7 @@ export type LocalHaloPass = {
   hasField: () => boolean
   /** Bind the offscreen target; draw the scene (and its overlays) after. */
   begin: (renderer: THREE.WebGLRenderer, width?: number, height?: number) => void
-  /** Composite to the canvas. */
+  /** Composite to the canvas or a display-encoded reflection target. */
   end: (
     renderer: THREE.WebGLRenderer,
     camera: THREE.PerspectiveCamera,
@@ -749,6 +749,7 @@ export type LocalHaloPass = {
     tuning: LocalHaloTuning,
     clouds?: LocalHaloCloudFrame | null,
     rotating?: boolean,
+    output?: THREE.WebGLRenderTarget | null,
   ) => number
   dispose: () => void
 }
@@ -1079,8 +1080,9 @@ export function createLocalHaloPass(): LocalHaloPass {
     t: LocalHaloTuning,
     clouds: LocalHaloCloudFrame | null = null,
     rotating = false,
+    output: THREE.WebGLRenderTarget | null = null,
   ) => {
-    renderer.setRenderTarget(null)
+    renderer.setRenderTarget(output)
     const cloudsOn = clouds != null && weatherWantsVolumePass(clouds.weather)
     if (!current && !cloudsOn && !t.groundView) return 0
 
@@ -1175,7 +1177,7 @@ export function createLocalHaloPass(): LocalHaloPass {
       renderer.setRenderTarget(motionTarget)
       quad.material = cloudsOn ? movingClouds : movingHalo
       renderer.render(postScene, postCamera)
-      renderer.setRenderTarget(null)
+      renderer.setRenderTarget(output)
       quad.material = resolveVolume
     } else if (!cloudsOn) quad.material = haloMaterial
     else if (!clouds?.reference && uniforms.uHaloAir.value === 0) {

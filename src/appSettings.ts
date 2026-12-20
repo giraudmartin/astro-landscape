@@ -1,4 +1,5 @@
 import type { BasemapMode } from './basemapMode'
+import { DEFAULT_WATER, normalizeWater } from './waterSettings'
 import { detectBrowserLocale, isLocale, type Locale } from './i18n'
 import { TRIPOD_HEIGHT_M, clampEyeHeightM } from './presets'
 import { TIMELINE_VISIBLE_RADIUS_STEPS_MS } from './DayTimeline'
@@ -165,6 +166,7 @@ export type ImmersiveSettings = {
    */
   lightPollutionAmount: number
   /** Local volumetric halo above VIIRS emitters (24 × 24 km zone). */
+  water: import('./waterSettings').WaterSettings
   localHaloEnabled: boolean
   /** Halo intensity 0…2.5 (slider %/100). */
   localHaloIntensity: number
@@ -261,6 +263,7 @@ export const DEFAULT_IMMERSIVE_SETTINGS: ImmersiveSettings = {
   airglowWaves: AIRGLOW_WAVES_DEFAULT,
   zodiacalAmount: ZODIACAL_AMOUNT_DEFAULT,
   lightPollutionAmount: LIGHT_POLLUTION_AMOUNT_DEFAULT,
+  water: DEFAULT_WATER,
   localHaloEnabled: LOCAL_HALO_ENABLED_DEFAULT,
   localHaloIntensity: LOCAL_HALO_INTENSITY_DEFAULT,
   localHaloHeightKm: LOCAL_HALO_HEIGHT_KM_DEFAULT,
@@ -501,6 +504,7 @@ function normalizeImmersive(value: unknown): ImmersiveSettings {
           DEFAULT_IMMERSIVE_SETTINGS.lightPollutionAmount,
       ),
     ),
+    water: normalizeWater(row.water),
     localHaloEnabled: readBoolean(
       row.localHaloEnabled,
       DEFAULT_IMMERSIVE_SETTINGS.localHaloEnabled,

@@ -79,7 +79,7 @@ export const APP_ATTRIBUTIONS: readonly AttributionEntry[] = [
     id: 'openstreetmap',
     nameKey: 'settings.attr.osm',
     credit:
-      'Basemap labels and 3D buildings © OpenFreeMap © OpenMapTiles © OpenStreetMap contributors (ODbL). Place search via Photon (Komoot) on OpenStreetMap data — fair-use of the public photon.komoot.io API.',
+      'Water polygons via VersaTiles © OpenStreetMap contributors (ODbL). Basemap labels and 3D buildings © OpenFreeMap © OpenMapTiles © OpenStreetMap contributors (ODbL). Place search via Photon (Komoot) on OpenStreetMap data — fair-use of the public photon.komoot.io API.',
     url: 'https://www.openstreetmap.org/copyright',
   },
   {

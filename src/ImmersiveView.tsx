@@ -14,6 +14,8 @@ import {
   type ReactNode,
 } from 'react'
 import * as THREE from 'three'
+import { readInitialShareLink } from './shareLinkSync'
+import { encodeWater, type WaterSettings, type WaterStatus } from './waterSettings'
 import { loadAppSettings, patchAppSettings } from './appSettings'
 import {
   SCENE_MARK_INTERVAL_MS,
@@ -663,6 +665,18 @@ export function ImmersiveView({
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const savedImmersive = useMemo(() => loadAppSettings().immersive, [])
+  const [waterSettings, setWaterSettings] = useState<WaterSettings>(() => {
+    const shared = readInitialShareLink()?.water
+    if (shared) return shared
+    const params = new URLSearchParams(location.search)
+    if (QA_HOOKS_ENABLED && params.has('wet')) {
+      return {...savedImmersive.water, wet: Math.round(Math.min(100, Math.max(0, Number(params.get('wet')) || 0)))}
+    }
+    return savedImmersive.water
+  })
+  const waterRef = useRef(waterSettings)
+  waterRef.current = waterSettings
+  const [waterStatus, setWaterStatus] = useState<WaterStatus>('loading')
   const initialViewRef = useRef(initialView)
   const [focalMm, setFocalMm] = useState(
     () => initialViewRef.current?.focalMm ?? savedImmersive.focalMm,
@@ -1837,6 +1851,7 @@ export function ImmersiveView({
     // animates (walk, refine, clouds, loading).
     let renderUntil = 0
     let airglowTimer = 0
+    let waterTimer = 0
     let wakeLoop = () => {}
     const invalidate = (settleMs = RENDER_SETTLE_MS) => {
       renderUntil = Math.max(renderUntil, performance.now() + settleMs)
@@ -2552,6 +2567,7 @@ export function ImmersiveView({
       return Boolean((mat as THREE.Material | undefined)?.userData?.isFlatTerrain)
     }
     const releaseTerrain = (terrain: LocalTerrainHandle) => {
+      water?.detach(terrain)
       // Flat discs are disposable stubs — never park them as DEM cache.
       // Same spot quit→relaunch: keep GPU mesh. Incomplete builds still die.
       if (parkOnRelease && terrain.ready && !isFlatTerrainHandle(terrain)) {
@@ -3146,6 +3162,7 @@ export function ImmersiveView({
         lat: site.lat,
         lon: site.lon,
         groundElevM: eyeGroundElevMsl,
+        water: waterRef.current,
         eyeHeightM: eyeHeightRef.current,
         nakedEye: skyTogglesRef.current.nakedEye,
         panoMode: panoModeRef.current,
@@ -3173,6 +3190,7 @@ export function ImmersiveView({
         snap.lon.toFixed(6),
         snap.groundElevM.toFixed(0),
         snap.eyeHeightM.toFixed(2),
+        encodeWater(waterRef.current),
         snap.nakedEye,
         snap.yawDeg.toFixed(1),
         snap.pitchDeg.toFixed(1),
@@ -4096,6 +4114,34 @@ export function ImmersiveView({
       }
       refreshBuildings()
     })
+    let water: ReturnType<typeof import('./waterSurface').createWaterSurface> | undefined
+    let waterLoading = false
+    const refreshWater = () => {
+      if (disposed) return
+      stripSessionRef.current?.refreshTime()
+      invalidate()
+    }
+    const prepareWater = (view: THREE.PerspectiveCamera, direct: boolean, width?: number, height?: number) => {
+      if (flatTerrain) return false
+      if (!water && !waterLoading && waterRef.current.enabled) {
+        waterLoading = true
+        void Promise.all([
+          import('./waterSurface'),
+          (import.meta.env.DEV || import.meta.env.VITE_QA_HOOKS === '1') &&
+            new URLSearchParams(location.search).get('lab') === '1' ? import('./waterLab') : null,
+        ]).then(([module, lab]) => {
+          if (disposed) return
+          water = module.createWaterSurface(refreshWater, setWaterStatus, mobileTerrain,
+            lab?.waterLab(host, invalidate))
+          refreshWater()
+        }).catch(() => { if (!disposed) setWaterStatus('unavailable') })
+      }
+      return water?.frame(renderer, scene, view, origin, activeTerrain,
+        latestSunDir, cloudMoonDirection, cloudMoonStrength, direct,
+        [sky.mesh, sky.zodiacalMesh, nightSky.root], framingMarker.root,
+        cam => renderImmersiveLightPollution(sky, renderer, cam),
+        localHaloField, localHaloTuning(), localHaloTerrainFrame(), waterRef.current, width, height)
+    }
     const tick = () => {
       if (disposed) return
       // Parked same-spot scene stays mounted but must NOT spin empty RAF —
@@ -4317,6 +4363,7 @@ export function ImmersiveView({
             nightSky,
             initialUtc: captureUtc,
             paths: [...skyBodies.paths, ...nightSky.horizonLines, nightSky.vectors.grid],
+            prepareScene: (slice, width, height) => prepareWater(slice, true, width, height),
             renderVolume: (sliceCamera, width, height) => {
               const weather = weatherAt(latestSkyUtc)
               const tuning = localHaloTuning()
@@ -4419,6 +4466,7 @@ export function ImmersiveView({
         }
       }
 
+      const waterAnimating = prepareWater(camera, !useCubemap)
       if (useCubemap) {
         stereoPass.setAtlasPreview(atlasOn)
         const stage = Number(camera.userData.stageVfovDeg) || stageFov
@@ -4504,11 +4552,11 @@ export function ImmersiveView({
           now >= gestureUntil &&
           !timelapsePreviewLookLockedRef.current
         const dt = now - dprLastFrameAt
-        if (touchRenderer && steady && (animating || now < renderUntil) &&
+        if (touchRenderer && steady && (animating || waterAnimating || now < renderUntil) &&
             requestedRatio !== adaptiveDpr.ratio) {
           requestRatio(adaptiveDpr.ratio)
           adaptiveDpr.reset()
-        } else if (steady && dprLastFrameAt > 0 && dt < 250) {
+        } else if (steady && dprLastFrameAt > 0 && dt < 250 && (!waterAnimating || animating || now < renderUntil)) {
           const next = adaptiveDpr.frame(dt, now)
           if (next != null) {
             requestRatio(next)
@@ -4538,6 +4586,13 @@ export function ImmersiveView({
       }
       if (animating || now < renderUntil) {
         raf = window.requestAnimationFrame(tick)
+        return
+      }
+      if (waterAnimating) {
+        // Input can wake the camera immediately between wave frames.
+        raf = 0
+        window.clearTimeout(waterTimer)
+        waterTimer = window.setTimeout(wakeRenderLoop, mobileTerrain ? 32 : 20)
         return
       }
       // Draw one sharp still without losing the measured motion budget.
@@ -4602,6 +4657,7 @@ export function ImmersiveView({
         setStageProjection(pano ? 'equirectangular' : 'rectilinear')
         if (pano) applyStageProjection(shot, vfov)
         renderer.setRenderTarget(target)
+        prepareWater(shot, true, width, height)
         renderer.render(scene, shot)
         renderImmersiveLightPollution(sky, renderer, shot)
         const pixels = new Uint8Array(width * height * 4)
@@ -4625,6 +4681,7 @@ export function ImmersiveView({
     if (activeRef.current) invalidate()
 
     return () => {
+      water?.dispose()
       disposed = true
       stopBuildingSettings()
       buildings?.dispose()
@@ -4640,6 +4697,7 @@ export function ImmersiveView({
       renderThumbRef.current = null
       stopRenderRequests()
       window.clearTimeout(airglowTimer)
+      window.clearTimeout(waterTimer)
       if (import.meta.env.DEV) {
         const w = window as unknown as {
           __astroSetLook?: unknown
@@ -4736,6 +4794,7 @@ export function ImmersiveView({
     apiRef.current?.setSkyUtc(skyUtcMs)
   }, [
     skyUtcMs,
+    waterSettings,
     localHalo,
     nakedEye,
     showMilkyWay,
@@ -4824,7 +4883,7 @@ export function ImmersiveView({
   // Publish shareable settings even when the camera is stationary.
   useEffect(() => {
     publishViewRef.current()
-  }, [focalMm, eyeHeightM, nakedEye])
+  }, [focalMm, eyeHeightM, nakedEye, waterSettings])
 
   // Drop session stage zoom when leaving immersive so the next open is default FOV.
   useEffect(() => {
@@ -5070,6 +5129,14 @@ export function ImmersiveView({
       apply(...args)
     }
   const sceneLookProps = {
+    water: {
+      value: waterSettings,
+      status: waterStatus,
+      onChange: (water: WaterSettings) => {
+        setWaterSettings(water)
+        patchAppSettings({ immersive: { water } })
+      },
+    },
     quality: {
       value: terrainQuality,
       notice: qualityNotice,

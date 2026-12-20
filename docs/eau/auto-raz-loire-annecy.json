@@ -1,0 +1,46 @@
+{
+  "errors": [],
+  "http": {
+    "api.open-meteo.com400": 3
+  },
+  "sites": {
+    "raz": "27 Kio · 438 ms · Mer · 0.00 m niveau moyen",
+    "loire": "381 Kio · 1854 ms · Rivière · 42.82 m MNT local",
+    "annecy": "149 Kio · 1328 ms · Lac · 447.00 m médiane MNT"
+  },
+  "raz": 151.10182848134863,
+  "loire": 102.34079585305952,
+  "annecy": 114.32270988858238,
+  "wind10": 108.37914733194894,
+  "wind0": 116.86094458395893,
+  "lp0": 28.08642235293125,
+  "lp1": 83.19703723109753,
+  "halo": 108.06225109450368,
+  "no-halo": 83.19084289916358,
+  "haloStatus": {
+    "source": "app",
+    "status": "ready",
+    "label": "VIIRS VNL 2024 · relief Mapterhorn",
+    "sources": 2124,
+    "referenceAltitudeKm": 0.44,
+    "yMinKm": 0.2404739201068878,
+    "yMaxKm": 8.240473920106888,
+    "progress": 1,
+    "cacheKey": "halo-field-v1:5c1c200",
+    "readyMs": 40465,
+    "centerScene": {
+      "x": 0,
+      "z": 0
+    },
+    "active": false,
+    "controls": {
+      "enabled": true,
+      "intensity": 0,
+      "heightKm": 1.4,
+      "haze": 0.45,
+      "tempK": 2800,
+      "viirsGround": false,
+      "viirsOpacity": 0.85
+    }
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "errors": [],
+  "http": {
+    "api.open-meteo.com400": 2
+  },
+  "tests": {
+    "off": {
+      "frames": 99,
+      "fps": 60.00727360957269,
+      "low": 57.80346826783853,
+      "cpu": 0.7779999992251396,
+      "gpu": 3.4941740800000023,
+      "stats": {
+        "fps": 60,
+        "passes": 2,
+        "drawCalls": 24,
+        "triangles": 4844386,
+        "points": 0,
+        "lines": 667,
+        "path": "direct"
+      },
+      "memory": {
+        "geometries": 24,
+        "textures": 10,
+        "programs": 21
+      },
+      "drawingBuffer": {
+        "width": 1440,
+        "height": 900
+      },
+      "eye": {
+        "east": 0,
+        "north": 0,
+        "y": 1.7
+      }
+    },
+    "on": {
+      "frames": 99,
+      "fps": 59.99999999999999,
+      "low": 58.47953218412662,
+      "cpu": 0.953000001013279,
+      "gpu": 4.484196799999999,
+      "stats": {
+        "fps": 60.00774293526457,
+        "passes": 2,
+        "drawCalls": 46,
+        "triangles": 9688772,
+        "points": 0,
+        "lines": 667,
+        "path": "direct"
+      },
+      "memory": {
+        "geometries": 24,
+        "textures": 10,
+        "programs": 21
+      },
+      "drawingBuffer": {
+        "width": 1440,
+        "height": 900
+      },
+      "eye": {
+        "east": 0,
+        "north": 0,
+        "y": 1.7
+      }
+    },
+    "auto": {
+      "frames": 99,
+      "fps": 59.99272815459652,
+      "low": 58.8235294117647,
+      "cpu": 0.7950000020861626,
+      "gpu": 4.3339936,
+      "stats": {
+        "fps": 59.996129283365995,
+        "passes": 2,
+        "drawCalls": 46,
+        "triangles": 9688772,
+        "points": 0,
+        "lines": 667,
+        "path": "direct"
+      },
+      "memory": {
+        "geometries": 24,
+        "textures": 10,
+        "programs": 21
+      },
+      "drawingBuffer": {
+        "width": 1440,
+        "height": 900
+      },
+      "eye": {
+        "east": 0,
+        "north": 0,
+        "y": 1.7
+      }
+    }
+  },
+  "device": {
+    "gpu": {
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 (0x00002F04) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "width": 1440,
+    "height": 900,
+    "dpr": 1,
+    "touch": 0
+  },
+  "link": "http://127.0.0.1:4199/?at=45.893,6.158&h=1.7&az=157&pitch=-6&fov=48&t=2026-06-15T12:00Z&waterView=1.bay.3.110.35.85.65.25&lens=20",
+  "reopened": {
+    "enabled": true,
+    "type": "bay",
+    "wind": 3,
+    "direction": 110,
+    "roughness": 35,
+    "reflection": 85,
+    "wet": 65,
+    "quality": 25
+  }
+}

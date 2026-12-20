@@ -1,0 +1,17 @@
+{
+  "errors": [],
+  "tests": {},
+  "failed": {
+    "api.open-meteo.com400": 2
+  },
+  "ready": 8960,
+  "hydro": "149 Kio · 1631 ms · 447.00 m médiane MNT · rejet ≥ 1,3 m",
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 (0x00002F04) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "shore": {
+    "east": -500,
+    "north": 550,
+    "y": 1.6644245316468695
+  },
+  "warmOriginal": 7157,
+  "originalPanel": 0
+}

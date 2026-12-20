@@ -185,6 +185,7 @@ export function createPanoStripPass(
   renderVolume: (camera: THREE.PerspectiveCamera, width: number, height: number) => boolean,
   nightSky: NightSkyHandle,
   paths: readonly THREE.LineSegments[],
+  prepareScene?: (camera: THREE.PerspectiveCamera, width: number, height: number) => void,
 ): PanoStripPass {
   let strip = new THREE.WebGLRenderTarget(job.width, job.height, {
     depthBuffer: false,
@@ -310,6 +311,7 @@ export function createPanoStripPass(
         const visibility = layers.map(layer => layer.visible)
         try {
           for (const layer of layers) layer.visible = false
+          prepareScene?.(sliceCam, width, height)
           renderer.render(scene, sliceCam)
           renderOverlay(sliceCam)
           renderer.copyFramebufferToTexture(sliceTexture)

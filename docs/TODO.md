@@ -90,3 +90,14 @@ Vérifié avec scripts/qa-framings.mjs sur ordinateur et mobile, y compris la cr
 
 - [ ] Créer une landing page bilingue (FR/EN) sur `sadr3d.com` pour présenter Sadr3D et les fonctions de Sphere avec des captures, une FAQ et un bouton « Ouvrir Sphere ». Rendre le contenu indexable en HTML et conserver l’accès direct à `sphere.sadr3d.com`.
 - [ ] Pour le référencement dans les réponses des IA, illustrer une question concrète (« Comment savoir si la Voie lactée sera visible au-dessus d’une crête ? ») avec un exemple dans Sphere, une capture légendée et les limites de la simulation. Vérifier l’accès de Googlebot et d’OAI-SearchBot à la page publiée.
+
+### Eau en immersion
+
+- [x] Tester le mode « baie abritée » à Stokksnes, la sélection manuelle et le reflet sur sable mouillé hors du masque d’eau. [Comparaison à Vestrahorn](ETUDE_EAU.md#vestrahorn).
+- [ ] Vérifier la détection des baies sur des côtes découpées et des fjords, avec plusieurs points de mesure par bassin. Confronter la bande de sable réfléchissante à des photos prises à différentes marées.
+
+- [ ] Segmenter les plans d’eau par composante, comparer les cotes à des stations datées et construire un indice de confiance par berge. Reproduire les rejets du lac Blanc et la coupure de la pointe du Raz avec les [mesures de l’étude](ETUDE_EAU.md).
+- [ ] Tester des profils longitudinaux pour les rivières, les marées et les retenues variables. Vérifier les référentiels verticaux avant toute correction du terrain.
+- [ ] Comparer les reflets à des photos géolocalisées et horodatées, y compris au téléobjectif, avec relief occultant, bâtiments, pollution lumineuse, exposition et aurores.
+- [x] Intégrer le rendu avec détection hors champ et cadence adaptative. [Essais sur Pixel 9 Pro et assemblage panoramique](ETUDE_EAU.md#vérification-sur-appareils).
+- [ ] Vérifier les fichiers exportés, la stabilité et la chauffe en changeant de spot sur une longue session, puis comparer avec d’autres téléphones.

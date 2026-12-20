@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { WaterControlProps } from './WaterControl'
 import { useT } from './i18n'
 import {
   ChevronRightIcon,
@@ -44,6 +45,7 @@ type ViewfinderSceneSettingsControlProps = {
     notice?: string
     onChange: (quality: TerrainQuality) => void
   }
+  water: WaterControlProps
   landscape: {
     brightness: number
     contrast: number
@@ -113,6 +115,7 @@ export function ViewfinderSceneSettingsControl({
   flatTerrain = false,
   quality,
   landscape,
+  water,
   sky,
   milkyWayNeb,
   iconOnly: _iconOnly = false,
@@ -329,6 +332,7 @@ export function ViewfinderSceneSettingsControl({
         {!flatTerrain ? (
           <ViewfinderLandscapeControl
             {...landscape}
+            water={water}
             open={panel === 'landscape'}
             embed
           />

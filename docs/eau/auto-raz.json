@@ -1,0 +1,10 @@
+{
+  "errors": [],
+  "http": {
+    "api.open-meteo.com400": 1
+  },
+  "sites": {
+    "raz": "27 Kio · 395 ms · Mer · 0.00 m niveau moyen"
+  },
+  "raz": 93.4604055293724
+}

@@ -1,0 +1,19 @@
+{
+  "errors": [],
+  "http": {
+    "api.open-meteo.com400": 2,
+    "tiles.mapterhorn.com404": 230
+  },
+  "tests": {},
+  "device": {
+    "gpu": {
+      "vendor": "Google Inc. (ARM)",
+      "renderer": "ANGLE (ARM, Mali-G715, OpenGL ES 3.2)"
+    },
+    "width": 426,
+    "height": 828,
+    "dpr": 2.25,
+    "touch": 5
+  },
+  "sand": "Eau réaliste\nBaie abritée\nType d’eau\nAutomatique\nLac\nBaie abritée\nMer ouverte\nRivière\nVent\n0 m/s\nIntensité des reflets\n85%\nRéglages avancés\n© OpenStreetMap contributors · VersaTiles"
+}

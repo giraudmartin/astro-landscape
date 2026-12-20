@@ -60,6 +60,7 @@ export type PanoStripSession = {
 
 export function createPanoStripSession(input: {
   renderer: THREE.WebGLRenderer
+  prepareScene?: (camera: THREE.PerspectiveCamera, width: number, height: number) => void
   renderVolume: (camera: THREE.PerspectiveCamera, width: number, height: number) => boolean
   renderOverlay: (camera: THREE.PerspectiveCamera) => void
   paths: readonly THREE.LineSegments[]
@@ -85,6 +86,7 @@ export function createPanoStripSession(input: {
     input.renderVolume,
     input.nightSky,
     input.paths,
+    input.prepareScene,
   )
   pass.clear()
   const eye = input.eye.clone()

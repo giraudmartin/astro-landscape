@@ -1,0 +1,109 @@
+{
+  "errors": [],
+  "http": {
+    "api.open-meteo.com400": 1
+  },
+  "tests": {
+    "off": {
+      "frames": 99,
+      "fps": 60.00727361065667,
+      "low": 56.49717498903982,
+      "cpu": 1.8030000042915344,
+      "gpu": null,
+      "stats": {
+        "fps": 60.05424253610304,
+        "passes": 2,
+        "drawCalls": 24,
+        "triangles": 4844386,
+        "points": 0,
+        "lines": 667,
+        "path": "direct"
+      },
+      "memory": {
+        "geometries": 24,
+        "textures": 10,
+        "programs": 21
+      },
+      "drawingBuffer": {
+        "width": 639,
+        "height": 1242
+      },
+      "eye": {
+        "east": 0,
+        "north": 0,
+        "y": 1.7
+      }
+    },
+    "on": {
+      "frames": 99,
+      "fps": 56.978417266187044,
+      "low": 33.22259133581102,
+      "cpu": 1.84099999666214,
+      "gpu": null,
+      "stats": {
+        "fps": 57.05292149502116,
+        "passes": 2,
+        "drawCalls": 24,
+        "triangles": 4844386,
+        "points": 0,
+        "lines": 667,
+        "path": "direct"
+      },
+      "memory": {
+        "geometries": 24,
+        "textures": 10,
+        "programs": 21
+      },
+      "drawingBuffer": {
+        "width": 639,
+        "height": 1242
+      },
+      "eye": {
+        "east": 0,
+        "north": 0,
+        "y": 1.7
+      }
+    },
+    "auto": {
+      "frames": 99,
+      "fps": 56.71727298768261,
+      "low": 39.21568627450981,
+      "cpu": 1.8370000052452087,
+      "gpu": null,
+      "stats": {
+        "fps": 58.52516581858106,
+        "passes": 2,
+        "drawCalls": 24,
+        "triangles": 4844386,
+        "points": 0,
+        "lines": 667,
+        "path": "direct"
+      },
+      "memory": {
+        "geometries": 24,
+        "textures": 10,
+        "programs": 21
+      },
+      "drawingBuffer": {
+        "width": 639,
+        "height": 1242
+      },
+      "eye": {
+        "east": 0,
+        "north": 0,
+        "y": 1.7
+      }
+    }
+  },
+  "device": {
+    "gpu": {
+      "vendor": "Google Inc. (ARM)",
+      "renderer": "ANGLE (ARM, Mali-G715, OpenGL ES 3.2)"
+    },
+    "width": 426,
+    "height": 828,
+    "dpr": 2.25,
+    "touch": 5
+  },
+  "link": "http://127.0.0.1:4198/?at=45.893,6.158&h=1.7&az=157&pitch=-6&fov=48&t=2026-06-15T12:00Z&waterView=1.bay.3.110.35.85.65.25&lens=20"
+}

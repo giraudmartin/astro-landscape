@@ -15,10 +15,12 @@ import {
 } from './skyLighting'
 import { useT } from './i18n'
 import { BuildingToggle } from './BuildingToggle'
+import { WaterControl, type WaterControlProps } from './WaterControl'
 import { SettingsSlidersIcon } from './psIcons'
 import { ViewfinderFloatPanel } from './ViewfinderFloatPanel'
 
 type ViewfinderLandscapeControlProps = {
+  water?: WaterControlProps
   brightness: number
   contrast: number
   temperature: number
@@ -44,6 +46,7 @@ const DEFAULT_FLOAT_POS = { x: 24, y: 72 }
  * Landscape night settings — floating window (same chrome as Ciel).
  */
 export function ViewfinderLandscapeControl({
+  water,
   brightness,
   contrast,
   temperature,
@@ -85,6 +88,17 @@ export function ViewfinderLandscapeControl({
   const body = (
     <section className="vf-sky-panel__section">
       <BuildingToggle />
+      {water && (
+        <details className="landscape-water">
+          <summary>
+            {t('viewfinder.scene.water')}
+            <span> · {water.value.enabled
+              ? t(`viewfinder.water.${water.status}`)
+              : t('viewfinder.water.disabled')}</span>
+          </summary>
+          <WaterControl {...water} />
+        </details>
+      )}
       <h3 className="vf-sky-panel__section-title">
         {t('viewfinder.landscape.nightSoil')}
       </h3>

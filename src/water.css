@@ -1,0 +1,25 @@
+.landscape-water > summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 600;
+  font-size: .875rem;
+}
+.landscape-water > summary span { font-weight: 400; opacity: .8; }
+.water-controls {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  font-size: .8125rem;
+}
+.water-controls .building-quality { margin: 0; }
+.water-controls summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+.water-controls details[open] summary { margin-bottom: 8px; }
+.water-controls button {
+  min-height: 36px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.water-controls > a { font-size: .7rem; color: inherit; opacity: .8; }

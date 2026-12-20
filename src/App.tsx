@@ -144,7 +144,7 @@ import {
   getImmersiveCommands,
   getImmersiveView,
 } from './immersiveViewBridge'
-import { savedSpotAt, useTripodPosition, useTripodSavedSpot } from './useTripodSavedSpot'
+import { nearbyFramingSpot, savedSpotAt, useTripodPosition, useTripodSavedSpot } from './useTripodSavedSpot'
 import './App.css'
 import './timelineCalendar.css'
 
@@ -1184,6 +1184,14 @@ export default function App() {
     ? selectedCapture
     : undefined
 
+  const nearbySpot = useMemo(() => {
+    const pos = framingPosition ?? spot
+    if (!immersive || !framingsOpen || !pos || activeCapture) return null
+    if (currentFramingSpot && framingCounts.has(currentFramingSpot.id) &&
+      !currentFramingSpot.id.startsWith('geo:')) return null
+    return nearbyFramingSpot(personalSpots, pos, framingCounts)
+  }, [immersive, framingsOpen, framingPosition, spot, activeCapture, currentFramingSpot, personalSpots, framingCounts])
+
   // Camera changes live outside React. Sample only while the editing controls are visible.
   useEffect(() => {
     if (!activeCapture || framingsEditor || pendingCamera || !canSaveFraming) {
@@ -1207,11 +1215,7 @@ export default function App() {
     const { lat, lon } = live ?? spot
     // Read the tripod at capture time. The list filter is independent of the camera.
     const place = framingPlaceAt(lat, lon)
-    const opened = selectedPersonalSpotId && savedSpotAt(
-      personalSpots, spot.lat, spot.lon, selectedPersonalSpotId,
-    )
-    const defaultSpot = place.id.startsWith('geo:') && opened && opened.id === selectedPersonalSpotId
-      ? opened : place
+    const defaultSpot = nearbyFramingSpot(personalSpots, { lat, lon })?.spot ?? place
     const existingNames = libraryFramings
       .filter(row => row.spotId === defaultSpot.id)
       .map(row => row.name)
@@ -2186,7 +2190,8 @@ export default function App() {
         savedSpots={personalSpots}
         filterSpotId={immersive ? immersiveFilter : mapFramingsFilterSpotId}
         onFilterSpotIdChange={immersive ? setImmersiveFilter : setMapFramingsFilterSpotId}
-        currentSpotId={currentFramingSpot?.id ?? null}
+        currentSpotId={nearbySpot?.spot.id ?? currentFramingSpot?.id ?? null}
+        nearbySpot={nearbySpot}
         currentSpotName={currentFramingSpot?.name ?? null}
         display={framingsDisplay}
         onDisplayChange={setFramingsDisplay}

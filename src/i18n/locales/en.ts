@@ -673,6 +673,7 @@ export const en = {
     backList: 'Back to list',
     spotCount: 'Framings at {name} ({n})',
     thisSpot: 'This spot',
+    nearbySpot: 'Nearby spot',
     restore: 'Restore',
     saveChanges: 'Save changes',
     saveCopy: 'Save a copy',

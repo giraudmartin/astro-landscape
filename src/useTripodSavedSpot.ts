@@ -13,6 +13,31 @@ import type { PersonalSpot } from './personalSpots'
 export const SAME_SPOT_M = 3
 
 const M_PER_DEG = 111_320
+const FRAMING_SEARCH_M = 300
+
+function tripodDistanceM(row: PersonalSpot, lat: number, lon: number, cosLat: number) {
+  const deltaLon = ((row.lon - lon + 540) % 360) - 180
+  return Math.hypot(row.lat - lat, deltaLon * cosLat) * M_PER_DEG
+}
+
+/** Browsing supplies counts to skip empty spots. New captures can use any saved spot. */
+export function nearbyFramingSpot(
+  spots: readonly PersonalSpot[],
+  position: { lat: number; lon: number },
+  counts?: ReadonlyMap<string, number>,
+) {
+  const { lat, lon } = position
+  const cosLat = Math.cos(lat * Math.PI / 180)
+  let best: { spot: PersonalSpot; distanceM: number } | null = null
+  for (const spot of spots) {
+    if (counts && !counts.get(spot.id)) continue
+    const distanceM = tripodDistanceM(spot, lat, lon, cosLat)
+    if (distanceM <= FRAMING_SEARCH_M && (!best || distanceM < best.distanceM)) {
+      best = { spot, distanceM }
+    }
+  }
+  return best
+}
 
 export function savedSpotAt(
   spots: readonly PersonalSpot[],
@@ -24,9 +49,7 @@ export function savedSpotAt(
   let best: PersonalSpot | null = null
   let bestM = SAME_SPOT_M
   for (const row of spots) {
-    const dy = (row.lat - lat) * M_PER_DEG
-    const dx = (row.lon - lon) * M_PER_DEG * cosLat
-    const d = Math.hypot(dx, dy)
+    const d = tripodDistanceM(row, lat, lon, cosLat)
     if (row.id === preferredId && d <= SAME_SPOT_M) return row
     if (d <= bestM) {
       best = row

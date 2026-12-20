@@ -53,6 +53,7 @@ type FramingsPanelProps = {
   onFilterSpotIdChange: (id: string) => void
   currentSpotId: string | null
   currentSpotName: string | null
+  nearbySpot: { spot: { name: string }; distanceM: number } | null
   display: 'list' | 'calendar'
   onDisplayChange: (display: 'list' | 'calendar') => void
   calendarDay: string
@@ -372,6 +373,7 @@ export function FramingsPanel({
   onFilterSpotIdChange,
   currentSpotId,
   currentSpotName,
+  nearbySpot,
   display,
   onDisplayChange,
   calendarDay,
@@ -423,7 +425,10 @@ export function FramingsPanel({
   const orphanCount = framings.filter(row => row.spotId.startsWith('geo:')).length
   const options = [
     ...(mode === 'immersive' ? [{
-      id: 'current', label: t('framings.thisSpot'), count: counts.get(currentSpotId ?? '') ?? 0,
+      id: 'current', label: nearbySpot
+        ? `${t('framings.nearbySpot')} · ${nearbySpot.spot.name} · ${Math.round(nearbySpot.distanceM)} m`
+        : t('framings.thisSpot'),
+      count: counts.get(currentSpotId ?? '') ?? 0,
     }] : []),
     { id: 'all', label: t('framings.allSpots'), count: framings.length },
     ...(orphanCount ? [{ id: 'unlinked', label: t('framings.unlinked'), count: orphanCount }] : []),

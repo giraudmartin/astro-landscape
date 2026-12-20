@@ -685,6 +685,7 @@ export const fr = {
     backList: 'Retour à la liste',
     spotCount: 'Cadrages de {name} ({n})',
     thisSpot: 'Ce spot',
+    nearbySpot: 'Spot proche',
     activeSpot: 'Spot actif',
     saveAs: 'Enregistrer sous…',
     seeAll: 'Voir tous les spots',

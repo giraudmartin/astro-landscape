@@ -211,6 +211,7 @@ import {
   type ViewfinderWeatherForecast,
 } from './viewfinderWeather'
 import { ViewPitchHud } from './ViewPitchHud'
+import { TripodMarker } from './TripodMarker'
 import {
   AzimuthGridIcon,
   ConstellationsIcon,
@@ -5097,6 +5098,14 @@ export function ImmersiveView({
         }
       >
         <div ref={hostRef} className="immersive__canvas" />
+        {!stripOpen && !drawFrame && !timelapsePreviewActive && (
+          <TripodMarker
+            pitchDeg={pitchDeg}
+            yawDeg={yawDeg}
+            lockedYawDeg={framesLocked ? frameYaw : null}
+            stageVfovDeg={stageVfovDeg}
+          />
+        )}
         <PanoStripOverlay
           ref={stripOverlayRef}
           visible={stripOpen}

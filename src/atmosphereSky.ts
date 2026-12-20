@@ -212,7 +212,7 @@ export function atmosphereRadiance(viewDir: Vec3, sunDir: Vec3): Vec3 {
   // Cool zenith stand-in — kills full-sky mustard / pink (smooth across sunset).
   if (tw.coolZenith > 0.01) {
     // Blend day-blue → dusk-indigo over ±2° so 19:38→19:39 stays continuous.
-    const nightAmt = smoothstep(2, -2, sunAltDeg)
+    const nightAmt = 1 - smoothstep(-2, 2, sunAltDeg)
     const zenithCool = mix3([0.22, 0.42, 0.82], [0.06, 0.1, 0.28], nightAmt)
     const midCool = mix3([0.45, 0.48, 0.58], [0.12, 0.16, 0.32], nightAmt)
     const cool = mix3(midCool, zenithCool, smoothstep(0.08, 0.65, elevN))
@@ -236,28 +236,15 @@ export function atmosphereRadiance(viewDir: Vec3, sunDir: Vec3): Vec3 {
     rgb = add3(rgb, mul3(glowCol, sunGlow * 0.55))
   }
 
-  // Earth's shadow + thin Belt of Venus (anti-sun only, civil twilight).
-  if (tw.beltFactor > 0.02 && sunAltDeg < 0.5 && sunAltDeg > -8) {
-    const depression = Math.max(-sunAltDeg, 0.3)
-    // Shadow fills ~0 → depression°; belt is a ~4–8° thin arch above it.
-    const shadowTop = Math.sin((depression * Math.PI) / 180)
-    const beltLo = shadowTop + 0.02
-    const beltHi = shadowTop + 0.1
-    const beltFade = shadowTop + 0.18
-
-    const inShadow =
-      anti * (1 - smoothstep(0, Math.max(shadowTop, 0.03), elevN)) * tw.beltFactor
-    const shadowCol: Vec3 = [0.05, 0.07, 0.16]
-    rgb = mix3(rgb, shadowCol, inShadow * 0.85)
-
-    // Thin pink arch — mix, never additive flood.
-    const beltBand =
-      anti *
-      smoothstep(beltLo, beltHi, elevN) *
-      (1 - smoothstep(beltHi, beltFade, elevN)) *
-      tw.beltFactor
-    const beltCol: Vec3 = [0.55, 0.28, 0.38]
-    rgb = mix3(rgb, beltCol, beltBand * 0.55)
+  // Match skyDome's continuous shadow-to-rose profile at sea level.
+  if (tw.beltFactor > 0 && sunAltDeg < 0.5) {
+    const strength = tw.beltFactor * (1 - smoothstep(-0.5, 0.5, sunAltDeg))
+    const edge = Math.max(-sunCos, 0) * (0.45 + 0.55 * anti)
+    const h = elevN - edge
+    const rose = smoothstep(-0.025, 0.065, h)
+    const fade = 1 - smoothstep(0.055, 0.235, h)
+    const arch = mix3([0.065, 0.105, 0.215], [0.48, 0.235, 0.26], rose)
+    rgb = mix3(rgb, arch, anti * fade * strength * (0.92 + (1 - strength) * (1 - rose)))
   }
 
   // Cool night base only (OI airglow is an immersive additive layer in skyDome).

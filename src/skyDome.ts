@@ -421,7 +421,7 @@ export function createAstroSkyDome(): AstroSkyDome {
         float anti = pow(1.0 - toward, 1.6);
 
         if (coolZenith > 0.01) {
-          float nightAmt = smoothstep(2.0, -2.0, alt);
+          float nightAmt = 1.0 - smoothstep(-2.0, 2.0, alt);
           vec3 zenithCool = mix(vec3(0.22, 0.42, 0.82), vec3(0.06, 0.10, 0.28), nightAmt);
           vec3 midCool = mix(vec3(0.45, 0.48, 0.58), vec3(0.12, 0.16, 0.32), nightAmt);
           vec3 cool = mix(midCool, zenithCool, smoothstep(0.08, 0.65, elevN));
@@ -441,21 +441,16 @@ export function createAstroSkyDome(): AstroSkyDome {
           rgb += glowCol * sunGlow * 0.55;
         }
 
-        if (beltFactor > 0.02 && alt < 0.5 && alt > -8.0) {
-          float depression = max(-alt, 0.3);
-          float shadowTop = sin(depression * 0.017453292);
-          float beltLo = shadowTop + 0.02;
-          float beltHi = shadowTop + 0.10;
-          float beltFade = shadowTop + 0.18;
-          float inShadow = anti
-            * (1.0 - smoothstep(0.0, max(shadowTop, 0.03), elevN))
-            * beltFactor;
-          rgb = mix(rgb, vec3(0.05, 0.07, 0.16), inShadow * 0.85);
-          float beltBand = anti
-            * smoothstep(beltLo, beltHi, elevN)
-            * (1.0 - smoothstep(beltHi, beltFade, elevN))
-            * beltFactor;
-          rgb = mix(rgb, vec3(0.55, 0.28, 0.38), beltBand * 0.55);
+        // One continuous shadow-to-rose profile replaces the warm horizon
+        // beneath the belt. Lower the arch away from the antisolar point.
+        if (beltFactor > 0.0 && alt < 0.5) {
+          float strength = beltFactor * (1.0 - smoothstep(-0.5, 0.5, alt));
+          float edge = max(-sunCos, 0.0) * (0.45 + 0.55 * anti);
+          float h = elevN - edge;
+          float rose = smoothstep(-0.025, 0.065, h);
+          float fade = 1.0 - smoothstep(0.055, 0.235, h);
+          vec3 arch = mix(vec3(0.065, 0.105, 0.215), vec3(0.48, 0.235, 0.26), rose);
+          rgb = mix(rgb, arch, anti * fade * strength * (0.92 + (1.0 - strength) * (1.0 - rose)));
         }
 
         if (alt < -10.0) {

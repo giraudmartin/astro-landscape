@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retrouver sa prise · Astro Landscape</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0e12;color:#f3f5f7;font:14px/1.45 system-ui,sans-serif;--a:#87edbc;--line:#ffffff1a;--sub:#a7afb8}
+main{width:min(1550px,96%);margin:auto;padding:22px 0}
+header,footer,.row,.switches,.range,.top,.hud{display:flex;align-items:center;gap:12px}
+header,footer,.row,.top,.hud{justify-content:space-between}
+header{margin-bottom:20px}header b{font-size:15px;letter-spacing:-.3px}header svg{vertical-align:middle;margin-right:8px;color:var(--a)}
+small,.kicker,output,.pill{font:600 11px/1.4 ui-monospace,monospace;letter-spacing:.07em;color:var(--sub)}
+.kicker{color:var(--a);text-transform:uppercase;letter-spacing:.15em}
+button{color:inherit;background:#ffffff06;border:1px solid var(--line);border-radius:9px;padding:9px 13px;font:inherit;cursor:pointer;transition:background .15s}
+button:hover{background:#ffffff14}button:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--a);outline-offset:3px}
+button[aria-pressed=true]{color:var(--a);background:#19362d;border-color:#487861}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(295px,25vw,365px);gap:16px}
+.scene,.panel{background:#12161c;border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.scene{display:flex;flex-direction:column;min-width:0}
+.stage{position:relative;flex:1;min-height:clamp(435px,64vh,870px);isolation:isolate;overflow:hidden;background:#1a222f;user-select:none}
+canvas{position:absolute;width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}#overlay{pointer-events:none}
+.top,.hud{position:absolute;left:18px;right:18px;pointer-events:none}.top{top:18px}.hud{bottom:17px}
+.pill,.hud button,.top button{background:#0b1019d9;border:1px solid #ffffff24;color:#eef2f4;border-radius:10px;padding:9px 13px;letter-spacing:.02em;backdrop-filter:blur(8px)}
+.top button,.hud button{pointer-events:auto;font-size:12px}
+#hide[aria-pressed=true]{color:var(--a)}
+.top .pill{font-size:12px}#az{font-variant-numeric:tabular-nums}
+.hint{color:#d8dfe6;font-size:12px;text-shadow:0 1px 5px #000}
+.controls{padding:16px 19px;border-top:1px solid var(--line)}
+.switches{gap:6px;flex-wrap:wrap}.switches button{font-size:12px;padding:7px 12px}
+.range{flex:1;gap:9px;font-size:12px;color:#cbd2db}input{min-width:40px;width:100%;flex:1;accent-color:var(--a);cursor:pointer}output{color:var(--a);white-space:nowrap;letter-spacing:0;min-width:42px}
+.panel{padding:23px;display:flex;flex-direction:column}
+h1{font-size:clamp(23px,2.1vw,30px);line-height:1.13;letter-spacing:-.045em;margin:10px 0 8px}p{color:var(--sub);margin:0;font-size:13px}
+#choices{display:grid;gap:9px;margin:21px 0}
+.choice{padding:13px 10px;display:grid;grid-template-columns:48px 1fr 15px;gap:9px;align-items:center;text-align:left;border-radius:13px}
+.choice b,.choice span{display:block}.choice b{font-size:14px}.choice span{font-size:12px;color:#aab5bf;margin-top:3px}.choice svg{width:46px;color:#d4dfe8}.choice[aria-pressed=true] svg{color:var(--a)}
+.choice em{font:11px monospace;color:#92a0ad}.choice[aria-pressed=true] em{color:var(--a)}
+.details{margin-top:auto;border-top:1px solid var(--line);padding-top:18px;min-height:116px}.details p{line-height:1.6;margin-top:7px;color:#c4cbd3}
+footer{padding:15px 3px;color:#88929e;font-size:12px;flex-wrap:wrap}#reset{border:none;background:none;color:#b8c2cb;font-size:12px;padding:5px}
+@media(max-width:1040px){.controls .row{flex-wrap:wrap}.range{flex-basis:100%}.stage{min-height:430px}.panel{padding:17px}}
+@media(max-width:800px){main{width:95%;padding:12px 0}.layout{grid-template-columns:1fr;gap:10px}header{margin-bottom:12px}.stage{min-height:clamp(320px,47svh,540px)}#choices{grid-template-columns:1fr 1fr;margin:12px 0}.choice{grid-template-columns:32px 1fr;padding:10px;gap:6px}.choice svg{width:31px}.choice em,.hint,.panel>p{display:none}.choice b{font-size:13px}.choice span{font-size:11px}.top,.hud{left:10px;right:10px}.top{top:10px}.hud{bottom:10px}.hud button{margin-left:auto}.top .pill,.top button{font-size:10px;padding:7px 8px}.controls{padding:10px}.panel{padding:14px}.details{min-height:0;padding-top:10px}h1{font-size:21px;margin:5px 0}.switches button{padding:7px 9px}header small{font-size:9px}}
+#scope{display:flex;align-items:center;gap:4px;padding:4px;background:#0b0f15;border-radius:12px}
+#scope button{flex:1;padding:7px 4px;font-size:12px;white-space:nowrap}
+#scope button:not([aria-pressed=true]){background:none;border-color:transparent;color:var(--sub)}
+#tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+#tools[hidden],#listing[hidden]{display:none}
+#tools small{margin-left:auto;letter-spacing:0;font:12px system-ui}
+.tripodPin{position:absolute;transform:translate(-50%,-50%);display:flex;gap:7px;align-items:center;justify-content:center;min-width:80px;padding:5px 9px 5px 5px;color:#fff;background:#0c121ced;border:1px solid #fff5;border-radius:22px;box-shadow:0 3px 14px #0005;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tripodPin:after{content:'';position:absolute;top:-5px;bottom:calc(0px - var(--reach));width:54px;left:50%;transform:translateX(-50%)}
+.tripodPin b{display:grid;place-items:center;min-width:22px;height:22px;border-radius:50%;background:#e2e8f3;color:#0c161b}
+.tripodPin.selected{border-color:var(--a);color:var(--a);background:#10241fee}
+.tripodPin.selected b{background:var(--a)}
+.tripodPin:hover,.tripodPin:focus-visible{background:#30483e;border-color:var(--a)}
+#listing{position:absolute;inset:0;display:grid;align-items:center;justify-items:end;background:#01060d33;padding:14px;z-index:5}
+#sheet{padding:14px;width:min(310px,100%);background:#11161bf7;border:1px solid #ffffff30;border-radius:16px;box-shadow:0 14px 40px #0008;max-height:100%;overflow:auto;backdrop-filter:blur(16px)}
+#closeList{padding:2px 9px;font-size:19px}
+#rows{display:grid;gap:7px}.sectionTitle{color:var(--sub);font-size:12px;margin:6px 0 2px}
+.shot{display:grid;grid-template-columns:66px 1fr auto;align-items:center;gap:9px;text-align:left;padding:7px;font-size:12px}
+.shot img{width:66px;border-radius:5px}.shot small{display:block;font:11px system-ui;margin-top:3px}
+#current{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:800px){#tools small{display:none}#scope{width:100%}#listing{justify-items:center}#az{display:none}#tools{margin-bottom:8px}#sheet{max-height:calc(47svh - 36px)}}
+
+</style>
+<main>
+<header><b><svg width="30" height="28" viewBox="0 0 30 28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 23 12 7l5 8 4-5 7 13Z"/><circle cx="21" cy="4" r="2"/></svg>Astro Landscape</b><small>ÉTUDE INTERACTIVE &nbsp; / &nbsp; 01</small></header>
+<div class="layout">
+<section class="scene">
+<div class="stage">
+<canvas id="gl" tabindex="0" aria-label="Paysage de nuit. Faites glisser pour tourner et changer la hauteur de vue."></canvas><canvas id="overlay"></canvas>
+<div id="pins"></div>
+<div id="listing" hidden><div id="sheet" role="dialog" aria-labelledby="listTitle"><div class="row"><b id="listTitle"></b><button id="closeList" aria-label="Fermer">×</button></div><div id="rows"></div></div></div>
+<div class="top"><div class="pill" id="current"></div><div class="pill" id="az"></div><button id="hide" aria-pressed="false">Masquer</button></div>
+<div class="hud"><span class="hint">Glisser pour tourner · Molette pour avancer</span><button id="compare">Comparer les 4</button></div>
+</div>
+<div class="controls"><div id="tools"><div id="scope"><button data-scope="off">Masqués</button><button data-scope="single">Sélection</button><button data-scope="all">Tous les trépieds</button></div><small>3 emplacements · 6 cadrages</small></div><div class="row"><div class="switches"><button data-p="0">Crête</button><button data-p="1">Vue rasante</button><button data-p="2">Surplomb</button></div><label class="range">Distance <input id="distance" type="range" min="2" max="30" step=".5" value="6"><output id="meters"></output></label><button id="reset">↺ Recentrer</button></div></div>
+</section>
+<aside class="panel">
+<div class="kicker">Repère de cadrage</div>
+<h1>Retrouver sa prise</h1>
+<p>Quatre options sur le même relief. Change de point de vue pour juger l’ancrage.</p>
+<div id="choices"></div>
+<div class="details"><div class="kicker" id="advice"></div><p id="note"></p></div>
+</aside>
+</div>
+<footer><span>Simulation 3D · Relief fictif · Aucun changement dans l’application</span><span>1 – 4 &nbsp; Choisir &nbsp; · &nbsp; Espace &nbsp; Masquer</span></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const variants=[
+['Point de visée','Un point et sa distance','Mon choix','Le point reste sur la position exacte du trépied. Son diamètre reste constant à l’écran. La distance s’efface à proximité pour dégager la vue.','<circle cx="24" cy="23" r="3" fill="currentColor"/><path d="M13 20v-5h5m12 0h5v5M13 26v5h5m12 0h5v-5"/>'],
+['Coins au sol','Quatre traits sur la roche','Pour lire la pente','Les coins sont dessinés directement dans la couleur du terrain. Ils suivent les bosses sans espace sous le trait. De profil, ils deviennent très fins.','<path d="m6 22 7-4m-7 4 7 4m5 3 6 3 7-4m5-3 6-3-7-4m-6-3-6-3-6 3"/>'],
+['Trépied','Une silhouette à taille réelle','Pour situer la prise','Clique sur un trépied ou son compteur pour choisir une prise. Éloigne-toi à 25 m pour voir les groupes se réunir. Le vert indique la sélection.','<rect x="17" y="9" width="14" height="9" rx="2"/><circle cx="24" cy="13.5" r="2.5"/><path d="M24 18 12 35m12-17v17m0-17 12 17"/>'],
+['Retour guidé','Aucun dessin dans la scène','Pour préserver la photo','Une indication en bas de l’écran donne la distance et la direction du retour. Le paysage reste intact, mais le point de pose est moins précis.','<rect x="3" y="15" width="42" height="17" rx="8"/><path d="m10 26 5-6 5 6m5-3h12"/>']
+]
+let mode=2,hidden=false,compare=false,angle=-.28,eye=1.65,d=6,preset=0
+const opts=$('choices')
+variants.forEach(([title,sub,,,path],i)=>{
+ const btn=document.createElement('button')
+ btn.className='choice'
+ btn.innerHTML='<svg viewBox="0 0 48 44" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+path+'</svg><div><b>'+title+'</b><span>'+sub+'</span></div><em>0'+(i+1)+'</em>'
+ btn.onclick=()=>choose(i);opts.append(btn)
+})
+function choose(i){closeList();mode=i;hidden=compare=false;if(scope==='off')scope='all';draw()}
+const gl=$('gl').getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true})
+const ctx=$('overlay').getContext('2d')
+if(!gl){$('note').textContent='Active WebGL 2 dans ton navigateur pour afficher le relief.';throw Error('WebGL 2')}
+const program=gl.createProgram()
+function shader(type,src){
+ const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh)
+ if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh))
+ gl.attachShader(program,sh)
+}
+shader(gl.VERTEX_SHADER,`#version 300 es
+void main(){gl_Position=vec4(vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.,0.,1.);}`)
+shader(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float;
+uniform vec3 cam,front,rightV,upV;
+uniform vec4 rect;
+uniform int style;
+out vec4 color;
+float hash(vec2 p){
+ vec3 v=fract(p.xyx*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);
+}
+float noise(vec2 p){
+ vec2 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(hash(a),hash(a+vec2(1,0)),f.x),mix(hash(a+vec2(0,1)),hash(a+1.),f.x),f.y);
+}
+float fb(vec2 p){
+ float s=0.,w=.52;
+ for(int i=0;i<6;i++){s+=w*noise(p);p=mat2(1.64,1.22,-1.22,1.64)*p+13.;w*=.49;}
+ return s;
+}
+float h(vec2 p){
+ return -.18*p.x-.068*p.x*p.x+(1.-exp(-.18*dot(p,p)))*(.19*sin(p.x*1.35+p.y*.41)+.09*sin(p.y*1.9-p.x*.83)+.025*sin(4.*p.x+3.*p.y))-.012*p.y*p.y;
+}
+vec3 sky(vec3 r){
+ vec2 q=vec2(atan(r.x,-r.z),asin(r.y));
+ float t=max(.0,q.y);
+ float mw=exp(-pow(abs(q.x*.74+q.y*.59+.04)*3.2,2.));
+ float dust=fb(q*9.+32.);
+ vec3 col=mix(vec3(.21,.26,.29),vec3(.025,.046,.09),smoothstep(-.05,.75,t));
+ col+=vec3(.46,.29,.15)*exp(-t*14.)*(.54+.46*noise(q*5.));
+ col+=vec3(.54,.44,.36)*mw*(.12+pow(dust,3.)*1.6)*smoothstep(.0,.25,t);
+ for(int j=0;j<3;j++){
+  vec2 p=q*(125.+float(j)*230.);
+  float b=hash(floor(p));
+  col+=smoothstep(.94-.08*mw,1.,b)*exp(-dot(fract(p)-.5,fract(p)-.5)*95.)*(.95-.24*float(j))*smoothstep(-.04,.18,t);
+ }
+ for(int j=0;j<4;j++){
+  float f=float(j);
+  float a=fb(vec2(q.x*4.+f*39.,f*18.));
+  float ridge=.013+.25*a-f*.052;
+  if(q.y<ridge) col=mix(vec3(.24,.23,.26),vec3(.06,.077,.11),f/3.)+(.15+f*.01)*(fb(q*39.+f)-.5)+.055*exp((q.y-ridge)*36.);
+ }
+ return col;
+}
+void main(){
+ vec2 uv=(gl_FragCoord.xy-rect.xy-.5*rect.zw)/rect.w;
+ vec3 r=normalize(front+rightV*uv.x+upV*(uv.y+.105));
+ float t=.05,lo=0.;
+ bool hit=false;
+ for(int i=0;i<95;i++){
+  vec3 p=cam+r*t;
+  float diff=p.y-h(p.xz);
+  if(diff<.0){hit=true;break;}
+  if(t>54.||abs(p.x)>17.)break;
+  lo=t;t+=clamp(diff*.5,.035,1.4);
+ }
+ vec3 col;
+ if(!hit)col=sky(r);
+ else{
+  for(int i=0;i<10;i++){float b=(lo+t)*.5;vec3 p=cam+b*r;if(p.y<h(p.xz))t=b;else lo=b;}
+  vec3 p=cam+r*t;vec2 x=p.xz;
+  vec2 e=vec2(.012,0);
+  vec3 n=normalize(vec3(h(x-e)-h(x+e),.024,h(x-e.yx)-h(x+e.yx)));
+  float stone=fb(x*3.4+fb(x*1.3)*.65);
+  float li=max(.0,dot(n,normalize(vec3(.72,.5,-.35))));
+  col=mix(vec3(.036,.043,.066),vec3(.26,.26,.29),clamp(.05+.56*li+1.25*(stone-.5),0.,1.));
+  col+=vec3(.085,.052,.025)*li+.046*(noise(x*75.)-.5);
+  col=mix(col,vec3(.185,.2,.24),smoothstep(10.,52.,t)*.62);
+  if(style==1){
+   vec2 v=abs(mat2(.93,.367,-.367,.93)*x);
+   float edge=max(v.x,v.y);
+   float dist=min(max(abs(edge-.48)-max(.026,min(.075,.86*fwidth(edge))),.24-min(v.x,v.y)),length(v)-.056);
+   float aa=clamp(t/rect.w,.002,.025);
+   col=mix(col,vec3(.49,1.,.79),1.-smoothstep(-aa,aa,dist));
+  }
+ }
+ col+=.036*(hash(gl_FragCoord.xy)-.5);
+ color=vec4(col*(1.-.24*dot(uv,uv)),1.);
+}`)
+gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
+gl.useProgram(program)
+const {sin,cos,hypot}=Math
+function h(x,z){return -.18*x-.068*x*x+(1-Math.exp(-.18*(x*x+z*z)))*(.19*sin(x*1.35+z*.41)+.09*sin(z*1.9-x*.83)+.025*sin(4*x+3*z))-.012*z*z}
+const dot=(a,b)=>a.reduce((s,n,i)=>s+n*b[i],0)
+let W,H,k
+const sites=[
+ {name:'Mirador',x:0,z:0,shots:[['Mirador · exemple','20 mm','03:00'],['Photo 1','35 mm','06:06'],['Pano','35 mm · 9×4','03:00']]},
+ {name:'Belvédère',x:-1.85,z:-.85,shots:[['Arche galactique','14 mm','02:15'],['La crête','50 mm','05:40']]},
+ {name:'Versant est',x:1.75,z:1.05,shots:[['Premières lueurs','85 mm','06:38']]}
+]
+let active=sites[0],shot=active.shots[0],scope='all',opened=null
+const thumbs=new Map()
+function makeThumbs(){
+ const saved=[W,H,k,eye,d,angle]
+ W=180;H=106;k=1;eye=1.1;d=10
+ for(const c of [$('gl'),$('overlay')]){c.width=W;c.height=H}
+ const looks=['none','sepia(.65) brightness(1.6)','hue-rotate(320deg) brightness(1.3)','hue-rotate(38deg)','sepia(.4) brightness(1.4)','sepia(.8) saturate(1.6) brightness(1.7)']
+ sites.flatMap(s=>s.shots).forEach((item,j)=>{
+  angle=[.12,-.54,-.22,.36,.91,-.97][j]
+  scene(0,0,W,H,-1)
+  thumbs.set(item,[$('gl').toDataURL(),looks[j]])
+ })
+ ;[W,H,k,eye,d,angle]=saved
+}
+function showList(group){
+ opened=group
+ const list=$('listing')
+ list.hidden=false
+ $('listTitle').textContent=group.length===1?group[0].name:group.length+' emplacements proches'
+ $('rows').replaceChildren()
+ for(const site of group){
+  const title=document.createElement('div')
+  title.className='sectionTitle'
+  title.textContent=(group.length>1?site.name+' · ':'')+site.shots.length+(site.shots.length>1?' cadrages':' cadrage')
+  $('rows').append(title)
+  for(const item of site.shots){
+   const el=document.createElement('button')
+   const [src,filter]=thumbs.get(item)
+   el.className='shot'
+   el.setAttribute('aria-pressed',shot===item)
+   el.innerHTML='<img alt="" src="'+src+'" style="filter:'+filter+'"><span><b>'+item[0]+'</b><small>'+item[1]+'</small></span><time>'+item[2]+'</time>'
+   el.onclick=()=>{active=site;shot=item;closeList();draw()}
+   $('rows').append(el)
+  }
+ }
+}
+function closeList(){opened=null;$('listing').hidden=true}
+$('closeList').onclick=closeList
+document.querySelectorAll('[data-scope]').forEach(btn=>btn.onclick=()=>{
+ scope=btn.dataset.scope;hidden=scope==='off';closeList();draw()
+})
+function renderTripods({project,line,disk,label,cam,w,b,f,green}){
+ const pins=[]
+ const [x,y,z]=cam
+ for(const site of sites){
+  if(scope==='single'&&site!==active)continue
+  const {x:px,z:pz}=site,py=h(px,pz)
+  const v=[px-x,py+1.35-y,pz-z],depth=dot(v,f)
+  if(depth<=.2)continue
+  const top=project(px,py+1.35,pz),base=project(px,py,pz)
+  const s=b/depth,dist=hypot(px-x,pz-z)
+  if(top[0]<10||top[0]>w-10||base[1]<0||top[1]>b)continue
+  let clear=true
+  for(let n=1;n<80;n++){
+   const t=n/80
+   if(y+(py+1.35-y)*t<h(x+(px-x)*t,z+(pz-z)*t)){clear=false;break}
+  }
+  if(!clear)continue
+  const badgeX=Math.max(49,Math.min(w-49,top[0]))
+  const badgeY=Math.max(23,top[1]-s*.115-24)
+  const p={site,px,py,pz,top,base,s,dist,badgeX,badgeY,group:[site]}
+  if(site===active)pins.unshift(p);else pins.push(p)
+ }
+ const groups=[]
+ for(const p of pins){
+  const near=groups.find(q=>Math.abs(p.badgeX-q.badgeX)<(compare?49:99)&&
+   Math.min(p.base[1],q.base[1])+12>Math.max(p.badgeY,q.badgeY))
+  if(near)near.group.push(p.site)
+  else groups.push(p)
+ }
+ for(const p of groups.reverse()){
+  const {site,px,py,pz,top,base,s,dist,badgeX,badgeY,group}=p
+  const selected=group.includes(active),c=selected?green:'#e2e8f3'
+  const head=project(px,py+1.14,pz),width=Math.min(4,Math.max(1.5,s*.026))
+  ctx.shadowColor='#080c11';ctx.shadowBlur=3
+  for(let n=0;n<3;n++){
+   const u=n*2*Math.PI/3+.3,fx=px+.49*sin(u),fz=pz+.49*cos(u)
+   const foot=project(fx,h(fx,fz),fz)
+   line([head,foot],'#08110fd9',width+2.2);line([head,foot],c,width);disk(foot,width*1.2,c)
+  }
+  line([head,top],c,width*2)
+  const size=Math.max(33,s)
+  ctx.beginPath();ctx.roundRect(top[0]-size*.16,top[1]-size*.102,size*.32,size*.204,size*.035)
+  ctx.fillStyle=selected?'#142d29':'#202837';ctx.fill();ctx.lineWidth=width;ctx.strokeStyle=c;ctx.stroke()
+  disk(top,size*.071,c);disk(top,size*.048,'#1c3733')
+  ctx.shadowBlur=0
+  const count=group.reduce((sum,g)=>sum+g.shots.length,0)
+  if(compare){if(badgeY>53)label(badgeX,badgeY,String(count),c);continue}
+  const pin=document.createElement('button')
+  pin.className='tripodPin'+(selected?' selected':'')
+  const distance=dist.toLocaleString('fr',{maximumFractionDigits:1})+' m'
+  pin.style.left=badgeX+'px';pin.style.top=badgeY+'px'
+  pin.style.setProperty('--reach',Math.max(0,base[1]-badgeY-12)+'px')
+  pin.title=group.map(g=>g.name).join(' · ')+' — '+count+(count>1?' cadrages':' cadrage')
+  pin.setAttribute('aria-label',pin.title+', '+distance)
+  pin.innerHTML='<b>'+count+'</b><span>'+distance+'</span>'
+  pin.onclick=()=>showList(group)
+  $('pins').append(pin)
+ }
+ if(!pins.length)label(w/2,b*.7,'Hors champ · Recentrer')
+}
+
+function scene(X,Y,w,b,i){
+ const a=angle, x=d*sin(a), z=d*cos(a), y=Math.max(eye,h(x,z)+eye)
+ const cam=[x,y,z],r=hypot(d,y)
+ const f=[-x/r,-y/r,-z/r],right=[cos(a),0,-sin(a)],up=[-sin(a)*y/r,d/r,-cos(a)*y/r]
+ const loc=n=>gl.getUniformLocation(program,n)
+ const rect=[X,H-Y-b,w,b].map(n=>Math.round(n*k))
+ gl.enable(gl.SCISSOR_TEST);gl.scissor(...rect);gl.viewport(...rect)
+ gl.uniform4fv(loc('rect'),rect);gl.uniform1i(loc('style'),i)
+ for(const [name,v] of Object.entries({cam,front:f,rightV:right,upV:up}))gl.uniform3fv(loc(name),v)
+ gl.drawArrays(gl.TRIANGLES,0,3)
+ ctx.save();ctx.translate(X,Y);ctx.beginPath();ctx.rect(0,0,w,b);ctx.clip()
+ const mid=w*.5,cy=b*.605
+ function project(px,py,pz){
+  const v=[px-x,py-y,pz-z],scale=b/dot(v,f)
+  return [mid+dot(v,right)*scale,cy-dot(v,up)*scale]
+ }
+ function line(points,color,width=1.5){
+  ctx.beginPath();points.forEach(p=>ctx.lineTo(...p));ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke()
+ }
+ function disk(p,r,c){ctx.beginPath();ctx.arc(...p,r,0,7);ctx.fillStyle=c;ctx.fill()}
+ function label(x,y,str,c='#f6faf8'){
+  ctx.font='600 12px system-ui';let width=ctx.measureText(str).width+22
+  ctx.beginPath();ctx.roundRect(x-width/2,y-13,width,26,10);ctx.fillStyle='#0a1119e8';ctx.fill()
+  ctx.strokeStyle='#ffffff38';ctx.lineWidth=1;ctx.stroke()
+  ctx.fillStyle=c;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(str,x,y)
+ }
+ let visible=true
+ for(let j=1;j<200;j++){let t=j/200;if(y*t<h(x*t,z*t)){visible=false;break}}
+ const green='#97f6c6',meters=d.toLocaleString('fr')+' m'
+ if(!visible&&i>=0&&i!==3&&i!==2)label(mid,b*.76,'Derrière la crête · '+meters)
+ else if(i===0){
+  ctx.shadowBlur=5;ctx.shadowColor='#08110f'
+  disk([mid,cy],5,'#082b22');disk([mid,cy],3.2,green)
+  for(const u of [-1,1])for(const v of [-1,1])line([[mid+6*u,cy+10*v],[mid+12*u,cy+10*v],[mid+12*u,cy+5*v]],green,1.8)
+  if(d>3 && cy>90)label(mid,cy-35,meters)
+ }else if(i===2){
+  renderTripods({project,line,disk,label,cam,w,b,f,green})
+ }else if(i===3){
+  const u=Math.round((a*180/Math.PI%360+540)%360)
+  label(mid,b-(compare?Math.max(68,b*.27):73),'↑   '+meters+'   ·   '+u+'°',green)
+ }
+ if(compare)label(mid,23,(i+1)+'   '+variants[i][0])
+ ctx.restore()
+}
+let raf
+function draw(){
+ cancelAnimationFrame(raf)
+ raf=requestAnimationFrame(()=>{
+  W=$('gl').clientWidth;H=$('gl').clientHeight
+  k=Math.min(devicePixelRatio,1.6,Math.sqrt(1500000/(W*H)))
+  for(const c of [$('gl'),$('overlay')]){
+   if(c.width!==Math.round(W*k)||c.height!==Math.round(H*k)){c.width=Math.round(W*k);c.height=Math.round(H*k)}
+  }
+  ctx.setTransform(k,0,0,k,0,0);ctx.clearRect(0,0,W,H)
+  $('pins').replaceChildren()
+  $('tools').hidden=compare||mode!==2
+  $('current').textContent=mode===2?'▣  '+shot[0]+' · '+shot[1]:'▣  Mirador · 35 mm'
+  document.querySelectorAll('[data-scope]').forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.scope===scope))
+  if(!compare)scene(0,0,W,H,hidden?-1:mode)
+  else for(let j=0;j<4;j++)scene((j%2)*W/2,Math.floor(j/2)*H/2,W/2,H/2,j)
+  if(compare){ctx.fillStyle='#10141a';ctx.fillRect(W/2-1,0,2,H);ctx.fillRect(0,H/2-1,W,2)}
+  $('meters').value=d.toLocaleString('fr')+' m'
+  $('distance').value=d
+  $('az').textContent=Math.round((angle*180/Math.PI%360+540)%360)+'°  ·  '+eye.toFixed(1).replace('.',',')+' m'
+  $('hide').textContent=hidden?'Afficher':'Masquer'
+  $('hide').setAttribute('aria-pressed',hidden)
+  $('compare').textContent=compare?'Vue unique':'Comparer les 4'
+  $('advice').textContent=compare?'Comparaison simultanée':variants[mode][2]
+  $('note').textContent=compare?'Clique sur une proposition pour l’agrandir. Le curseur de distance agit sur les quatre vues.':variants[mode][3]
+  $('gl').style.cursor=compare?'zoom-in':'grab'
+  document.querySelector('.top').style.visibility=compare?'hidden':'visible'
+  document.querySelector('.hint').style.visibility=compare?'hidden':'visible'
+  Array.from(opts.children).forEach((el,j)=>el.setAttribute('aria-pressed',!compare&&mode===j))
+  document.querySelectorAll('[data-p]').forEach((el,j)=>el.setAttribute('aria-pressed',preset===j))
+ })
+}
+function setPose(j){
+ preset=j;[angle,eye,d]=[[-.28,1.65,6],[.065,.6,5],[-.65,4.4,4]][j];draw()
+}
+document.querySelectorAll('[data-p]').forEach(el=>el.onclick=()=>setPose(+el.dataset.p))
+$('reset').onclick=()=>setPose(0)
+$('distance').oninput=e=>{d=+e.target.value;draw()}
+$('compare').onclick=()=>{closeList();compare=!compare;hidden=false;if(scope==='off')scope='all';draw()}
+$('hide').onclick=()=>{closeList();hidden=!hidden;compare=false;if(mode===2)scope=hidden?'off':'all';draw()}
+let drag
+$('gl').onpointerdown=e=>{
+ if(compare){choose((e.offsetY>H/2?2:0)+(e.offsetX>W/2?1:0));return}
+ $('gl').setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,angle,eye]
+}
+$('gl').onpointermove=e=>{
+ if(!drag)return
+ preset=-1;angle=drag[2]+(drag[0]-e.clientX)*.006
+ eye=Math.min(6,Math.max(.4,drag[3]+(e.clientY-drag[1])*.016));draw()
+}
+$('gl').onlostpointercapture=()=>drag=null
+$('gl').onwheel=e=>{e.preventDefault();d=Math.max(2,Math.min(30,d+Math.sign(e.deltaY)*.5));draw()}
+window.onkeydown=e=>{
+ if(e.key==='Escape')closeList();if(opened||e.ctrlKey||e.altKey||e.metaKey)return
+ if(/^[1-4]$/.test(e.key))choose(+e.key-1)
+ if(e.code==='Space'&&!e.repeat&&e.target.tagName!=='BUTTON'){e.preventDefault();$('hide').click()}
+}
+$('listing').onclick=e=>{if(e.target===$('listing'))closeList()}
+makeThumbs()
+new ResizeObserver(draw).observe($('gl'));draw()
+</script>
+</html>

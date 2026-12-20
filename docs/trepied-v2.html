@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbites & pointes · Astro Landscape</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0a0e15;color:#f2f6ff;font:14px system-ui,sans-serif;--mint:#81ebd0;--gold:#62e6c1;--border:#2a3341}
+main{width:min(1480px,94%);margin:auto;padding:26px 0}
+header,.row,.tools,.legend,.controls,footer{display:flex;align-items:center;gap:12px}
+header,.row{justify-content:space-between}
+header{margin-bottom:24px}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,2.4vw,34px);letter-spacing:-.04em;font-weight:600}h2{font-size:18px;font-weight:550}
+small,.mono,output{font:12px ui-monospace,Consolas,monospace;letter-spacing:.06em;color:#a6b6cc}
+small{display:block;color:var(--mint);margin-bottom:7px;letter-spacing:.16em}
+button{color:inherit;background:#18202c;border:1px solid #333e4e;border-radius:9px;font:inherit;cursor:pointer;padding:10px 14px}
+button:hover{background:#263244}button:focus-visible,input:focus-visible{outline:2px solid white}
+.layout{display:grid;grid-template-columns:1fr clamp(360px,31vw,466px);gap:20px}
+section,aside{border:1px solid var(--border);background:#101620;border-radius:16px;overflow:hidden;min-width:0}
+section{display:flex;flex-direction:column}
+.scene{position:relative;flex:1;min-height:435px;overflow:hidden;touch-action:none;cursor:crosshair;user-select:none;container-type:size;background:#192637}
+canvas,#marker{position:absolute;width:100%;height:100%;pointer-events:none}
+#marker{width:98%;height:84%;left:50%;top:60%;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 3px #000b)}
+.hud,.legend{position:absolute;background:#080e18c9;border:1px solid #ffffff22;border-radius:8px;font-size:12px;padding:9px 13px;pointer-events:none}
+.hud{top:16px;left:16px}.legend{bottom:15px;left:50%;transform:translateX(-50%);white-space:nowrap;gap:18px}
+b{color:var(--gold);font-weight:550}#delta{right:16px;left:auto;color:var(--gold)}
+.panel{padding:20px}.panel p,footer{color:#a7b5c8;font-size:13px;line-height:1.55}.panel p{margin:6px 0 16px}
+.controls{flex-wrap:wrap;border-top:1px solid var(--border);padding-top:16px}
+label{flex:1;min-width:155px}input{width:100%;accent-color:var(--mint);margin:10px 0 0;cursor:pointer}output{color:var(--mint);font-size:15px}
+#lock{color:var(--gold);border-color:#705337;background:#30261f}#align{color:#071914;background:var(--mint);border-color:transparent;font-weight:600}
+aside{padding:18px;display:flex;flex-direction:column}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:18px;flex:1}
+#grid button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 0 10px;font-size:12px;background:linear-gradient(145deg,#1b2533,#141c27);border-color:#2b3646}
+#grid button:hover{border-color:#8297b2}#grid [aria-pressed=true]{background:#15302f;border-color:var(--mint);color:var(--mint)}
+#grid svg{width:94%;height:clamp(85px,7vw,110px)}
+#grid span{position:absolute;top:7px;left:8px;font:10px monospace;opacity:.65}
+footer{justify-content:space-between;margin-top:15px;flex-wrap:wrap}
+@media(max-width:950px){.layout{grid-template-columns:1fr}.scene{min-height:clamp(340px,63vw,510px)}#grid{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:560px){#grid{grid-template-columns:repeat(3,1fr)}aside,.panel{padding:13px}header{margin-bottom:15px}main{padding-top:16px}button{font-size:12px;padding:9px}.controls label{flex-basis:100%}.legend{bottom:8px;font-size:11px}.hud{top:8px;left:8px}#delta{right:8px}.tools{gap:4px}.scene{min-height:320px}}
+
+.options{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
+.options button,.options label{padding:7px 10px;font-size:12px}
+.options label{display:flex;align-items:center;gap:7px;min-width:0;flex:none}
+.options input{width:24px;height:24px;background:none;border:none;padding:0;margin:0;cursor:pointer}
+.options [aria-pressed=true],#lock{color:var(--mint);background:#17302d;border-color:#387263}
+#marker{overflow:visible}
+#grid svg{height:clamp(92px,7vw,114px)}
+#grid button{font-size:11.5px}
+#delta{color:#d7e5ef}
+.hud{font-size:11px}
+.scene{min-height:425px}
+@media(max-width:560px){.scene{min-height:335px}.options{gap:5px}.options label{padding:0}.options button{padding:7px}.legend{gap:9px}}
+#grid button[hidden]{display:none}
+#grid.picks{grid-template-columns:repeat(2,1fr)}
+#grid.picks svg{height:124px}
+#filter[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+#gaps{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:12px;color:#a7b5c8;font-size:12px}
+#gaps button{padding:5px 10px}
+#gaps button[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+#gaps[hidden]{display:none}
+</style>
+<main>
+<header><div><small>SPHERE   /   ÉTUDE 02</small><h1>Orbites & pointes</h1></div><div class="tools"><button id="reset">↺ Réinitialiser</button></div></header>
+<div class="layout">
+<section>
+<div class="scene" id="scene">
+<canvas></canvas><svg id="marker" viewBox="-180 -180 360 360" aria-hidden="true"></svg>
+<div class="hud mono" id="bearing"></div><div class="hud mono" id="delta"></div>
+<div class="legend"><span>● Trépied</span><span id="live">➜ Visée</span><b id="ref">⇢ Verrouillé</b></div>
+</div>
+<div class="panel">
+<div class="row"><h2 id="name"></h2><div class="tools"><button id="prev" aria-label="Précédent">←</button><button id="next" aria-label="Suivant">→</button></div></div>
+<p id="info"></p>
+<div class="controls">
+<label><span class="row">Azimut de visée <output id="angle"></output></span><input aria-label="Azimut de visée" type="range" min="0" max="359" id="range"></label>
+<button id="lock"></button><button id="align">Aligner</button>
+</div><div class="options"><button id="degrees" aria-pressed="true">Écart en °</button><button id="ground" aria-pressed="true">Au sol</button><button id="real" aria-pressed="false">Taille réelle</button><label>Verrou <input type="color" id="color" value="#62e6c1"></label></div></div>
+</section>
+<aside><div class="row"><h2>Variantes</h2><button id="filter" aria-pressed="true">★ Mes 5 préférées</button></div><div id="gaps">Écart
+<button>0°</button><button>5°</button><button>15°</button><button>35°</button><button>72°</button></div><div id="grid"></div></aside>
+</div>
+<footer><span>Glissez sur le paysage pour orienter la visée. Déverrouillez puis verrouillez pour fixer un nouveau cap.</span><span>Relief simulé · Nord en haut</span></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), rad=Math.PI/180
+const R=22;
+const f=n=>Number(n.toFixed(3)); const xy=p=>f(p.x)+' '+f(p.y);
+const pt=(b,t)=>({x:b*Math.sin(t),y:-b*Math.cos(t)});
+function towards(a,b,l){const d=Math.hypot(b.x-a.x,b.y-a.y);return{x:a.x+(b.x-a.x)*l/d,y:a.y+(b.y-a.y)*l/d}}
+function arrow(v){
+ const b=R+v.g,t=v.angle*Math.PI/180;
+ const LB=pt(b,-t), RB=pt(b,t), tip={x:0,y:-b-v.h};
+ const side=Math.hypot(RB.x-tip.x,RB.y-tip.y);
+ const trim=Math.min(v.r,side*.26,b*t*.30);
+ const L0=pt(b,-t+trim/b), R0=pt(b,t-trim/b);
+ const L1=towards(LB,tip,trim),R1=towards(RB,tip,trim);
+ const P1=towards(tip,RB,trim),P2=towards(tip,LB,trim);
+ return 'M '+xy(L0)+' A '+f(b)+' '+f(b)+' 0 0 1 '+xy(R0)+' Q '+xy(RB)+' '+xy(R1)+' L '+xy(P1)+' Q '+xy(tip)+' '+xy(P2)+' L '+xy(L1)+' Q '+xy(LB)+' '+xy(L0)+' Z';
+}
+const variants=[
+['Duo','Deux pointes arrondies au bord du disque, sans ligne supplémentaire.'],
+['Orbite fine','Deux pointes sur une orbite fine. Seul l’arc entre les deux caps est coloré.'],
+['Secteur','Un voile translucide indique la rotation à effectuer autour du trépied.'],
+['Empreinte','La pointe verrouillée est évidée pour distinguer les caps même sans couleur.'],
+['Satellite','Un petit losange sur l’orbite indique le cadrage mémorisé.'],
+['Double piste','La visée reste près du disque et le verrou circule sur un anneau extérieur.'],
+['Arc libre','Un arc relie les pointes et disparaît quand la visée est libre.'],
+['Ajouré','Un anneau creux laisse voir le terrain au centre du repère.'],
+['Éclipse','Le cadrage verrouillé apparaît comme une encoche sur le bord du cercle.'],
+['Rayons','Deux traits prolongent les pointes pour lire leur direction sur le terrain.'],
+['Éventail','Les deux axes délimitent un secteur teinté au-delà du disque.'],
+['Couronne','De petits traits espacés de 30° servent de repères de rotation.']]
+let active=1,aim=34,locked=322,gold='#62e6c1',settings={degrees:true,ground:true,real:false}
+const white='#f6fbff',green='#74ffbb',num=i=>String(i+1).padStart(2,'0')
+const picks=[1,2,3,10,11]
+let filtered=true
+function draw(i,a,l,mini=false){
+ const d=(l-a+540)%360-180,has=l!==null,show=has&&d!==0,c=has&&!d?green:white
+ const path=(p,col,w=2,fill='none',extra='')=>`<path d="${p}" stroke="${col}" stroke-width="${w}" fill="${fill}" stroke-linejoin="round" stroke-linecap="round" ${extra}/>`
+ const ring=(r,col,w=1,f='none')=>`<circle r="${r}" fill="${f}" stroke="${col}" stroke-width="${w}"/>`
+ const rot=(t,s)=>`<g transform="rotate(${t})">${s}</g>`
+ const arc=r=>`M${xy(pt(r,a*rad))} A${r} ${r} 0 0 ${d>0?1:0} ${xy(pt(r,l*rad))}`
+ const dial=[1,4,5,7,8,11].includes(i)
+ const orbit=i===5?58:i===8?48:46
+ let s=dial?ring(orbit,'#ffffff8c',2,'#0e223535'):''
+ if(i===11)for(let k=0;k<12;k++)s+=rot(k*30,path('M0 -39v'+(k%3?4:9),white,2))
+ if(show){
+ if([2,10].includes(i))s+=path(arc(i===2?54:76)+'L0 0Z','none',0,gold+'43')
+ if([1,2,6,7,10,11].includes(i))s+=path(arc([0,46,54,0,0,0,56,46,0,0,76,46][i]),gold,3)
+ if(i===8)s+=path(arc(48),gold,6)
+ }
+ function axis(t,ref){
+ const col=ref?gold:c
+ let b=[27,50,37,28,27,27,29,50,28,27,27,50][i]
+ if(ref&&i===5)b=62
+ const width=[32,17,21,30,34,32,28,15,34,22,25,16][i]
+ if(ref&&i===4)return rot(t,path('M0 -59L10 -46 0 -33 -10 -46Z',gold,2,gold,Math.abs(d)<46?`transform="translate(0 -20)"`:``))
+ if(ref&&i===8)return rot(t,path('M-12 -54L0 -37 12 -54Z',gold,3,gold,Math.abs(d)<46?`transform="translate(0 -20)"`:``))
+ const h=[24,22,30,25,22,19,21,29,15,19,18,18][i]
+ const shape=arrow({angle:width,h,g:b-R,r:i===7?2:5})
+ const hollow=ref&&[3,7].includes(i)
+ let v=path(shape,col,hollow?3:1,hollow?'#112335':col)
+ if([9,10].includes(i))v+=path('M0 -23V-76',col,2.4,'none',ref?'stroke-dasharray="4 5"':'')
+ return rot(t,v)
+ }
+ if(has)s+=axis(l,true)
+ s+=axis(a,false)
+ s+=i===7?ring(19,white,6)+ring(4,'none',0,white):ring(22,'#06172e',1.5,white)
+ const yscale=mini?1:settings.ground ? .72 : 1
+ let label=''
+ if(!mini&&settings.degrees&&!settings.real&&show){
+ const p=pt(96,(a+d/2)*rad)
+ label=`<g transform="translate(${p.x} ${p.y*yscale})"><rect x="-18" y="-8" width="36" height="16" rx="6" fill="#09121eee"/><text text-anchor="middle" fill="white" y="3.5" font-size="10">${Math.abs(d)}°</text></g>`
+ }
+ return '<g transform="scale(1 '+yscale+')">'+s+'</g>'+label
+}
+variants.forEach(([title],i)=>{
+ const btn=document.createElement('button')
+ btn.innerHTML=`<span>${num(i)}</span><svg viewBox="-106 -98 212 196" aria-hidden="true">${draw(i,34,322,true)}</svg>${title}`
+ btn.onclick=()=>select(i)
+ $('grid').append(btn)
+})
+function select(i){
+ active=filtered&&!picks.includes(i)?picks[0]:(i+12)%12
+ $('grid').classList.toggle('picks',filtered)
+ $('filter').setAttribute('aria-pressed',filtered)
+ Array.from($('grid').children).forEach((b,k)=>b.hidden=filtered&&!picks.includes(k))
+ Array.from($('grid').children).forEach((b,k)=>b.setAttribute('aria-pressed',active===k))
+ $('name').textContent=num(active)+' · '+variants[active][0]
+ $('info').textContent=variants[active][1]
+ update()
+}
+function update(){
+ const d=(locked-aim+540)%360-180,free=locked===null
+ const dim=settings.real?110:Math.min(scene.clientWidth*.91,scene.clientHeight*.79,390)
+ $('marker').style.width=dim+'px'
+ $('marker').style.height=dim+'px'
+ $('marker').setAttribute('viewBox','-110 -110 220 220')
+ $('ref').style.color=gold
+ $('marker').innerHTML=draw(active,aim,locked)
+ $('gaps').hidden=free
+ for(const b of $('gaps').querySelectorAll('button'))b.setAttribute('aria-pressed',Math.abs(d)===parseInt(b.textContent))
+ document.querySelectorAll('#grid svg').forEach((el,i)=>el.innerHTML=draw(i,aim,locked,true))
+ $('angle').textContent=aim+'°'
+ $('range').value=aim
+ $('bearing').textContent='VISÉE '+aim+'°'
+ $('delta').textContent=free?'LIBRE':d?(settings.real&&settings.degrees?'ÉCART '+Math.abs(d)+'°':'VERROUILLÉ'):'✓ ALIGNÉ'
+ $('delta').style.color=free?white:d?gold:green
+ $('live').style.color=!free&&!d?green:white
+ $('ref').hidden=free
+ $('ref').textContent='⇢ Verrouillé '+locked+'°'
+ $('align').hidden=free
+ $('lock').textContent=free?'Verrouiller ce cap':'Déverrouiller'
+}
+$('filter').onclick=()=>{filtered=!filtered;select(active)}
+for(const b of $('gaps').querySelectorAll('button'))b.onclick=()=>{aim=(locked+parseInt(b.textContent))%360;update()}
+function step(dir){select(filtered?picks[(picks.indexOf(active)+dir+picks.length)%picks.length]:active+dir)}
+$('prev').onclick=()=>step(-1)
+$('next').onclick=()=>step(1)
+$('reset').onclick=()=>{aim=34;locked=322;gold='#62e6c1';$('color').value=gold;settings={degrees:true,ground:true,real:false};refresh();select(1)}
+$('range').oninput=e=>{aim=+e.target.value;update()}
+$('lock').onclick=()=>{locked=locked===null?aim:null;update()}
+$('align').onclick=()=>{aim=locked;update()}
+const scene=$('scene')
+function turn(e){
+ const r=scene.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=(e.clientY-r.top-r.height*.60)/(settings.ground ? .72 : 1)
+ if(Math.hypot(x,y)<10)return
+ aim=(360+Math.round(Math.atan2(x,-y)/rad))%360;update()
+}
+scene.onpointerdown=e=>{scene.setPointerCapture(e.pointerId);turn(e)}
+scene.onpointermove=e=>{if(scene.hasPointerCapture(e.pointerId))turn(e)}
+function refresh(){
+ for(const id in settings)$(id).setAttribute('aria-pressed',settings[id])
+ update()
+}
+for(const id in settings)$(id).onclick=()=>{settings[id]=!settings[id];refresh()}
+$('color').oninput=e=>{gold=e.target.value;refresh()}
+new ResizeObserver(update).observe(scene)
+select(1)
+</script>
+<script>
+// Relief procédural déterministe, peint de l’horizon vers le premier plan.
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d')
+const W=canvas.width=1500,H=canvas.height=1000
+let seed=17
+function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+const noise=Float32Array.from({length:65536},rand)
+function sample(x,y){
+ let u=Math.floor(x),v=Math.floor(y),p=(u+v*256)&65535
+ x-=u;y-=v
+ return (noise[p]*(1-x)+noise[(p+1)&65535]*x)*(1-y)+(noise[(p+256)&65535]*(1-x)+noise[(p+257)&65535]*x)*y
+}
+const sky=ctx.createLinearGradient(0,0,0,420)
+;['#070e23','#1a3459','#556894','#e1a58f'].forEach((col,i)=>sky.addColorStop(i/3,col))
+ctx.fillStyle=sky;ctx.fillRect(0,0,W,H)
+for(let i=0;i<1650;i++){
+ ctx.fillStyle='rgba(233,247,255,'+rand()+')'
+ ctx.beginPath();ctx.arc(rand()*W,rand()*340,.3+rand()**5*1.6,0,7);ctx.fill()
+}
+let pixels=ctx.getImageData(0,0,W,H),buf=pixels.data
+for(let z=0;z<1150;z++){
+ let last=0
+ for(let x=0;x<W;x++){
+ let h=0
+ for(let k=256;k>=2;k/=2)h+=k*.75*(.5-Math.abs(sample((x+z*.32)/k,z/k+5)-.5))
+ const side=Math.abs(x/W-.53)*2
+ const base=365+z*.72
+ const top=Math.round(base-h*(.32+(.86+side*.4)*Math.max(0,Math.min(1,(450-z)/180)))-side*110*Math.sin(z*.006))
+ const light=Math.max(-28,Math.min(42,(h-last)*12))
+ last=h
+ const haze=32*Math.exp(-z/170)
+ const snow=z<350&&h>154+sample(x/35,z/20)*32?54:0
+ for(let y=Math.max(top,0);y<Math.min(H,top+22);y++){
+ const offset=(y*W+x)*4
+ const v=Math.max(4,16+haze+snow+light*(snow?.9:.55)+rand()*8-(y-top)*.9)
+ buf[offset]=v*.77;buf[offset+1]=v+7;buf[offset+2]=v*1.2+19
+ }
+ }
+}
+ctx.putImageData(pixels,0,0)
+const shade=ctx.createLinearGradient(0,260,0,H)
+shade.addColorStop(0,'#07142400');shade.addColorStop(1,'#03091499')
+ctx.fillStyle=shade;ctx.fillRect(0,0,W,H)
+</script>
+</html>

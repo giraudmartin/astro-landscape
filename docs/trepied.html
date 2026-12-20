@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repères de trépied · Astro Landscape</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0a0e15;color:#f2f6ff;font:14px system-ui,sans-serif;--mint:#81ebd0;--gold:#ffb35a;--border:#2a3341}
+main{width:min(1480px,94%);margin:auto;padding:26px 0}
+header,.row,.tools,.legend,.controls,footer{display:flex;align-items:center;gap:12px}
+header,.row{justify-content:space-between}
+header{margin-bottom:24px}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,2.4vw,34px);letter-spacing:-.04em;font-weight:600}h2{font-size:18px;font-weight:550}
+small,.mono,output{font:12px ui-monospace,Consolas,monospace;letter-spacing:.06em;color:#a6b6cc}
+small{display:block;color:var(--mint);margin-bottom:7px;letter-spacing:.16em}
+button{color:inherit;background:#18202c;border:1px solid #333e4e;border-radius:9px;font:inherit;cursor:pointer;padding:10px 14px}
+button:hover{background:#263244}button:focus-visible,input:focus-visible{outline:2px solid white}
+.layout{display:grid;grid-template-columns:1fr clamp(360px,31vw,466px);gap:20px}
+section,aside{border:1px solid var(--border);background:#101620;border-radius:16px;overflow:hidden;min-width:0}
+section{display:flex;flex-direction:column}
+.scene{position:relative;flex:1;min-height:435px;overflow:hidden;touch-action:none;cursor:crosshair;user-select:none;container-type:size;background:#192637}
+canvas,#marker{position:absolute;width:100%;height:100%;pointer-events:none}
+#marker{width:98%;height:84%;left:50%;top:60%;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 3px #000b)}
+.hud,.legend{position:absolute;background:#080e18c9;border:1px solid #ffffff22;border-radius:8px;font-size:12px;padding:9px 13px;pointer-events:none}
+.hud{top:16px;left:16px}.legend{bottom:15px;left:50%;transform:translateX(-50%);white-space:nowrap;gap:18px}
+b{color:var(--gold);font-weight:550}#delta{right:16px;left:auto;color:var(--gold)}
+.panel{padding:20px}.panel p,footer{color:#a7b5c8;font-size:13px;line-height:1.55}.panel p{margin:6px 0 16px}
+.controls{flex-wrap:wrap;border-top:1px solid var(--border);padding-top:16px}
+label{flex:1;min-width:155px}input{width:100%;accent-color:var(--mint);margin:10px 0 0;cursor:pointer}output{color:var(--mint);font-size:15px}
+#lock{color:var(--gold);border-color:#705337;background:#30261f}#align{color:#071914;background:var(--mint);border-color:transparent;font-weight:600}
+aside{padding:18px;display:flex;flex-direction:column}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:18px;flex:1}
+#grid button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 0 10px;font-size:12px;background:linear-gradient(145deg,#1b2533,#141c27);border-color:#2b3646}
+#grid button:hover{border-color:#8297b2}#grid [aria-pressed=true]{background:#15302f;border-color:var(--mint);color:var(--mint)}
+#grid svg{width:94%;height:clamp(85px,7vw,110px)}
+#grid span{position:absolute;top:7px;left:8px;font:10px monospace;opacity:.65}
+footer{justify-content:space-between;margin-top:15px;flex-wrap:wrap}
+@media(max-width:950px){.layout{grid-template-columns:1fr}.scene{min-height:clamp(340px,63vw,510px)}#grid{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:560px){#grid{grid-template-columns:repeat(3,1fr)}aside,.panel{padding:13px}header{margin-bottom:15px}main{padding-top:16px}button{font-size:12px;padding:9px}.controls label{flex-basis:100%}.legend{bottom:8px;font-size:11px}.hud{top:8px;left:8px}#delta{right:8px}.tools{gap:4px}.scene{min-height:320px}}
+</style>
+<main>
+<header><div><small>ASTRO LANDSCAPE / LAB</small><h1>Repères de trépied</h1></div><div class="tools"><button id="reset">↺ Réinitialiser</button></div></header>
+<div class="layout">
+<section>
+<div class="scene" id="scene">
+<canvas></canvas><svg id="marker" viewBox="-180 -180 360 360" aria-hidden="true"></svg>
+<div class="hud mono" id="bearing"></div><div class="hud mono" id="delta"></div>
+<div class="legend"><span>● Trépied</span><span id="live">➜ Visée</span><b id="ref">⇢ Verrouillé</b></div>
+</div>
+<div class="panel">
+<div class="row"><h2 id="name"></h2><div class="tools"><button id="prev" aria-label="Précédent">←</button><button id="next" aria-label="Suivant">→</button></div></div>
+<p id="info"></p>
+<div class="controls">
+<label><span class="row">Azimut de visée <output id="angle"></output></span><input aria-label="Azimut de visée" type="range" min="0" max="359" id="range"></label>
+<button id="lock"></button><button id="align">Aligner</button>
+</div></div>
+</section>
+<aside><div class="row"><h2>Variantes</h2><span class="mono">01 — 12</span></div><div id="grid"></div></aside>
+</div>
+<footer><span>Glissez sur le paysage pour orienter la visée. Déverrouillez puis verrouillez pour fixer un nouveau cap.</span><span>Relief simulé · Nord en haut</span></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), rad=Math.PI/180
+const variants=[
+['Essentiel','Deux flèches fines gardent le terrain visible autour du trépied.'],
+['Arc gradué','L’arc indique le chemin le plus court pour retrouver le cadrage verrouillé.'],
+['Faisceau','Un faisceau de 50° matérialise le champ horizontal de l’appareil.'],
+['Boussole','La couronne graduée tous les 10° situe les deux axes par rapport au nord.'],
+['Chevrons','Des chevrons successifs suggèrent la direction sans tracer de ligne continue.'],
+['Double champ','Le recouvrement des deux champs de 50° aide à comparer les compositions.'],
+['Aiguille','Une aiguille bicolore indique aussi l’arrière de l’appareil.'],
+['Orbite','Deux curseurs sur un cercle réduisent l’encombrement au centre.'],
+['Trépied','Les trois pieds et le boîtier rendent la position de l’appareil explicite.'],
+['Rails','Deux lignes parallèles délimitent l’axe de prise de vue.'],
+['Secteur','La surface teintée représente la rotation restante pour revenir au cadrage.'],
+['Viseur','Un cadre orienté et son axe central évoquent le viseur du boîtier.']]
+let active=1,aim=34,locked=322
+const gold='#ffb35a',white='#f6fbff',green='#74ffbb',num=i=>String(i+1).padStart(2,'0')
+function draw(i,a,l,mini=false){
+ const d=(l-a+540)%360-180,has=l!==null,aligned=has&&d===0,c=aligned?green:white
+ const path=(p,col,w=2,fill='none',extra='')=>`<path d="${p}" stroke="${col}" stroke-width="${w}" fill="${fill}" stroke-linejoin="round" stroke-linecap="round" ${extra}/>`
+ const ring=(r,col,w=1,f='none')=>`<circle r="${r}" fill="${f}" stroke="${col}" stroke-width="${w}"/>`
+ const rot=(t,s)=>`<g transform="rotate(${t})">${s}</g>`
+ const pt=(t,r)=>[Math.sin(t*rad)*r,-Math.cos(t*rad)*r]
+ const arc=(t,b,r)=>`M${pt(t,r)} A${r} ${r} 0 0 ${b>0?1:0} ${pt(t+b,r)}`
+ const ticks=(n,r,start,step)=>Array.from({length:n},(_,k)=>rot(start+k*step,path(`M0 -${r}v${k%3?5:10}`,white,1.6))).join('')
+ let s=ring(21,'#ffffff55',1.5,'#08162288')
+ if(i===3)s+=ring(120,'#ffffff88',1,'#0c182b55')+ticks(36,117,0,10)
+ if(i===7)s+=ring(88,'#ffffff80',3)+ring(78,'#ffffff44')+ticks(12,86,0,30)
+ if(i===8)s+=[0,120,240].map(t=>rot(t,path('M0 0V50 M-5 50H5',white,5))).join('')
+ if(has&&d&&(i===1||i===10||i===7)){
+ const r=[,72,,,,,,88,,,106][i]
+ if(i===10)s+=path(arc(a,d,r)+' L0 0Z','none',0,gold+'44')
+ s+=path(arc(a,d,r),gold,i===7?5:2.5)
+ if(i===1)s+=ticks(Math.ceil(Math.abs(d)/10)-1,77,a+Math.sign(d)*10,Math.sign(d)*10)
+ }
+ function axis(t,ref){
+ const col=ref?gold:c,dash=ref?'stroke-dasharray="7 7"':''
+ let v='',end=i===3?98:i===7?112:126
+ if((i===2&&!ref)||i===5)v+=path(arc(-25,50,119)+' L0 0Z',col,1.6,col+'29',dash)
+ if(i===4) v+=[38,66,94].map(y=>path(`M-12 -${y}l12 -13 12 13`,col,ref?4:6)).join('')
+ else if(i===6)v+=path('M0 -120L14 0 0 -12 -14 0Z',col,2,ref?gold+'33':col)+path('M-14 0L0 55 14 0Z',col,1,col+'55')
+ else if(i===9)v+=path('M-9 -24V-98L0 -110 9 -98V-24',col,3,'none',dash)
+ else if(i===11)v+=path('M0 -15V-104 M-39 -63V-50H-24 M24 -50H39V-63 M39 -84V-97H24 M-24 -97H-39V-84',col,3,'none',dash)
+ else if(i!==7)v+=path(`M0 -14V-${end-16}`,col,ref?3.5:4,'none',dash)
+ if(i!==6)v+=path(`M0 -${end}l-11 24 11 -5 11 5Z`,col,2,ref?'#503321':col)
+ if(i===8&&!ref)v+=path('M-19 -12H-8V-22H8V-12H19V12H-19Z',col,3,'#182431')
+ return rot(t,v)
+ }
+ if(has&&!aligned)s+=axis(l,true)
+ s+=axis(a,false)+ring(12,'#071423',4,white)+ring(5,'none',0,'#1c3446')
+ let label=''
+ if(!mini&&i===3)label='<text text-anchor="middle" fill="white" y="-90" font-size="13">N</text>'
+ if(!mini&&has&&d&&[1,10].includes(i)){
+ const [x,y]=pt(a+d/2,Math.abs(d)<38?154:110)
+ label+=`<g transform="translate(${x} ${y*.67})"><rect x="-28" y="-12" width="56" height="24" rx="8" fill="#101722"/><text text-anchor="middle" fill="${gold}" y="5" font-size="14">${Math.abs(d)}°</text></g>`
+ }
+ return '<g transform="scale(1 '+(mini?.86:.67)+')">'+s+'</g>'+label
+}
+variants.forEach(([title],i)=>{
+ const btn=document.createElement('button')
+ btn.innerHTML=`<span>${num(i)}</span><svg viewBox="-145 -125 290 250" aria-hidden="true">${draw(i,34,322,true)}</svg>${title}`
+ btn.onclick=()=>select(i)
+ $('grid').append(btn)
+})
+function select(i){
+ active=(i+12)%12
+ Array.from($('grid').children).forEach((b,k)=>b.setAttribute('aria-pressed',active===k))
+ $('name').textContent=num(active)+' · '+variants[active][0]
+ $('info').textContent=variants[active][1]
+ update()
+}
+function update(){
+ const d=(locked-aim+540)%360-180,free=locked===null
+ $('marker').innerHTML=draw(active,aim,locked)
+ $('angle').textContent=aim+'°'
+ $('range').value=aim
+ $('bearing').textContent='VISÉE '+aim+'°'
+ $('delta').textContent=free?'LIBRE':d?'ÉCART '+(d>0?'↻ ':'↺ ')+Math.abs(d)+'°':'✓ ALIGNÉ'
+ $('delta').style.color=free?white:d?gold:green
+ $('live').style.color=!free&&!d?green:white
+ $('ref').hidden=free
+ $('ref').textContent='⇢ Verrouillé '+locked+'°'
+ $('align').hidden=free
+ $('lock').textContent=free?'Verrouiller ce cap':'Déverrouiller'
+}
+$('prev').onclick=()=>select(active-1)
+$('next').onclick=()=>select(active+1)
+$('reset').onclick=()=>{aim=34;locked=322;select(1)}
+$('range').oninput=e=>{aim=+e.target.value;update()}
+$('lock').onclick=()=>{locked=locked===null?aim:null;update()}
+$('align').onclick=()=>{aim=locked;update()}
+const scene=$('scene')
+function turn(e){
+ const r=scene.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=(e.clientY-r.top-r.height*.60)/.67
+ if(Math.hypot(x,y)<10)return
+ aim=(360+Math.round(Math.atan2(x,-y)/rad))%360;update()
+}
+scene.onpointerdown=e=>{scene.setPointerCapture(e.pointerId);turn(e)}
+scene.onpointermove=e=>{if(scene.hasPointerCapture(e.pointerId))turn(e)}
+select(1)
+</script>
+<script>
+// Relief procédural déterministe, peint de l’horizon vers le premier plan.
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d')
+const W=canvas.width=1500,H=canvas.height=1000
+let seed=17
+function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+const noise=Float32Array.from({length:65536},rand)
+function sample(x,y){
+ let u=Math.floor(x),v=Math.floor(y),p=(u+v*256)&65535
+ x-=u;y-=v
+ return (noise[p]*(1-x)+noise[(p+1)&65535]*x)*(1-y)+(noise[(p+256)&65535]*(1-x)+noise[(p+257)&65535]*x)*y
+}
+const sky=ctx.createLinearGradient(0,0,0,420)
+;['#070e23','#1a3459','#556894','#e1a58f'].forEach((col,i)=>sky.addColorStop(i/3,col))
+ctx.fillStyle=sky;ctx.fillRect(0,0,W,H)
+for(let i=0;i<1650;i++){
+ ctx.fillStyle='rgba(233,247,255,'+rand()+')'
+ ctx.beginPath();ctx.arc(rand()*W,rand()*340,.3+rand()**5*1.6,0,7);ctx.fill()
+}
+let pixels=ctx.getImageData(0,0,W,H),buf=pixels.data
+for(let z=0;z<1150;z++){
+ let last=0
+ for(let x=0;x<W;x++){
+ let h=0
+ for(let k=256;k>=2;k/=2)h+=k*.75*(.5-Math.abs(sample((x+z*.32)/k,z/k+5)-.5))
+ const side=Math.abs(x/W-.53)*2
+ const base=365+z*.72
+ const top=Math.round(base-h*(.32+(.86+side*.4)*Math.max(0,Math.min(1,(450-z)/180)))-side*110*Math.sin(z*.006))
+ const light=Math.max(-28,Math.min(42,(h-last)*12))
+ last=h
+ const haze=32*Math.exp(-z/170)
+ const snow=z<350&&h>154+sample(x/35,z/20)*32?54:0
+ for(let y=Math.max(top,0);y<Math.min(H,top+22);y++){
+ const offset=(y*W+x)*4
+ const v=Math.max(4,16+haze+snow+light*(snow?.9:.55)+rand()*8-(y-top)*.9)
+ buf[offset]=v*.77;buf[offset+1]=v+7;buf[offset+2]=v*1.2+19
+ }
+ }
+}
+ctx.putImageData(pixels,0,0)
+const shade=ctx.createLinearGradient(0,260,0,H)
+shade.addColorStop(0,'#07142400');shade.addColorStop(1,'#03091499')
+ctx.fillStyle=shade;ctx.fillRect(0,0,W,H)
+</script>
+</html>

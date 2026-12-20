@@ -60,7 +60,8 @@ export type ImmersiveViewCommands = {
   spotTerrain?: () => ((east: number, north: number) => number) | undefined
   landscapeAim: (point: GroundPoint, preview?: GroundPoint) => { az: number; alt: number } | undefined
   setYaw: (yawDeg: number) => void
-  teleportTo: (lat: number, lon: number) => TeleportOutcome
+  /** With loadedOnly, leave the scene untouched if the destination needs new terrain. */
+  teleportTo: (lat: number, lon: number, options?: { loadedOnly?: boolean }) => TeleportOutcome
   /**
    * Terrain horizon altitude (° above the astronomical horizon) for each
    * whole-degree azimuth 0…359, seen from the current eye. Sampled from the

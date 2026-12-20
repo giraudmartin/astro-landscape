@@ -76,6 +76,7 @@ export type PersonalFraming = FramingDetails & {
   peakLocal: string
   /** YYYY-MM-DD civil calendar date of the shot. */
   localDate: string
+  detached?: boolean
   spotId: string
   spotName: string
   heightM: number | null
@@ -123,13 +124,14 @@ export function framingForDisplay(row: PersonalFraming, status: TimeZoneEngineSt
   return { ...row, peakLocal, localDate: peakLocal.slice(0, 10), utcFallback }
 }
 
-/** Resolve the library for display without rewriting the original capture. */
+/** A spot supplies the library label only. Always keep the framing’s own coordinates. */
 export function resolveFramingSpots(
   framings: PersonalFraming[],
   spots: readonly { id: string; name: string; lat: number; lon: number }[],
 ): PersonalFraming[] {
   const byId = new Map(spots.map((spot) => [spot.id, spot]))
   return framings.map((row) => {
+    if (row.detached) return row
     // A linked spot may have moved. Only match by position for unlinked rows.
     const spot = byId.get(row.spotId) ?? spots.find(
       (s) => Math.abs(s.lat - row.lat) < 1e-6 && Math.abs(s.lon - row.lon) < 1e-6,
@@ -142,25 +144,40 @@ export function resolveFramingSpots(
   })
 }
 
-/** The library follows the active capture's attachment while the tripod is at the capture. */
+/** A selected shot keeps its library group while the tripod moves. */
 export function framingPanelSpot(
   place: { id: string; name: string } | null,
-  position: { lat: number; lon: number } | null,
   active: PersonalFraming | undefined,
 ) {
-  if (!active || !position || active.spotId.startsWith('geo:')) return place
-  if (framingGeoSpotId(position.lat, position.lon) !== framingGeoSpotId(active.lat, active.lon)) return place
-  return { id: active.spotId, name: active.spotName }
+  return active ? { id: active.spotId, name: active.spotName } : place
+}
+
+export function framingAttachment(
+  position: { lat: number; lon: number },
+  linked?: { id: string; name: string },
+) {
+  const { lat, lon } = position
+  return linked
+    ? { spotId: linked.id, spotName: linked.name, detached: false }
+    : { spotId: framingGeoSpotId(lat, lon), spotName: framingCoordsLabel(lat, lon), detached: true }
 }
 
 export function renamePersonalFraming(framings: PersonalFraming[], id: string, name: string) {
   return framings.map((row) => row.id === id ? { ...row, name: name.trim() || row.name } : row)
 }
 
-export function framingHasChanges(row: PersonalFraming, view: FramingViewSnapshot, utcMs: number) {
+type FramingTripod = { lat: number; lon: number; groundElevM: number }
+
+function tripodMoved(row: PersonalFraming, tripod?: FramingTripod | null) {
+  return !!tripod && (Math.abs(row.lat - tripod.lat) >= 1e-7 || Math.abs(row.lon - tripod.lon) >= 1e-7)
+}
+
+export function framingHasChanges(
+  row: PersonalFraming, view: FramingViewSnapshot, utcMs: number, tripod?: FramingTripod | null,
+) {
   const saved = row.view
   const yawDelta = Math.abs(saved.bearingDeg - view.bearingDeg) % 360
-  return Date.parse(row.peakUtc) !== Math.trunc(utcMs) ||
+  return tripodMoved(row, tripod) || Date.parse(row.peakUtc) !== Math.trunc(utcMs) ||
     Math.min(yawDelta, 360 - yawDelta) > 0.0001 ||
     Math.abs(saved.pitchDeg - view.pitchDeg) > 0.0001 ||
     saved.frameMode !== view.frameMode ||
@@ -173,13 +190,21 @@ export function framingHasChanges(row: PersonalFraming, view: FramingViewSnapsho
     JSON.stringify(saved.timelapse) !== JSON.stringify(view.timelapse)
 }
 
-/** Only replace the composition and instant. Keep the original site and metadata. */
+/** Moving the tripod changes the capture, never the linked library spot. */
 export function updateFramingCapture(
   row: PersonalFraming, view: FramingViewSnapshot, utcMs: number, thumbId: string | null,
+  tripod?: FramingTripod | null,
 ): PersonalFraming {
+  const moved = tripod && tripodMoved(row, tripod) ? tripod : null
+  const { lat, lon } = moved ?? row
   return {
     ...row,
-    ...framingCaptureTime(utcMs, row.lat, row.lon),
+    lat, lon,
+    heightM: moved ? moved.groundElevM : row.heightM,
+    ...(moved && row.spotId.startsWith('geo:') ? {
+      spotId: framingGeoSpotId(lat, lon), spotName: framingCoordsLabel(lat, lon),
+    } : {}),
+    ...framingCaptureTime(utcMs, lat, lon),
     view: normalizeViewSnapshot(view),
     thumbId,
   }
@@ -312,6 +337,7 @@ export function createPersonalFraming(input: FramingDetails & {
   localDate: string
   spotId: string
   spotName: string
+  detached?: boolean
   heightM?: number | null
   view: FramingViewSnapshot
   thumbId?: string | null
@@ -329,6 +355,7 @@ export function createPersonalFraming(input: FramingDetails & {
     peakLocal: input.peakLocal,
     localDate: input.localDate.slice(0, 10),
     spotId: input.spotId,
+    ...(input.detached ? { detached: true } : {}),
     spotName: input.spotName.trim() || t('framings.defaultSpot'),
     heightM: elev != null && Number.isFinite(elev) ? elev : null,
     view: normalizeViewSnapshot(input.view),
@@ -583,6 +610,7 @@ function normalizeStoredFraming(value: unknown): PersonalFraming | null {
     localDate: localDate.slice(0, 10),
     spotId,
     spotName,
+    ...(row.detached === true ? { detached: true } : {}),
     heightM: Number.isFinite(elevRaw) ? elevRaw : null,
     view,
     thumbId,
@@ -673,8 +701,13 @@ export function loadPersonalFramings(): PersonalFraming[] {
   return legacy
 }
 
-export function savePersonalFramings(framings: PersonalFraming[]): void {
-  localStorage.setItem(PERSONAL_FRAMINGS_STORAGE_KEY, JSON.stringify(framings))
+export function savePersonalFramings(framings: PersonalFraming[]): boolean {
+  try {
+    localStorage.setItem(PERSONAL_FRAMINGS_STORAGE_KEY, JSON.stringify(framings))
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function datetimeLocalFromPeakLocal(peakLocal: string): string {

@@ -546,6 +546,59 @@ body:has(.immersive--tlapse-playing) .map-host.is-docked--mini {
 }
 .landscape-pin:is(:hover, :focus-visible, .is-measuring) .landscape-readout { display: block; }
 
+.dock-framing {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  color: #fff;
+  background: none;
+  border: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  filter: drop-shadow(0 1px 3px #000b);
+}
+.dock-framing__stem {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.dock-framing.is-selected { color: #78ffc1; }
+.dock-framing__badge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  background: #10191f;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font: bold 13px/1 system-ui;
+}
+.dock-framing__badge svg { width: 17px; height: 17px; }
+.dock-framing__badge i {
+  position: absolute;
+  inset: -9px;
+  pointer-events: none;
+}
+.dock-framing__badge i::before {
+  content: '';
+  display: block;
+  margin: -2px auto 0;
+  width: 10px;
+  height: 6px;
+  background: currentColor;
+  clip-path: polygon(50% 0,100% 100%,0 100%);
+}
+.dock-framing:hover .dock-framing__badge,
+.dock-framing:focus-visible .dock-framing__badge { background: #295647; }
+
 .map-tripod-handle {
   width: 30px;
   height: 30px;
@@ -4278,7 +4331,8 @@ html.is-rail-resizing .rail-resize-handle::after {
 }
 
 .my-spots-rail__close,
-.my-events-rail__close {
+.my-events-rail__close,
+.framings-rail__tripods {
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
@@ -4881,6 +4935,16 @@ html.is-rail-resizing .rail-resize-handle::after {
   z-index: 30;
 }
 
+.framings-rail__tripods {
+  margin-left: auto;
+  margin-right: -6px;
+}
+.framings-rail__tripods:hover { border-color: var(--ui-accent); }
+.framings-rail__tripods[aria-pressed=true] {
+  color: var(--ui-accent);
+  background: rgba(var(--ui-accent-rgb), .16);
+  border-color: rgba(var(--ui-accent-rgb), .4);
+}
 .framings-rail__heading {
   display: flex;
   align-items: flex-start;
@@ -4948,35 +5012,24 @@ html.is-rail-resizing .rail-resize-handle::after {
 .framings-return {
   position: absolute;
   z-index: 20;
-  top: calc(env(safe-area-inset-top, 0px) + 70px);
+  top: calc(env(safe-area-inset-top, 0px) + 76px);
   left: 50%;
   transform: translateX(-50%);
-  max-width: min(68vw, 380px);
+  max-width: min(80%, 380px);
   border-radius: 24px;
   background: rgba(19,23,31,.94);
   box-shadow: 0 3px 14px #0005;
+}
+
+/* The compass moves below the toolbars when the 3D pane narrows. */
+.immersive--chrome-adapted ~ .framings-return {
+  top: calc(env(safe-area-inset-top, 0px) + 122px);
 }
 
 @media (max-width: 720px) {
   .framings-return { top: calc(env(safe-area-inset-top, 0px) + 116px); }
 }
 
-.framings-location {
-  background: #14171f;
-  border: 1px solid var(--ov-stroke);
-  border-radius: 20px;
-  color: white;
-  padding: 20px;
-  width: min(380px, 90vw);
-  overflow-wrap: anywhere;
-}
-
-.framings-location::backdrop { background: #0009; }
-.framings-location h3 { margin: 0; font-size: 1rem; }
-.framings-location p { color: #bdc3cf; font-size: .85rem; }
-.framings-location button { width: 100%; text-align: left; }
-.framings-location button:last-child { background: transparent; text-align: center; }
-.framings-location small { display: block; margin-top: 5px; color: #bdc3cf; }
 .framings-action { margin-top: 8px; }
 .framings-action:hover, .framings-return:hover { border-color: var(--ui-accent); }
 
@@ -5048,7 +5101,22 @@ html.is-rail-resizing .rail-resize-handle::after {
   text-overflow: ellipsis;
 }
 
-.framings-current small { color: #eec986; font-size: .75rem; }
+.framings-current__location { color: #a2b9ae; font-size: .8rem; font-weight: 400; }
+.framings-current small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #eec986;
+  font-size: .78rem;
+}
+.framings-current small::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.framings-current small > span { display: inline-flex; align-items: center; gap: 4px; }
 .framings-current__actions { display: flex; gap: 6px; }
 .framings-current + .framings-current__actions { margin-top: -6px; }
 .framings-current__actions button {
@@ -5625,7 +5693,7 @@ html.is-rail-resizing .rail-resize-handle::after {
 .framings-thumb__img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 
@@ -15570,6 +15638,16 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
 @media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
   body:has(.my-spots-rail, .framings-rail, .my-events-rail, .spot-save-card) .app-toast-region {
     visibility: hidden;
+  }
+
+  body:has(.framings-rail) .app-toast-region:has(.app-toast--error) {
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    left: 50%;
+    width: calc(100vw - 28px);
+  }
+
+  body:has(.framings-rail) .app-toast--error {
+    visibility: visible;
   }
 }
 

@@ -162,7 +162,7 @@ import {
   type MoveStepMultiplier,
 } from './presets'
 import { ViewBearingHud } from './ViewBearingHud'
-import { classicRows, aimPanorama, geometryKey, skippedShots, panoramaTopRowPitch, panoramaRowStepDeg, type PanoramaPlan } from './panorama'
+import { panoramaCoverageDeg, classicRows, aimPanorama, geometryKey, skippedShots, panoramaTopRowPitch, panoramaRowStepDeg, type PanoramaPlan } from './panorama'
 import {
   DEFAULT_TIMELAPSE_PLAN,
   normalizeTimelapsePlan,
@@ -180,9 +180,12 @@ import {
   encodeFramingThumbWebp,
 } from './framingThumbStore'
 import type {
+  PersonalFraming,
   FramingCaptureMode,
   FramingViewSnapshot,
 } from './personalFramings'
+import { TripodShots } from './FramingTripods'
+import { createFramingGroundMarker, tripodSites, type TripodSite } from './framingGroundMarker'
 import { CompactCloseIcon, FramingsFocusIcon } from './psIcons'
 import { ViewfinderSceneSettingsControl } from './ViewfinderSceneSettingsControl'
 import { type LocalHaloControls } from './ViewfinderSkyControl'
@@ -384,6 +387,9 @@ type ImmersiveViewProps = {
   onFramingsOpenChange?: (open: boolean) => void
   onFramingCanSaveChange?: (canSave: boolean) => void
   /** Imperative snapshot / restore / thumb capture for cadrages. */
+  selectedShot?: PersonalFraming
+  tripodShots: PersonalFraming[] | null
+  onPickTripodShot: (shot: PersonalFraming) => void
   framingApiRef?: MutableRefObject<ImmersiveFramingApi | null>
   /** Share link: stage FOV / projection / lens / eye height on first open. */
   initialView?: ImmersiveInitialView
@@ -406,9 +412,10 @@ export type ImmersiveFramingApi = {
   canSave: () => boolean
   locked: boolean
   lockSnapshot: (view: FramingViewSnapshot, locked?: boolean) => void
+  getEditSnapshot: () => FramingViewSnapshot | null
   getSnapshot: (includeFreeView?: boolean) => FramingViewSnapshot | null
   applySnapshot: (view: FramingViewSnapshot, freeView?: boolean, vfov?: number) => void
-  captureThumb: () => Promise<Blob | null>
+  captureThumb: (view: FramingViewSnapshot) => Promise<Blob | null>
 }
 
 const LOOK_PITCH_MIN = -85
@@ -477,6 +484,7 @@ export function ImmersiveView({
   onFramingsOpenChange,
   onFramingCanSaveChange,
   framingApiRef,
+  selectedShot, tripodShots, onPickTripodShot,
   initialView,
   toolbarExtras,
 }: ImmersiveViewProps) {
@@ -620,7 +628,7 @@ export function ImmersiveView({
    * minimap teleport is not wiped back to the App `spot` props.
    */
   const liveSiteRef = useRef<{ lat: number; lon: number; elevation: number } | null>(null)
-  const propOriginKeyRef = useRef(`${lat.toFixed(6)},${lon.toFixed(6)}`)
+  const propOriginKeyRef = useRef(`${lat},${lon}`)
   const observerLat = travelSite?.lat ?? lat
   const observerLon = travelSite?.lon ?? lon
   const observerElevation = travelSite?.elevation ?? groundElevationM
@@ -631,6 +639,15 @@ export function ImmersiveView({
    * `settleMs` 0 draws one frame; the default rides out an input.
    */
   const wakeRenderLoopRef = useRef<(settleMs?: number) => void>(() => {})
+  const tripodLayer = useRef<HTMLDivElement>(null)
+  const [pickedSites, setPickedSites] = useState<TripodSite[] | null>(null)
+  const sites = useMemo(() => tripodShots ? tripodSites(tripodShots) : [], [tripodShots])
+  const markerSettings = useRef({ sites, activeId: selectedShot?.id })
+  useEffect(() => {
+    if (!active) setPickedSites(null)
+    markerSettings.current = { sites, activeId: selectedShot?.id }
+    wakeRenderLoopRef.current()
+  }, [active, sites, selectedShot?.id])
   const alignmentWindow = useRef<AlignmentGuideState | null>(null)
   const showAlignmentWindow = useCallback((box: AlignmentGuideState | null) => {
     alignmentWindow.current = box
@@ -639,7 +656,7 @@ export function ImmersiveView({
   /** Re-publish the view to the bridge (map dock, share link). */
   const publishViewRef = useRef<() => void>(() => {})
   /** Resolves once a frame reflecting the current state is on the canvas. */
-  const renderFreshFrameRef = useRef<() => Promise<void>>(() => Promise.resolve())
+  const renderThumbRef = useRef<((view: FramingViewSnapshot) => HTMLCanvasElement | null) | null>(null)
   /** DEM height updates from the map must NOT rebuild the WebGL scene. */
   const groundElevationRef = useRef(groundElevationM)
   groundElevationRef.current = groundElevationM
@@ -1431,7 +1448,11 @@ export function ImmersiveView({
     try { localStorage.setItem('astro-landscape.strip-projection', p) } catch { /* Storage unavailable. */ }
   }
 
+  const beforeFree = useRef<FramingViewSnapshot | null>(null)
   const applyFrameMode = (mode: ViewfinderFrameMode) => {
+    if (mode === 'off' && cadrageSaveModeRef.current != null) {
+      beforeFree.current = framingApiRef?.current?.getSnapshot() ?? null
+    }
     if(mode!=='pano'&&followPano){
       setPanorama(activePanorama)
       setFollowPano(false)
@@ -1471,6 +1492,10 @@ export function ImmersiveView({
           setFollowPano(!locked && !!view.panorama?.editor?.composition?.target)
         }
       },
+      // In Free, walking or changing height still edits the tripod, looking around does not.
+      getEditSnapshot: () => api.getSnapshot() ?? (beforeFree.current && {
+        ...beforeFree.current, eyeHeightM: clampEyeHeightM(eyeHeightM),
+      }),
       getSnapshot: (includeFreeView) => {
         const kind = cadrageSaveModeRef.current ?? (includeFreeView ? 'dslr' : null)
         if (kind == null) return null
@@ -1528,6 +1553,7 @@ export function ImmersiveView({
           window.dispatchEvent(new Event(OPEN_TIMELAPSE_SETTINGS_EVENT))
         } else {
           applyFrameMode(freeView ? 'off' : view.frameMode)
+          beforeFree.current = null
           if (view.timelapse) setTimelapse(view.timelapse)
         }
         setFocalMm(view.focalMm)
@@ -1542,15 +1568,14 @@ export function ImmersiveView({
         apiRef.current?.setLook(view.bearingDeg, view.pitchDeg)
         if (vfov != null) apiRef.current?.setStageFov(vfov)
       },
-      captureThumb: async () => {
-        const host = hostRef.current
-        const canvas = host?.querySelector('canvas')
-        if (!(canvas instanceof HTMLCanvasElement)) return null
+      captureThumb: async (view) => {
         try {
-          await renderFreshFrameRef.current()
-          return await encodeFramingThumbWebp(canvas, 320)
+          const canvas = renderThumbRef.current?.(view)
+          return canvas ? await encodeFramingThumbWebp(canvas, 320) : null
         } catch {
           return null
+        } finally {
+          wakeRenderLoopRef.current()
         }
       },
     }
@@ -1692,7 +1717,7 @@ export function ImmersiveView({
     // Quality / flatTerrain remounts rebuild the WebGL scene but must keep the
     // eye where the user teleported (minimap). Only a real App spot change
     // (lat/lon props) resets back to the tripod props.
-    const propKey = `${lat.toFixed(6)},${lon.toFixed(6)}`
+    const propKey = `${lat},${lon}`
     const propOriginChanged = propOriginKeyRef.current !== propKey
     propOriginKeyRef.current = propKey
     if (propOriginChanged) liveSiteRef.current = null
@@ -1747,6 +1772,8 @@ export function ImmersiveView({
     host.appendChild(renderer.domElement)
 
     const scene = new THREE.Scene()
+    const framingMarker = createFramingGroundMarker(tripodLayer.current!, setPickedSites)
+    scene.add(framingMarker.root)
     // Warp projections break world-space AABBs — frustum culling OFF by default.
     installFrustumCullingControl(scene)
     let stageFov = stageVfovInitRef.current
@@ -1811,7 +1838,6 @@ export function ImmersiveView({
     let renderUntil = 0
     let airglowTimer = 0
     let wakeLoop = () => {}
-    const freshFrameWaiters: Array<() => void> = []
     const invalidate = (settleMs = RENDER_SETTLE_MS) => {
       renderUntil = Math.max(renderUntil, performance.now() + settleMs)
       wakeLoop()
@@ -2672,7 +2698,9 @@ export function ImmersiveView({
     }
     const siteAt = (x: number, z: number) => ({
       lat: Math.max(-85, Math.min(85, origin.lat - z / 111320)),
-      lon: ((origin.lon + x / (111320 * Math.cos(origin.lat * Math.PI / 180)) + 540) % 360) - 180,
+      // Avoid changing a saved longitude by a few ULPs at the tripod origin.
+      lon: x === 0 ? origin.lon
+        : ((origin.lon + x / (111320 * Math.cos(origin.lat * Math.PI / 180)) + 540) % 360) - 180,
     })
 
     let spotGuide: AlignmentGuideState | null = null
@@ -3195,16 +3223,18 @@ export function ImmersiveView({
      * build is still running walks inside its preview when one is up, and
      * otherwise restarts the build at the new spot.
      */
-    const teleportTo = (lat: number, lon: number): TeleportOutcome => {
+    const teleportTo = (lat: number, lon: number, options?: { loadedOnly?: boolean }): TeleportOutcome => {
       if (!canMoveTripod()) return 'ignored'
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'ignored'
       const dLon = ((((lon - origin.lon) % 360) + 540) % 360) - 180
       const x = dLon * 111320 * Math.cos((origin.lat * Math.PI) / 180)
       const z = -(Math.max(-85, Math.min(85, lat)) - origin.lat) * 111320
+      const reusable = activeTerrain && canReuseTripodTerrain(activeTerrain, x, -z)
+      if (options?.loadedOnly && !reusable) return 'ignored'
       // A drop has no onward heading. Cancel speculative walking work and
       // retain the mounted rings, target, textures and analyses when possible.
       dropRegionPreload()
-      if (activeTerrain && canReuseTripodTerrain(activeTerrain, x, -z)) {
+      if (reusable) {
         exploringLoadedTerrain = Math.hypot(x, z) >= REGION_PRELOAD_START_M
         placeEye(x, z)
         const site = siteAt(camera.position.x, camera.position.z)
@@ -4278,6 +4308,8 @@ export function ImmersiveView({
         buildings = undefined
       }
 
+      const hideMarker = stripWantedRef.current || timelapsePreviewLookLockedRef.current
+      framingMarker.update(hideMarker ? null : markerSettings.current, origin, camera, groundYAt)
       if (stripWantedRef.current) {
         if (!stripSessionRef.current) {
           stripSessionRef.current = createPanoStripSession({
@@ -4493,7 +4525,6 @@ export function ImmersiveView({
           qaSamples.cpuMs.push(performance.now() - walkTime)
         }
       }
-      for (const resolve of freshFrameWaiters.splice(0)) resolve()
       scheduleViewPublish()
 
       if (QA_HOOKS_ENABLED) {
@@ -4541,22 +4572,55 @@ export function ImmersiveView({
     }
     wakeLoop = wakeRenderLoop
     wakeRenderLoopRef.current = invalidate
-    renderFreshFrameRef.current = () =>
-      new Promise<void>((resolve) => {
-        if (disposed || !activeRef.current) {
-          resolve()
-          return
+    // Render synchronously at capture time, independently of the observer's pose and zoom.
+    renderThumbRef.current = view => {
+      if (disposed || !activeRef.current) return null
+      const crop = SENSOR_CROP_FACTOR[view.sensorFormat]
+      const h = horizontalFovDegFromFocalMm(view.focalMm, view.orientation, crop)
+      const v = verticalFovDegFromFocalMm(view.focalMm, view.orientation, crop)
+      const pano = view.frameMode === 'pano' ? view.panorama : null
+      const vfov = pano ? Math.min(180, panoramaCoverageDeg(v, pano.rows, pano.overlapPercent)) : v
+      const aspect = pano
+        ? Math.min(360, panoramaCoverageDeg(h, pano.columns, pano.overlapPercent)) / vfov
+        : Math.tan(h * Math.PI / 360) / Math.tan(v * Math.PI / 360)
+      const canvas = document.createElement('canvas')
+      const width = canvas.width = Math.max(1, Math.round(320 * Math.min(aspect, 1)))
+      const height = canvas.height = Math.max(1, Math.round(320 * Math.min(1 / aspect, 1)))
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return null
+      const shot = new THREE.PerspectiveCamera(vfov, aspect, camera.near, camera.far)
+      shot.position.copy(camera.position)
+      shot.rotation.set(view.pitchDeg * Math.PI / 180, -view.bearingDeg * Math.PI / 180,
+        view.frameRollDeg * Math.PI / 180, 'YXZ')
+      const target = new THREE.WebGLRenderTarget(width, height, { colorSpace: THREE.SRGBColorSpace })
+      const previous = renderer.getRenderTarget()
+      const projection = getStageProjection()
+      const visible = framingMarker.root.visible
+      const autoClear = renderer.autoClear
+      try {
+        framingMarker.root.visible = false
+        setStageProjection(pano ? 'equirectangular' : 'rectilinear')
+        if (pano) applyStageProjection(shot, vfov)
+        renderer.setRenderTarget(target)
+        renderer.render(scene, shot)
+        renderImmersiveLightPollution(sky, renderer, shot)
+        const pixels = new Uint8Array(width * height * 4)
+        renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels)
+        const image = ctx.createImageData(width, height)
+        const stride = width * 4
+        for (let y = 0; y < height; y++) {
+          image.data.set(pixels.subarray(y * stride, (y + 1) * stride), (height - 1 - y) * stride)
         }
-        // Captures read the canvas: full resolution, and no DPR step until
-        // the sequence (panorama, trails, thumbnails) has gone quiet.
-        dprHoldUntil = performance.now() + 3_000
-        if (adaptiveDpr && requestedRatio !== nativePixelRatio) {
-          if (!touchRenderer) adaptiveDpr.restoreMax()
-          requestRatio(nativePixelRatio)
-        }
-        freshFrameWaiters.push(resolve)
-        invalidate(0)
-      })
+        ctx.putImageData(image, 0, 0)
+        return canvas
+      } finally {
+        renderer.autoClear = autoClear
+        renderer.setRenderTarget(previous)
+        setStageProjection(projection)
+        framingMarker.root.visible = visible
+        target.dispose()
+      }
+    }
     const stopRenderRequests = onRenderRequest(() => invalidate())
     if (activeRef.current) invalidate()
 
@@ -4573,10 +4637,9 @@ export function ImmersiveView({
       if (building !== activeTerrain) building?.dispose()
       dropRegionPreload()
       wakeRenderLoopRef.current = () => {}
-      renderFreshFrameRef.current = () => Promise.resolve()
+      renderThumbRef.current = null
       stopRenderRequests()
       window.clearTimeout(airglowTimer)
-      for (const resolve of freshFrameWaiters.splice(0)) resolve()
       if (import.meta.env.DEV) {
         const w = window as unknown as {
           __astroSetLook?: unknown
@@ -4632,6 +4695,7 @@ export function ImmersiveView({
       stripSessionRef.current?.dispose()
       stripSessionRef.current = null
       nightSky.dispose()
+      framingMarker.dispose()
       targetSkyMarker.dispose()
       stopLandscape()
       landscape.dispose()
@@ -5120,6 +5184,9 @@ export function ImmersiveView({
         }
       >
         <div ref={hostRef} className="immersive__canvas" />
+        <div ref={tripodLayer} className="shot-tripods" />
+        {pickedSites && active && <TripodShots sites={pickedSites} activeId={selectedShot?.id}
+          close={() => setPickedSites(null)} pick={onPickTripodShot} />}
         {!stripOpen && !drawFrame && !timelapsePreviewActive && (
           <TripodMarker
             pitchDeg={pitchDeg}

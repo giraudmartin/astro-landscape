@@ -44,15 +44,20 @@ type FramingsPanelProps = {
   open: boolean
   onClose: () => void
   mode: FramingsPanelMode
+  showTripods: boolean
+  onTripodsChange: (visible: boolean) => void
   framings: DisplayFraming[]
   onPreview: (row: PersonalFraming) => void
   counts: ReadonlyMap<string, number>
   spotOptions: SpotOption[]
   savedSpots: { id: string; name: string; lat: number; lon: number }[]
+  dockGroup: Set<string> | null
   filterSpotId: string
   onFilterSpotIdChange: (id: string) => void
   currentSpotId: string | null
   currentSpotName: string | null
+  movedM: number
+  onOpenCapture: (framing: PersonalFraming) => void
   nearbySpot: { spot: { name: string }; distanceM: number } | null
   display: 'list' | 'calendar'
   onDisplayChange: (display: 'list' | 'calendar') => void
@@ -365,14 +370,19 @@ export function FramingsPanel({
   open,
   onClose,
   mode,
+  showTripods,
+  onTripodsChange,
   framings,
   onPreview,
   counts, spotOptions,
   savedSpots,
   filterSpotId,
+  dockGroup,
   onFilterSpotIdChange,
   currentSpotId,
   currentSpotName,
+  movedM,
+  onOpenCapture,
   nearbySpot,
   display,
   onDisplayChange,
@@ -420,10 +430,13 @@ export function FramingsPanel({
     const timer = window.setInterval(() => setNow(Date.now()), 30000)
     return () => window.clearInterval(timer)
   }, [open, filters.upcoming])
-  const visible = useMemo(() => filterLibrary(framings, activeFilter, filters, now),
-    [framings, activeFilter, filters, now])
+  const groupRows = useMemo(() => dockGroup ? framings.filter(row => dockGroup.has(row.id)) : null,
+    [framings, dockGroup])
+  const visible = useMemo(() => filterLibrary(groupRows ?? framings, groupRows ? 'all' : activeFilter, filters, now),
+    [framings, groupRows, activeFilter, filters, now])
   const orphanCount = framings.filter(row => row.spotId.startsWith('geo:')).length
   const options = [
+    ...(groupRows ? [{ id: 'dock', label: t('framings.mapSelection'), count: groupRows.length }] : []),
     ...(mode === 'immersive' ? [{
       id: 'current', label: nearbySpot
         ? `${t('framings.nearbySpot')} · ${nearbySpot.spot.name} · ${Math.round(nearbySpot.distanceM)} m`
@@ -471,8 +484,13 @@ export function FramingsPanel({
       ? t('framings.titleMap')
       : t('framings.titleImmersive')
 
+  const selectionVisible = (display === 'list' ? visible : calendarGroup?.items)
+    ?.some(row => row.id === activeId)
+  const captureLocation = activeCapture?.spotId.startsWith('geo:')
+    ? t('framings.unlinked') : activeCapture?.spotName
+  const distance = movedM < 1 ? '< 1' : String(Math.round(movedM))
   const spotLine =
-    (editor ? attachment?.name ?? editor.spotName : null) ||
+    (editor ? framingCoordsLabel(editor.lat, editor.lon) : null) ||
     (mode === 'immersive' ? currentSpotName : null)
 
   const emptyMessage =
@@ -519,6 +537,19 @@ export function FramingsPanel({
               ) : null}
             </div>
           </div>
+          {mode === 'immersive' && !editor && framings.length > 0 && (
+            <button type="button" className="framings-rail__tripods"
+              aria-pressed={showTripods} aria-label={t('framings.tripods')}
+              title={t(showTripods ? 'framings.tripodsOff' : 'framings.tripodsOn')}
+              onClick={() => onTripodsChange(!showTripods)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                <rect x="6" y="3" width="12" height="8" rx="2"/>
+                <circle cx="12" cy="7" r="2"/>
+                <path d="M12 11 5 21m7-10v10m0-10 7 10"/>
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             className="my-events-rail__close"
@@ -555,23 +586,19 @@ export function FramingsPanel({
                   placeholder={t('framings.placeholder')}
                 />
               </label>
-              {!editor.id || editor.spotId.startsWith('geo:') ? (
-                <div className="framings-form__field">
-                  {t('framings.attach')}
-                  <FramingSelect field="attachId" label={t('framings.attach')} value={editor.attachId ?? ''}
-                    options={[
-                      ...(editor.spotId.startsWith('geo:') ? [
-                        { id: '', label: t('framings.keepOriginal') },
-                        { id: 'create', label: t('framings.createSpot') },
-                      ] : []),
-                      ...savedSpots.map(spot => ({ id: spot.id, label: spot.name })),
-                    ]}
-                    onChange={attachId => onEditorChange({ ...editor, attachId })}
-                  />
-                  <small>{t('framings.original')} · {framingCoordsLabel(editor.lat, editor.lon)}</small>
-                  {attachment && attachment.id !== editor.spotId && <small>{attachment.name} · {framingCoordsLabel(attachment.lat, attachment.lon)}</small>}
-                </div>
-              ) : null}
+              <div className="framings-form__field">
+                {t('framings.attach')}
+                <FramingSelect field="attachId" label={t('framings.attach')} value={editor.attachId ?? ''}
+                  options={[
+                    { id: '', label: t('framings.unlinked') },
+                    { id: 'create', label: t('framings.createSpot') },
+                    ...savedSpots.map(spot => ({ id: spot.id, label: spot.name })),
+                  ]}
+                  onChange={attachId => onEditorChange({ ...editor, attachId })}
+                />
+                <small>{t('framings.original')} · {framingCoordsLabel(editor.lat, editor.lon)}</small>
+                {attachment && <small>{attachment.name} · {framingCoordsLabel(attachment.lat, attachment.lon)}</small>}
+              </div>
               {editor.attachId === 'create' && (
                 <label className="framings-form__field">{t('common.spot')}
                   <input name="newSpotName" required pattern=".*\S.*" maxLength={80} defaultValue={editor.name} />
@@ -629,7 +656,14 @@ export function FramingsPanel({
                     {activeCapture && (
                       <div className="framings-current">
                         <div className="framings-current__heading">
-                          <strong title={activeCapture.name}>{activeCapture.name}</strong>
+                          <strong title={[activeCapture.name, captureLocation].join(' · ')}>
+                            {activeCapture.name}
+                            {!selectionVisible && (
+                              <span className="framings-current__location" title={t('framings.outsideList')}>
+                                {' · '}{captureLocation}
+                              </span>
+                            )}
+                          </strong>
                           <button
                             type="button"
                             className="framings-current__deselect"
@@ -640,7 +674,21 @@ export function FramingsPanel({
                             {t('framings.deselect')}
                           </button>
                         </div>
-                        {changed && <small>{t('framings.unsaved')}</small>}
+                        {changed && (
+                          <small role="status" title={t('framings.unsaved')}>
+                            {t('framings.modified')}
+                            {movedM >= 0.01 && (
+                              <span title={t('framings.moved', { distance })}>
+                                <svg width="15" height="15" viewBox="0 0 16 16" fill="none"
+                                  stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+                                  role="img" aria-label={t('framings.moved', { distance })}>
+                                  <path d="M2 8h12M5 5 2 8l3 3m6-6 3 3-3 3" />
+                                </svg>
+                                <span aria-hidden="true">{distance} m</span>
+                              </span>
+                            )}
+                          </small>
+                        )}
                       </div>
                     )}
                     <div className="framings-current__actions">
@@ -875,9 +923,9 @@ export function FramingsPanel({
                       day={group.day}
                       items={group.items}
                       activeId={activeId}
-                      showSpot={mode === 'map' || filterSpotId === 'all' || filterSpotId === 'unlinked'}
+                      showSpot={!!dockGroup || mode === 'map' || filterSpotId === 'all' || filterSpotId === 'unlinked'}
                       onPreview={mode === 'map' ? onPreview : undefined}
-                      onRestore={onRestore}
+                      onRestore={onOpenCapture}
                       onEdit={onEdit}
                     />
                   ))
@@ -887,9 +935,9 @@ export function FramingsPanel({
                   day={calendarGroup.day}
                   items={calendarGroup.items}
                   activeId={activeId}
-                  showSpot={mode === 'map' || filterSpotId === 'all' || filterSpotId === 'unlinked'}
+                  showSpot={!!dockGroup || mode === 'map' || filterSpotId === 'all' || filterSpotId === 'unlinked'}
                   onPreview={mode === 'map' ? onPreview : undefined}
-                  onRestore={onRestore}
+                  onRestore={onOpenCapture}
                   onEdit={onEdit}
                 />
               ) : (

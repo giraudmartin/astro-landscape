@@ -30,7 +30,7 @@ Le filtre de la liste et du calendrier reste indépendant de celui de la carte. 
 ### Évolutions réalisées
 
 - [x] Proposer « Rattacher à un spot » depuis le crayon d’un cadrage sans spot associé. Afficher les coordonnées des deux lieux avant validation.
-- [x] Quand les lieux diffèrent, choisir entre la position de prise et la position actuelle du spot. Préserver les coordonnées de prise.
+- [x] Toujours ouvrir le cadrage à ses propres coordonnées, sans dialogue. Le rattachement à un spot sert uniquement au classement.
 - [x] Afficher les compteurs dans le filtre et proposer « Voir tous les spots » dans l’état vide.
 
 ### Contrôles
@@ -47,6 +47,22 @@ Le scénario Playwright `node scripts/qa-framings.mjs` lance Vite et Chromium av
 
 - [x] Désélectionner le cadrage actif sans fermer le volet ni modifier la vue, l’heure ou le verrouillage.
 - [x] Autoriser la sauvegarde d’un cadrage géolocalisé sans créer de spot nommé.
+
+### Organisation et modification des cadrages en immersion
+
+- [x] Vérifier que le passage en mode Libre après modification conserve l’avertissement avant changement de cadrage ou sortie, sans alerte pour un simple changement de regard.
+- [x] Générer la miniature depuis la composition enregistrée, notamment quand le regard est décalé par rapport au cadre verrouillé.
+- [x] Vérifier que l’écriture locale a réussi avant de confirmer l’enregistrement ou de supprimer l’ancienne miniature. Tester le stockage plein ou indisponible.
+- [x] Distinguer les prises de nuits différentes dans la liste d’un trépied en affichant la date lorsque nécessaire.
+
+- [x] Conserver le cadrage sélectionné en marchant. Détecter le déplacement du trépied même si le cadre est verrouillé et enregistrer ses coordonnées sans déplacer le spot.
+- [x] Distinguer dans le volet la position du trépied, le spot de classement du cadrage sélectionné et le filtre de la liste. Indiquer le déplacement depuis la prise enregistrée et ce que le verrouillage protège.
+- [x] Pour « Enregistrer sous… », proposer par défaut le spot du cadrage copié. Afficher la destination avant validation et conserver le choix sans spot.
+- [x] Permettre de reclasser ou détacher un cadrage déjà lié depuis le crayon sans déplacer sa prise. Vérifier la persistance après rechargement, y compris si un spot existe aux coordonnées exactes.
+- [x] Demander confirmation avant de changer de cadrage, désélectionner, revenir au point de départ ou quitter l’immersion avec des modifications. Indiquer si le filtre masque le cadrage sélectionné.
+
+- [x] Afficher les trépieds en 3D avec compteur et distance. Masquer les repères pendant les captures et à moins d’un mètre de la prise. Mémoriser la visibilité des trépieds avec un bouton dans l’en-tête du volet Cadrages. Regrouper les silhouettes superposées et présenter les miniatures par emplacement.
+- [x] Regrouper les cadrages dont les repères se chevauchent sur la carte en immersion. Ouvrir les prises du groupe sans déplacer le trépied.
 
 ### Spots et carte
 

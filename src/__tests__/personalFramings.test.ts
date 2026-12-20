@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { filterLibrary, framingField, initialFilters, upcomingGroups } from '../framingLibrary'
 import {
   framingNightGroupDay,
+  savePersonalFramings,
   framingNightLabel,
   framingTypeBadgeLabel,
   framingTypeKind,
@@ -12,6 +13,7 @@ import {
   updateFramingCapture,
   framingGeoSpotId,
   framingPanelSpot,
+  framingAttachment,
   renamePersonalFraming,
   resolveFramingSpots,
   suggestFramingName,
@@ -39,6 +41,15 @@ describe('framing library', () => {
     note: 'Repérage', source: 'migrated', thumbId: 'thumb', view,
   })
 
+  it('reports failure when browser storage is unavailable', () => {
+    vi.stubGlobal('localStorage', undefined)
+    try {
+      expect(savePersonalFramings([row])).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('keeps both linked shots visible when the tripod also has an unrelated shot', () => {
     const position = { lat: 28.7611, lon: -17.8673 }
     const place = { id: framingGeoSpotId(position.lat, position.lon), name: 'GPS' }
@@ -47,11 +58,21 @@ describe('framing library', () => {
       { ...row, id: 'pano', name: 'Pano' },
       { ...row, ...position, id: 'other', spotId: place.id },
     ], [spot])
-    const current = framingPanelSpot(place, position, rows[0])
+    const current = framingPanelSpot(place, rows[0])
     expect(current).toEqual({ id: spot.id, name: spot.name })
     expect(filterLibrary(rows, current!.id, initialFilters, 0)).toEqual(rows.slice(0, 2))
-    expect(framingPanelSpot(place, position, undefined)).toBe(place)
-    expect(framingPanelSpot(place, position, rows[1])).toBe(place)
+    expect(framingPanelSpot(place, undefined)).toBe(place)
+    expect(framingPanelSpot(place, rows[1])).toEqual(current)
+  })
+
+  it('detaches even at the exact pin, then reclassifies without moving the shot', () => {
+    const detached = { ...row, ...framingAttachment(row) }
+    expect(resolveFramingSpots([detached], [spot])[0].spotId).toBe(framingGeoSpotId(row.lat, row.lon))
+    const other = { ...spot, id: 'other', name: 'Col', lat: 47 }
+    const linked = { ...detached, ...framingAttachment(detached, other) }
+    expect(resolveFramingSpots([linked], [spot, other])[0]).toMatchObject({
+      spotId: other.id, spotName: other.name, lat: row.lat, lon: row.lon, view: row.view,
+    })
   })
 
   it('renames only the requested row and preserves its entire capture', () => {
@@ -69,6 +90,19 @@ describe('framing library', () => {
     expect(framingHasChanges(row, { ...view, focalMm: 85 }, instant)).toBe(true)
     expect(framingHasChanges(row, { ...view, frameRollDeg: 8 }, instant)).toBe(true)
     expect(framingHasChanges(row, view, instant + 1000)).toBe(true)
+  })
+
+  it('tracks a 10 m walk with the frame locked and keeps the linked spot', () => {
+    const utc = Date.parse(row.peakUtc)
+    const tripod = { lat: row.lat + 0.00009, lon: row.lon, groundElevM: 2103 }
+    expect(framingHasChanges(row, view, utc, tripod)).toBe(true)
+    expect(framingHasChanges(row, view, utc, { ...tripod, lat: row.lat })).toBe(false)
+    const saved = updateFramingCapture(row, view, utc, 'new', tripod)
+    expect(saved).toMatchObject({ id: row.id, spotId: spot.id, lat: tripod.lat, heightM: 2103 })
+    expect(framingHasChanges(saved, view, utc, tripod)).toBe(false)
+    const pin = { ...row, spotId: framingGeoSpotId(row.lat, row.lon) }
+    expect(updateFramingCapture(pin, view, utc, null, tripod).spotId)
+      .toBe(framingGeoSpotId(tripod.lat, tripod.lon))
   })
 
   it('combines location and search with each capture mode', () => {
@@ -120,10 +154,14 @@ describe('framing library', () => {
     expect(resolveFramingSpots([row], [neighbor])[0]?.spotId).toBe(geo)
   })
 
-  it('uses the linked spot name even after a move without changing the saved row', () => {
-    const moved = { ...spot, lon: 3 }
+  it('keeps the original tripod coordinates and elevation after a linked spot moves', () => {
+    const moved = { ...spot, lat: 28.76111, lon: -17.86741, heightM: 2277 }
     const [visible] = resolveFramingSpots([row], [{ ...spot, id: 'other' }, moved])
-    expect(visible).toEqual({ ...row, spotName: spot.name })
+    expect(visible).toEqual({
+      ...row, spotName: spot.name, lat: spot.lat, lon: spot.lon, heightM: 2100,
+    })
+    expect(row).toMatchObject({ lat: spot.lat, lon: spot.lon, heightM: 2100 })
+    expect(resolveFramingSpots([row], [])[0]).toMatchObject({ lat: spot.lat, lon: spot.lon })
     expect(row.spotName).toBe('Ancien nom')
   })
 })

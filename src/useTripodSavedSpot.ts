@@ -15,7 +15,7 @@ export const SAME_SPOT_M = 3
 const M_PER_DEG = 111_320
 const FRAMING_SEARCH_M = 300
 
-function tripodDistanceM(row: PersonalSpot, lat: number, lon: number, cosLat: number) {
+export function tripodDistanceM(row: { lat: number; lon: number }, lat: number, lon: number, cosLat = Math.cos(lat * Math.PI / 180)) {
   const deltaLon = ((row.lon - lon + 540) % 360) - 180
   return Math.hypot(row.lat - lat, deltaLon * cosLat) * M_PER_DEG
 }

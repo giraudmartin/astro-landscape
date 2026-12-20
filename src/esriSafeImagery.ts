@@ -117,7 +117,7 @@ async function cropParentToChild(
  * matching quadrant so close zooms keep detail where Maxar exists, without
  * gray "Map data not yet available" plates in deserts.
  */
-async function resolveTile(
+export async function resolveTile(
   z: number,
   x: number,
   y: number,

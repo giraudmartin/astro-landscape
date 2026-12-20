@@ -13,6 +13,8 @@ type SpotSaveCardProps = {
   onNameChange: (name: string) => void
   onClose: () => void
   onSubmit: () => void
+  framingCount?: number
+  onFramings?: () => void
   onDelete?: () => void
 }
 
@@ -26,6 +28,8 @@ export function SpotSaveCard({
   onNameChange,
   onClose,
   onSubmit,
+  framingCount,
+  onFramings,
   onDelete,
 }: SpotSaveCardProps) {
   const t = useT()
@@ -123,6 +127,9 @@ export function SpotSaveCard({
                 </span>
               ) : null}
             </p>
+            {!!framingCount && <button type="button" className="spot-framing-count" onClick={onFramings}>
+              {t('framings.titleImmersive')} ({framingCount})
+            </button>}
             <div
               className={
                 mode === 'edit'

@@ -403,8 +403,10 @@ export type ImmersiveInitialView = {
 
 export type ImmersiveFramingApi = {
   canSave: () => boolean
-  getSnapshot: () => FramingViewSnapshot | null
-  applySnapshot: (view: FramingViewSnapshot) => void
+  locked: boolean
+  lockSnapshot: (view: FramingViewSnapshot, locked?: boolean) => void
+  getSnapshot: (includeFreeView?: boolean) => FramingViewSnapshot | null
+  applySnapshot: (view: FramingViewSnapshot, freeView?: boolean, vfov?: number) => void
   captureThumb: () => Promise<Blob | null>
 }
 
@@ -1453,10 +1455,20 @@ export function ImmersiveView({
     if (!framingApiRef) return
     const api: ImmersiveFramingApi = {
       canSave: () => cadrageSaveModeRef.current != null,
-      getSnapshot: () => {
-        const kind = cadrageSaveModeRef.current
+      locked: framesLocked,
+      lockSnapshot: (view, locked = true) => {
+        setLockLook({ yaw: view.bearingDeg, pitch: view.pitchDeg })
+        setFramesLocked(locked)
+        if (view.frameMode === 'pano') {
+          if (view.panorama) setPanorama(view.panorama)
+          setFollowPano(!locked && !!view.panorama?.editor?.composition?.target)
+        }
+      },
+      getSnapshot: (includeFreeView) => {
+        const kind = cadrageSaveModeRef.current ?? (includeFreeView ? 'dslr' : null)
         if (kind == null) return null
-        const look = lookRef.current
+        // Looking around a locked frame does not change the composition.
+        const look = framesLocked ? lockLook : lookRef.current
         const rollDeg = clampFrameRollDeg(
           timelapsePreviewLookLockedRef.current
             ? savedFrameRollRef.current
@@ -1489,7 +1501,7 @@ export function ImmersiveView({
           timelapse: null,
         }
       },
-      applySnapshot: (view) => {
+      applySnapshot: (view, freeView, vfov) => {
         if (timelapsePreviewLookLockedRef.current) {
           endTimelapsePreviewRef.current()
         }
@@ -1508,13 +1520,7 @@ export function ImmersiveView({
           )
           window.dispatchEvent(new Event(OPEN_TIMELAPSE_SETTINGS_EVENT))
         } else {
-          applyFrameMode(view.frameMode)
-          if (view.panorama) {
-            setFollowPano(false)
-            setPanorama(view.panorama)
-            setLockLook({ yaw: view.bearingDeg, pitch: view.pitchDeg })
-            setFramesLocked(Boolean(view.panorama.optimization))
-          }
+          applyFrameMode(freeView ? 'off' : view.frameMode)
           if (view.timelapse) setTimelapse(view.timelapse)
         }
         setFocalMm(view.focalMm)
@@ -1527,6 +1533,7 @@ export function ImmersiveView({
         // null / < 1 m → clampEyeHeightM (null → 1.7 m, floor 1 m).
         setEyeHeightM(clampEyeHeightM(view.eyeHeightM))
         apiRef.current?.setLook(view.bearingDeg, view.pitchDeg)
+        if (vfov != null) apiRef.current?.setStageFov(vfov)
       },
       captureThumb: async () => {
         const host = hostRef.current
@@ -1546,6 +1553,8 @@ export function ImmersiveView({
     }
   }, [
     framingApiRef,
+    framesLocked,
+    lockLook,
     focalMm,
     orientation,
     sensorFormat,

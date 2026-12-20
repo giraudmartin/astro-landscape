@@ -40,7 +40,7 @@ export type SpotActionMarkerController = {
   element: HTMLDivElement
   /** Saved → edit; unsaved → add. Active chrome stays green camera either way. */
   setSaved: (saved: boolean) => void
-  setLabel: (name: string | null) => void
+  setLabel: (name: string | null, countLabel?: string) => void
   setLabels: (labels: SpotActionMarkerLabels) => void
   open: () => void
   close: () => void
@@ -204,7 +204,8 @@ export function createSpotActionMarkerElement(
     syncActionTabStops()
   }
 
-  const setLabel = (name: string | null): void => {
+  const setLabel = (name: string | null, countLabel = ''): void => {
+    nameLabel.dataset.framings = countLabel
     const text = name?.trim() ?? ''
     if (!text) {
       nameLabel.textContent = ''

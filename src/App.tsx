@@ -25,6 +25,7 @@ import {
   FramingsPanel,
   type FramingsEditorDraft,
 } from './FramingsPanel'
+import { framingField } from './framingLibrary'
 import { MySpotsRail } from './MySpotsCard'
 import { OverviewCard } from './OverviewCard'
 import {
@@ -50,8 +51,6 @@ import {
 import { useTimeZoneEngineStatus } from './useTimeZoneEngine'
 import {
   civilClockAuthoritative,
-  ensureTimeZoneEngine,
-  utcMsFromCivil,
 } from './timeZone'
 import type { BasemapMode } from './basemapMode'
 import { loadAppSettings, patchAppSettings } from './appSettings'
@@ -74,14 +73,17 @@ import {
 } from './framingThumbStore'
 import {
   createPersonalFraming,
-  formatCivilLocalTimestamp,
+  framingCaptureTime,
+  framingForDisplay,
+  framingHasChanges,
+  updateFramingCapture,
   framingCoordsLabel,
   framingGeoSpotId,
   framingNightGroupDay,
   framingMonthFromDay,
   loadPersonalFramings,
-  peakLocalFromDatetimeLocal,
-  peakUtcFromCivilLocal,
+  renamePersonalFraming,
+  resolveFramingSpots,
   removePersonalFraming,
   savePersonalFramings,
   suggestFramingName,
@@ -154,12 +156,15 @@ type PendingSave = {
   pitchDeg: number
 }
 
-/** Wall clock written while the timezone dataset was down: the stamp is UTC. */
-function utcIsoFromWallClock(peakLocal: string): string {
-  const local = peakLocalFromDatetimeLocal(peakLocal)
-  const date = local.slice(0, 10)
-  const [hh, mm, ss] = (local.slice(11, 19) || '00:00:00').split(':').map(Number)
-  return new Date(utcMsFromCivil(date, hh ?? 0, mm ?? 0, ss ?? 0, null)).toISOString()
+async function storeFramingThumb(blob: Blob | null | undefined) {
+  if (!blob) return null
+  const id = crypto.randomUUID?.() ?? `thumb-${Date.now()}`
+  try {
+    await putFramingThumb(id, blob)
+    return id
+  } catch {
+    return null
+  }
 }
 
 export default function App() {
@@ -361,25 +366,35 @@ export default function App() {
   const [framingsDisplay, setFramingsDisplay] = useState<'list' | 'calendar'>(
     'list',
   )
-  const [framingsFilterSpotId, setFramingsFilterSpotId] = useState('all')
+  const [mapPreview, setMapPreview] = useState<PersonalFraming | null>(null)
+  const [librarySession, setLibrarySession] = useState(0)
+  const [mapFramingsFilterSpotId, setMapFramingsFilterSpotId] = useState('all')
   const [framingsCalendarDay, setFramingsCalendarDay] = useState(() =>
     civilDateFromUtc(Date.now(), null),
   )
   const [framingsCalendarMonth, setFramingsCalendarMonth] = useState(() =>
     civilDateFromUtc(Date.now(), null).slice(0, 7),
   )
+  const [savingFraming, setSavingFraming] = useState(false)
+  const [framingChanged, setFramingChanged] = useState(false)
   const [activeFramingId, setActiveFramingId] = useState<string | null>(null)
   const [framingsEditor, setFramingsEditor] =
     useState<FramingsEditorDraft | null>(null)
   const framingApiRef = useRef<ImmersiveFramingApi | null>(null)
   const [immersiveCanSaveFraming, setImmersiveCanSaveFraming] = useState(false)
-  const pendingFramingRestoreRef = useRef<FramingViewSnapshot | null>(null)
-  const mapFramingsReturnRef = useRef<{
-    open: boolean
-    display: 'list' | 'calendar'
-    day: string
-    month: string
-    filterSpotId: string
+  const [immersiveFilter, setImmersiveFilter] = useState('current')
+  const [locationChoice, setLocationChoice] = useState<{ row: PersonalFraming; linked: PersonalSpot } | null>(null)
+  type CameraRestore = { view: FramingViewSnapshot; freeView?: boolean; vfov?: number; locked?: boolean }
+  const [pendingCamera, setPendingCamera] = useState<CameraRestore | null>(null)
+  const [framingOrigin, setFramingOrigin] = useState<{
+    spot: SpotState
+    name: string
+    spotId: string | null
+    date: string
+    utcMs: number
+    camera: CameraRestore
+    activeId: string | null
+    flat: boolean
   } | null>(null)
   const [personalSpotPicking, setPersonalSpotPicking] = useState(false)
   const [flyToPersonalSpotId, setFlyToPersonalSpotId] = useState<string | null>(
@@ -1101,287 +1116,308 @@ export default function App() {
     [personalSpotFolders],
   )
 
-  const currentSavedSpot = useMemo(() => {
-    if (!spot) return null
-    return (
-      (selectedPersonalSpotId
-        ? personalSpots.find((row) => row.id === selectedPersonalSpotId)
-        : null) ?? findSpotAt(spot.lat, spot.lon)
-    )
-  }, [spot, selectedPersonalSpotId, personalSpots, findSpotAt])
+  const immersive = mode === 'ground' && spot != null
+  const tripodSavedSpot = useTripodSavedSpot(personalSpots, immersive, selectedPersonalSpotId)
+  useEffect(() => {
+    if (immersive || framingsOpen || mySpotsOpen) setMapPreview(null)
+  }, [immersive, framingsOpen, mySpotsOpen])
+  const framingPosition = useTripodPosition(immersive && framingsOpen)
+
+  const libraryFramings = useMemo(
+    () => resolveFramingSpots(personalFramings, personalSpots)
+      .map(row => framingForDisplay(row, zoneStatus)),
+    [personalFramings, personalSpots, zoneStatus],
+  )
+  const framingCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const row of libraryFramings) counts.set(row.spotId, (counts.get(row.spotId) ?? 0) + 1)
+    return counts
+  }, [libraryFramings])
+  const showSpotFramings = useCallback((id: string) => {
+    setMapPreview(null)
+    setMySpotsOpen(false)
+    setMarkerMenuOpen(false)
+    setFramingsEditor(null)
+    setFramingsDisplay('list')
+    setLibrarySession(n => n + 1)
+    if (immersive) setImmersiveFilter(id)
+    else setMapFramingsFilterSpotId(id)
+    setFramingsOpen(true)
+  }, [immersive])
 
   const framingSpotOptions = useMemo(() => {
-    const spotNames = new Map(
-      personalSpots.map((spotRow) => [spotRow.id, spotRow.name] as const),
-    )
     const labels = new Map<string, string>()
-    for (const framing of personalFramings) {
-      if (labels.has(framing.spotId)) continue
-      labels.set(
-        framing.spotId,
-        spotNames.get(framing.spotId) ?? framing.spotName,
-      )
+    for (const framing of libraryFramings) {
+      if (!labels.has(framing.spotId)) labels.set(framing.spotId, framing.spotName)
     }
     return [...labels.entries()]
       .map(([id, label]) => ({ id, label }))
       .sort((a, b) => a.label.localeCompare(b.label, 'fr'))
-  }, [personalSpots, personalFramings])
+  }, [libraryFramings])
 
   // Drop a filter that no longer matches any framing (deleted last cadrage).
   useEffect(() => {
-    if (framingsFilterSpotId === 'all') return
-    if (framingSpotOptions.some((opt) => opt.id === framingsFilterSpotId)) return
-    setFramingsFilterSpotId('all')
-  }, [framingsFilterSpotId, framingSpotOptions])
+    if (mapFramingsFilterSpotId === 'all') return
+    if (mapFramingsFilterSpotId === 'unlinked' && framingSpotOptions.some(opt => opt.id.startsWith('geo:'))) return
+    if (framingSpotOptions.some((opt) => opt.id === mapFramingsFilterSpotId)) return
+    setMapFramingsFilterSpotId('all')
+  }, [mapFramingsFilterSpotId, framingSpotOptions])
+
+  const framingPlaceAt = useCallback((lat: number, lon: number) => {
+    const saved = savedSpotAt(personalSpots, lat, lon, selectedPersonalSpotId)
+    return saved ?? { id: framingGeoSpotId(lat, lon), name: framingCoordsLabel(lat, lon) }
+  }, [personalSpots, selectedPersonalSpotId])
 
   const currentFramingSpot = useMemo(() => {
-    if (!spot) return null
-    if (currentSavedSpot) {
-      return {
-        id: currentSavedSpot.id,
-        name: currentSavedSpot.name,
-      }
-    }
-    return {
-      id: framingGeoSpotId(spot.lat, spot.lon),
-      name: framingCoordsLabel(spot.lat, spot.lon),
-    }
-  }, [spot, currentSavedSpot])
+    const pos = framingPosition ?? spot
+    return pos ? framingPlaceAt(pos.lat, pos.lon) : null
+  }, [spot, framingPosition, framingPlaceAt])
 
   const canSaveFraming =
     mode === 'ground' && currentFramingSpot != null && immersiveCanSaveFraming
 
-  const requestSaveCurrentFraming = useCallback(() => {
+  const activeCapture = immersive && framingsOpen
+    ? libraryFramings.find(row => row.id === activeFramingId &&
+        (row.spotId === currentFramingSpot?.id ||
+          framingGeoSpotId(row.lat, row.lon) === currentFramingSpot?.id))
+    : undefined
+
+  // Camera changes live outside React. Sample only while the editing controls are visible.
+  useEffect(() => {
+    if (!activeCapture || framingsEditor || pendingCamera || !canSaveFraming) {
+      setFramingChanged(false)
+      return
+    }
+    const check = () => {
+      const view = framingApiRef.current?.getSnapshot()
+      setFramingChanged(!!view && framingHasChanges(activeCapture, view, playheadUtcMsRef.current))
+    }
+    check()
+    const timer = window.setInterval(check, 250)
+    return () => window.clearInterval(timer)
+  }, [activeCapture, framingsEditor, pendingCamera, canSaveFraming])
+
+  function requestSaveCurrentFraming() {
     const api = framingApiRef.current
-    const place = currentFramingSpot
-    if (!api || !place || !spot) return
-    const lat = spot.lat
-    const lon = spot.lon
+    const view = api?.getSnapshot()
+    if (!api || !view || !spot || savingFraming) return
+    const live = getImmersiveView()
+    const { lat, lon } = live ?? spot
+    // Read the tripod at capture time. The list filter is independent of the camera.
+    const place = framingPlaceAt(lat, lon)
+    const opened = selectedPersonalSpotId && savedSpotAt(
+      personalSpots, spot.lat, spot.lon, selectedPersonalSpotId,
+    )
+    const defaultSpot = place.id.startsWith('geo:') && opened && opened.id === selectedPersonalSpotId
+      ? opened : place
+    const existingNames = libraryFramings
+      .filter(row => row.spotId === defaultSpot.id)
+      .map(row => row.name)
+    const copyName = activeCapture && t('framings.copyName', { name: activeCapture.name })
+    setFramingsEditor({
+      name: copyName && !existingNames.includes(copyName) && copyName.length <= 68
+        ? copyName : suggestFramingName(view, existingNames),
+      ...framingCaptureTime(playheadUtcMs, lat, lon),
+      lat,
+      lon,
+      heightM: live?.groundElevM ?? spot.heightM,
+      view,
+      attachId: defaultSpot.id.startsWith('geo:') ? '' : defaultSpot.id,
+      spotId: place.id,
+      spotName: place.name,
+      thumbnail: api.captureThumb(),
+    })
+  }
+
+  async function saveFramingChanges() {
+    const api = framingApiRef.current
+    const view = api?.getSnapshot()
+    if (!api || !activeCapture || !view || savingFraming || pendingCamera) return
+    const { id, name, thumbId: oldThumb } = activeCapture
     const utcMs = playheadUtcMs
-    void (async () => {
-      await ensureTimeZoneEngine()
-      const view = api.getSnapshot()
-      if (!view) return
-      const utcClock = !civilClockAuthoritative({ lat, lon })
-      const peakLocal = formatCivilLocalTimestamp(utcMs, lat, lon)
-      const existingNames = personalFramings
-        .filter((row) => row.spotId === place.id)
-        .map((row) => row.name)
-      setFramingsEditor({
-        name: suggestFramingName(view, existingNames),
-        peakLocal,
-        utcClock,
-        view,
-        spotId: place.id,
-        spotName: place.name,
-      })
-    })()
-  }, [currentFramingSpot, spot, playheadUtcMs, personalFramings])
+    if (!framingHasChanges(activeCapture, view, utcMs)) return
+    setSavingFraming(true)
+    try {
+      const thumbId = await storeFramingThumb(await api.captureThumb())
+      setPersonalFramings(list => list.map(row => row.id === id
+        ? updateFramingCapture(row, view, utcMs, thumbId ?? oldThumb)
+        : row))
+      framingApiRef.current?.lockSnapshot(view)
+      if (thumbId && oldThumb) void deleteFramingThumb(oldThumb)
+      const day = framingNightGroupDay(framingCaptureTime(utcMs, activeCapture.lat, activeCapture.lon).peakLocal)
+      setFramingsCalendarDay(day)
+      setFramingsCalendarMonth(framingMonthFromDay(day))
+      track('framing_save', { is_new: false })
+      pushToast({ message: t('framings.updated', { name }) })
+    } finally {
+      setSavingFraming(false)
+    }
+  }
 
   const submitFramingEditor = useCallback(
     async (draft: FramingsEditorDraft) => {
-      if (!spot && !draft.id) return
-      const lat = spot?.lat ?? personalFramings.find((f) => f.id === draft.id)?.lat
-      const lon = spot?.lon ?? personalFramings.find((f) => f.id === draft.id)?.lon
-      if (lat == null || lon == null) return
-      await ensureTimeZoneEngine()
-      const peakLocal = draft.peakLocal
-      const zoneOk = civilClockAuthoritative({ lat, lon })
-      const previous = draft.id
-        ? personalFramings.find((f) => f.id === draft.id)
-        : undefined
-      const peakUtc = draft.utcClock
-        ? utcIsoFromWallClock(peakLocal)
-        : zoneOk
-          ? peakUtcFromCivilLocal(peakLocal, lat, lon)
-          : previous?.peakUtc ?? utcIsoFromWallClock(peakLocal)
-      const localDate = peakLocal.slice(0, 10)
-      let thumbId: string | null = null
-      if (!draft.id) {
-        const blob = await framingApiRef.current?.captureThumb()
-        if (blob) {
-          thumbId = crypto.randomUUID?.() ?? `thumb-${Date.now()}`
-          try {
-            await putFramingThumb(thumbId, blob)
-          } catch {
-            thumbId = null
-          }
-        }
-      } else {
-        thumbId =
-          personalFramings.find((f) => f.id === draft.id)?.thumbId ?? null
-      }
-      const heightM =
-        spot?.heightM ??
-        personalFramings.find((f) => f.id === draft.id)?.heightM ??
-        null
-      const created = createPersonalFraming({
-        name: draft.name,
-        lat,
-        lon,
-        peakUtc,
-        peakLocal,
-        localDate,
-        spotId: draft.spotId,
-        spotName: draft.spotName,
-        heightM,
-        view: draft.view,
-        thumbId,
-        source: 'immersive',
-      })
+      if (savingFraming) return
+      const newSpot = draft.attachId === 'create' && draft.newSpotName
+        ? createPersonalSpot({
+            name: draft.newSpotName, lat: draft.lat, lon: draft.lon,
+            heightM: draft.heightM, bearingDeg: draft.view.bearingDeg,
+          }) : null
+      const linked = newSpot ?? personalSpots.find(s => s.id === draft.attachId)
+      if (newSpot) setPersonalSpots(list => upsertPersonalSpot(list, newSpot))
       if (draft.id) {
-        const prev = personalFramings.find((f) => f.id === draft.id)
-        setPersonalFramings((list) =>
-          upsertPersonalFraming(list, {
-            ...created,
-            id: draft.id!,
-            createdAtIso: prev?.createdAtIso ?? created.createdAtIso,
-            thumbId: prev?.thumbId ?? thumbId,
-          }),
-        )
-        setActiveFramingId(draft.id)
-      } else {
-        setPersonalFramings((list) => upsertPersonalFraming(list, created))
-        setActiveFramingId(created.id)
+        const { id, name } = draft
+        setPersonalFramings((list) => {
+          const renamed = renamePersonalFraming(list, id, name)
+          return renamed.map(row => row.id !== id ? row : {
+            ...row, status: draft.status,
+            ...(linked ? { spotId: linked.id, spotName: linked.name } : {}),
+          })
+        })
+        track('framing_save', { is_new: false })
+        setFramingsEditor(null)
+        return
       }
-      track('framing_save', { is_new: !draft.id })
-      const nightDay = framingNightGroupDay(peakLocal)
+      setSavingFraming(true)
+      const thumbId = await storeFramingThumb(await draft.thumbnail)
+      setSavingFraming(false)
+      const created = createPersonalFraming({
+        ...draft, thumbId, source: 'immersive',
+        spotId: linked?.id ?? draft.spotId,
+        spotName: linked?.name ?? draft.spotName,
+      })
+      setPersonalFramings((list) => upsertPersonalFraming(list, created))
+      framingApiRef.current?.lockSnapshot(created.view)
+      setActiveFramingId(created.id)
+      track('framing_save', { is_new: true })
+      const nightDay = framingNightGroupDay(created.peakLocal)
       setFramingsCalendarDay(nightDay)
       setFramingsCalendarMonth(framingMonthFromDay(nightDay))
       setFramingsDisplay('list')
       setFramingsEditor(null)
       setFramingsOpen(true)
     },
-    [spot, personalFramings],
+    [personalSpots, savingFraming],
   )
 
   const editFraming = useCallback((framing: PersonalFraming) => {
-    setFramingsEditor({
-      id: framing.id,
-      name: framing.name,
-      peakLocal: framing.peakLocal,
-      view: framing.view,
-      spotId: framing.spotId,
-      spotName: framing.spotName,
-    })
+    setFramingsEditor(framing)
   }, [])
 
-  const applyFramingInImmersive = useCallback(
-    (framing: PersonalFraming) => {
-      setDate(framing.localDate)
-      const peakMs = Date.parse(framing.peakUtc)
-      if (Number.isFinite(peakMs)) setPlayheadUtcMs(peakMs)
-      setActiveFramingId(framing.id)
-      setSelectedPersonalSpotId(framing.spotId)
-      setImmersiveLook({
-        bearingDeg: framing.view.bearingDeg,
-        pitchDeg: framing.view.pitchDeg,
-      })
-      const apply = () => framingApiRef.current?.applySnapshot(framing.view)
-      apply()
-      window.setTimeout(apply, 120)
-      window.setTimeout(apply, 400)
-    },
-    [],
-  )
-
-  const restoreFraming = useCallback(
-    (framing: PersonalFraming) => {
-      const linked = personalSpots.find((row) => row.id === framing.spotId)
-      const sameSpot =
-        spot != null &&
-        Math.abs(spot.lat - framing.lat) < 1e-5 &&
-        Math.abs(spot.lon - framing.lon) < 1e-5
-
-      if (mode === 'ground' && sameSpot) {
-        applyFramingInImmersive(framing)
-        setFramingsEditor(null)
-        return
-      }
-
-      // Leaving the map → remember panel UI for return.
-      if (mode !== 'ground') {
-        mapFramingsReturnRef.current = {
-          open: framingsOpen,
-          display: framingsDisplay,
-          day: framingsCalendarDay,
-          month: framingsCalendarMonth,
-          filterSpotId: framingsFilterSpotId,
-        }
-      }
-
-      gateImmersiveEnter(() => {
-        pendingFramingRestoreRef.current = framing.view
-        setActiveFramingId(framing.id)
-        setFramingsEditor(null)
-        setFramingsOpen(false)
-        setMySpotsOpen(false)
-        setDate(framing.localDate)
-        const peakMs = Date.parse(framing.peakUtc)
-        if (Number.isFinite(peakMs)) setPlayheadUtcMs(peakMs)
-        setImmersiveLook({
-          bearingDeg: framing.view.bearingDeg,
-          pitchDeg: framing.view.pitchDeg,
-        })
-        if (linked) {
-          setSelectedPersonalSpotId(linked.id)
-          setSpot({
-            lat: linked.lat,
-            lon: linked.lon,
-            heightM: linked.heightM ?? framing.heightM ?? 0,
-            bearingDeg: framing.view.bearingDeg,
-            pitchDeg: linked.pitchDeg,
-          })
-        } else {
-          setSelectedPersonalSpotId(framing.spotId)
-          setSpot({
-            lat: framing.lat,
-            lon: framing.lon,
-            heightM: framing.heightM ?? 0,
-            bearingDeg: framing.view.bearingDeg,
-            pitchDeg: framing.view.pitchDeg,
-          })
-        }
-        setFlatTerrain(false)
-        setMode('ground')
-      })
-    },
-    [
-      personalSpots,
-      spot,
-      mode,
-      framingsOpen,
-      framingsDisplay,
-      framingsCalendarDay,
-      framingsCalendarMonth,
-      framingsFilterSpotId,
-      applyFramingInImmersive,
-      gateImmersiveEnter,
-    ],
-  )
-
-  // Apply pending framing once immersive API is ready.
   useEffect(() => {
-    if (mode !== 'ground') return
-    const view = pendingFramingRestoreRef.current
-    if (!view) return
-    const tryApply = () => {
-      if (!framingApiRef.current) return false
-      framingApiRef.current.applySnapshot(view)
-      pendingFramingRestoreRef.current = null
-      return true
+    if (!immersive) {
+      setImmersiveFilter('current')
+      setActiveFramingId(null)
+      setFramingOrigin(null)
+      setPendingCamera(null)
+    } else if (immersiveFilter === 'unlinked' && framingSpotOptions.some(opt => opt.id.startsWith('geo:'))) {
+      return
+    } else if (immersiveFilter !== 'current' && immersiveFilter !== 'all' &&
+      !framingSpotOptions.some(opt => opt.id === immersiveFilter)) {
+      setImmersiveFilter('current')
     }
-    if (tryApply()) return
-    const t1 = window.setTimeout(() => tryApply(), 200)
-    const t2 = window.setTimeout(() => tryApply(), 800)
-    return () => {
-      window.clearTimeout(t1)
-      window.clearTimeout(t2)
-    }
-  }, [mode, spot?.lat, spot?.lon])
+  }, [immersive, immersiveFilter, framingSpotOptions])
 
-  const immersive = mode === 'ground' && spot != null
-  const tripodSavedSpot = useTripodSavedSpot(personalSpots, immersive)
+  function openFraming(row: PersonalFraming, linked?: PersonalSpot) {
+    const target = linked ?? row
+    const live = immersive ? getImmersiveView() : null
+    const here = live ?? spot
+    const samePlace = immersive && here &&
+      Math.abs(here.lat - target.lat) < 1e-6 && Math.abs(here.lon - target.lon) < 1e-6
+    const enter = () => {
+      if (immersive && spot && !samePlace && !framingOrigin) {
+        const api = framingApiRef.current
+        const view = api?.getSnapshot(true)
+        if (view) {
+          const origin = live ? {
+            ...spot, lat: live.lat, lon: live.lon, heightM: live.groundElevM,
+          } : spot
+          setFramingOrigin({
+            spot: origin,
+            name: currentFramingSpot?.name ?? framingCoordsLabel(origin.lat, origin.lon),
+            spotId: tripodSavedSpot?.id ?? null,
+            date, utcMs: playheadUtcMs, activeId: activeFramingId, flat: flatTerrain,
+            camera: { view, freeView: !api?.canSave(), vfov: live?.stageVfovDeg, locked: api?.locked },
+          })
+        }
+      }
+      setActiveFramingId(row.id)
+      setSelectedPersonalSpotId(linked?.id ?? null)
+      setFramingsEditor(null)
+      setMySpotsOpen(false)
+      const peak = Date.parse(row.peakUtc)
+      if (Number.isFinite(peak)) {
+        setDate(civilDateFromUtc(peak, target))
+        setPlayheadUtcMs(peak)
+      }
+      const { bearingDeg, pitchDeg } = row.view
+      setImmersiveLook({ bearingDeg, pitchDeg })
+      setPendingCamera({ view: row.view })
+      if (samePlace) return
+      setFramingsOpen(false)
+      if (immersive && spot && spot.lat === target.lat && spot.lon === target.lon) {
+        getImmersiveCommands()?.teleportTo(target.lat, target.lon)
+      }
+      setSpot({
+        lat: target.lat, lon: target.lon, heightM: target.heightM ?? row.heightM ?? 0,
+        bearingDeg, pitchDeg: linked?.pitchDeg ?? pitchDeg,
+      })
+      if (!immersive) setFlatTerrain(false)
+      setMode('ground')
+    }
+    if (immersive) enter()
+    else gateImmersiveEnter(enter)
+  }
+
+  function restoreFraming(row: PersonalFraming) {
+    const linked = personalSpots.find(s => s.id === row.spotId)
+    if (linked && (Math.abs(linked.lat - row.lat) >= 1e-6 || Math.abs(linked.lon - row.lon) >= 1e-6)) {
+      setLocationChoice({ row, linked })
+    } else openFraming(row, linked)
+  }
+
+  function returnToOrigin() {
+    if (!framingOrigin) return
+    const { camera, spot, date, utcMs, spotId, flat, activeId } = framingOrigin
+    setFramingsOpen(false)
+    setMySpotsOpen(false)
+    setSelectedPersonalSpotId(spotId)
+    setActiveFramingId(activeId)
+    setSpot(spot)
+    setDate(date)
+    setPlayheadUtcMs(utcMs)
+    setFlatTerrain(flat)
+    setImmersiveLook({ bearingDeg: camera.view.bearingDeg, pitchDeg: camera.view.pitchDeg })
+    setPendingCamera(camera)
+    setFramingOrigin(null)
+  }
+
+  useEffect(() => {
+    if (!immersive || !pendingCamera) return
+    const { view, freeView, vfov, locked } = pendingCamera
+    let lockApplied = false
+    const apply = () => {
+      const api = framingApiRef.current
+      if (!api) return
+      api.applySnapshot(view, freeView, vfov)
+      // Camera retries must not undo a manual unlock.
+      if (!lockApplied) {
+        api.lockSnapshot(view, locked ?? !freeView)
+        lockApplied = true
+      }
+    }
+    apply()
+    // Reapply after the scene has mounted. Cancel stale retries on navigation.
+    const retry = window.setTimeout(apply, 120)
+    const finish = window.setTimeout(() => {
+      apply()
+      setPendingCamera(null)
+    }, 400)
+    return () => {
+      window.clearTimeout(retry)
+      window.clearTimeout(finish)
+    }
+  }, [immersive, pendingCamera])
+
   const tripodEditMove = immersive && editingSpot != null && editMovesWithTripod
   const tripodPos = useTripodPosition(tripodEditMove)
 
@@ -1605,7 +1641,6 @@ export default function App() {
     switchAlignment(null)
     setFramingsEditor(null)
     if (immersive) setInfoDrawerOpen(false)
-    mapFramingsReturnRef.current = null
   }, [immersive, switchAlignment])
 
   /**
@@ -1773,6 +1808,8 @@ export default function App() {
             }
           }}
           personalSpots={personalSpotsForMap}
+          framingCounts={framingCounts}
+          framingPreview={immersive ? null : mapPreview}
           personalSpotFolders={personalSpotFolders}
           selectedPersonalSpotId={selectedPersonalSpotId}
           personalSpotPicking={personalSpotPicking || (editingSpot != null && !immersive)}
@@ -1864,9 +1901,6 @@ export default function App() {
               if (open) {
                 setMySpotsOpen(false)
                 setFramingsEditor(null)
-                if (currentFramingSpot) {
-                  setFramingsFilterSpotId(currentFramingSpot.id)
-                }
               }
             }}
             onFramingCanSaveChange={setImmersiveCanSaveFraming}
@@ -1920,7 +1954,6 @@ export default function App() {
               setMySpotsOpen(false)
               setFramingsOpen(false)
               setFramingsEditor(null)
-              mapFramingsReturnRef.current = null
               setMode('orbit')
             }}
           />
@@ -2068,6 +2101,8 @@ export default function App() {
           if (!editingSpot) setPersonalSpotPicking(false)
         }}
         spots={personalSpots}
+        framingCounts={framingCounts}
+        onFramings={showSpotFramings}
         folders={personalSpotFolders}
         selectedId={selectedPersonalSpotId}
         onSelect={immersive ? selectPersonalSpotInImmersive : selectPersonalSpot}
@@ -2082,19 +2117,73 @@ export default function App() {
         immersive={immersive}
       />
 
+      {immersive && framingOrigin && !framingsOpen && !mySpotsOpen && (
+        <button type="button" className="framings-return" onClick={returnToOrigin}
+          title={t('framings.returnTo', { name: framingOrigin.name })}>
+          ↶ {t('framings.returnTo', { name: framingOrigin.name })}
+        </button>
+      )}
+      {locationChoice && (
+        <dialog className="framings-location" ref={node => {
+          if (node && !node.open) node.showModal()
+        }} onCancel={() => setLocationChoice(null)} aria-labelledby="framing-location-title">
+          <h3 id="framing-location-title">{t('framings.chooseLocation')}</h3>
+          <p>{t('framings.moved')}</p>
+          {([undefined, locationChoice.linked] as const).map(linked => {
+            const place = linked ?? locationChoice.row
+            return (
+              <button type="button" className="framings-action" key={linked?.id ?? 'original'}
+                onClick={() => {
+                  setLocationChoice(null)
+                  openFraming(locationChoice.row, linked)
+                }}>
+                {linked ? t('framings.current') + ' · ' + linked.name : t('framings.original')}
+                <small>{framingCoordsLabel(place.lat, place.lon)}</small>
+              </button>
+            )
+          })}
+          <button type="button" className="framings-action" onClick={() => setLocationChoice(null)}>
+            {t('framings.cancel')}
+          </button>
+        </dialog>
+      )}
+      {!immersive && mapPreview && (
+        <aside className="library-map-preview">
+          <strong>{mapPreview.name}</strong>
+          <small>{t('framings.azimuth')} {Math.round(mapPreview.view.bearingDeg)}° · {t('framings.field')} {Math.round(framingField(mapPreview))}°</small>
+          <div className="library-fields">
+            <button type="button" className="library-toggle" onClick={() => {
+              setMapPreview(null)
+              setFramingsOpen(true)
+            }}>{t('framings.backList')}</button>
+            <button type="button" className="library-toggle" data-active="true" onClick={() => {
+              setMapPreview(null)
+              restoreFraming(mapPreview)
+            }}>{t('framings.openView')}</button>
+          </div>
+        </aside>
+      )}
       <FramingsPanel
+        key={librarySession}
+        onPreview={row => {
+          setFramingsOpen(false)
+          setMarkerMenuOpen(false)
+          setMapPreview(row)
+        }}
         open={framingsOpen}
         onClose={() => {
           setFramingsOpen(false)
           setFramingsEditor(null)
         }}
         mode={immersive ? 'immersive' : 'map'}
-        framings={personalFramings}
+        framings={libraryFramings}
         railWidthPx={mapRailWidthPx}
         onRailWidthChange={onMapRailWidthChange}
+        counts={framingCounts}
         spotOptions={framingSpotOptions}
-        filterSpotId={framingsFilterSpotId}
-        onFilterSpotIdChange={setFramingsFilterSpotId}
+        savedSpots={personalSpots}
+        filterSpotId={immersive ? immersiveFilter : mapFramingsFilterSpotId}
+        onFilterSpotIdChange={immersive ? setImmersiveFilter : setMapFramingsFilterSpotId}
         currentSpotId={currentFramingSpot?.id ?? null}
         currentSpotName={currentFramingSpot?.name ?? null}
         display={framingsDisplay}
@@ -2112,7 +2201,12 @@ export default function App() {
           }
         }}
         activeId={activeFramingId}
-        canSaveCurrent={canSaveFraming}
+        activeCapture={activeCapture}
+        onDeselect={() => setActiveFramingId(null)}
+        changed={framingChanged}
+        saving={savingFraming}
+        onUpdateCapture={saveFramingChanges}
+        canSaveCurrent={canSaveFraming && !savingFraming}
         onRequestSaveCurrent={requestSaveCurrentFraming}
         editor={framingsEditor}
         onEditorChange={setFramingsEditor}
@@ -2154,6 +2248,11 @@ export default function App() {
           lon={tripodEditMove && tripodPos ? tripodPos.lon : editingSpot.lon}
           mapPass={!immersive || tripodEditMove}
           moveWith={immersive ? 'tripod' : 'map'}
+          framingCount={framingCounts.get(editingSpot.id)}
+          onFramings={() => {
+            closeEditDialog()
+            showSpotFramings(editingSpot.id)
+          }}
           onNameChange={setEditingName}
           onClose={closeEditDialog}
           onSubmit={commitEditingSpot}

@@ -6,6 +6,9 @@ import {
 } from '../immersiveMapEphemeris'
 import {
   createPersonalFraming,
+  framingCaptureTime,
+  framingForDisplay,
+  groupFramingsByNight,
   formatCivilLocalTimestamp,
   peakUtcFromCivilLocal,
 } from '../personalFramings'
@@ -112,6 +115,45 @@ describe('daylight saving and odd offsets', () => {
 })
 
 describe('framings, share links and timelapse stay on UTC', () => {
+  const mirador = createPersonalFraming({
+    name: 'Mirador', spotName: 'La Palma', spotId: 'mirador',
+    lat: 28.7611, lon: -17.8673, view,
+    peakUtc: '2027-05-08T02:00:00.000Z',
+    peakLocal: '2027-05-08T01:00:00', localDate: '2027-05-08',
+  })
+
+  it('displays the old Mirador example at 03:00 without modifying the saved framing', () => {
+    const stored = structuredClone(mirador)
+    const row = framingForDisplay(mirador, 'ready')
+    expect(row).toMatchObject({
+      peakLocal: '2027-05-08T03:00:00', peakUtc: stored.peakUtc, utcFallback: false,
+    })
+    expect(groupFramingsByNight([row])[0]?.day).toBe('2027-05-07')
+    expect(mirador).toEqual(stored)
+  })
+
+  it('updates the calendar month and night when local time crosses midnight and 06:00', () => {
+    const old = { ...mirador, ...eltham, peakUtc: '2027-05-31T19:00:00.000Z' }
+    const row = framingForDisplay(old, 'ready')
+    expect(row.peakLocal).toBe('2027-06-01T07:00:00')
+    expect(row.localDate).toBe('2027-06-01')
+    expect(groupFramingsByNight([row])[0]?.day).toBe('2027-06-01')
+  })
+
+  it.each(['loading', 'failed'] as const)('labels UTC while zone data is %s', status => {
+    const row = framingForDisplay(mirador, status)
+    expect(row.peakLocal).toBe('2027-05-08T02:00:00')
+    expect(groupFramingsByNight([row])[0]?.items[0]?.utcFallback).toBe(true)
+  })
+
+  it('retains both instants of the repeated Paris hour including seconds', () => {
+    for (const iso of ['2026-10-25T00:30:47.123Z', '2026-10-25T01:30:47.123Z']) {
+      expect(framingCaptureTime(Date.parse(iso), paris.lat, paris.lon)).toEqual({
+        peakUtc: iso, peakLocal: '2026-10-25T02:30:47', localDate: '2026-10-25',
+      })
+    }
+  })
+
   it('stores the framing instant in UTC and only labels it in local time', () => {
     const utcMs = utcMsFromCivil('2026-10-15', 21, 5, 0, eltham)
     const peakUtc = new Date(utcMs).toISOString()

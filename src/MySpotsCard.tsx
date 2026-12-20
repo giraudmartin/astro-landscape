@@ -3,7 +3,7 @@ import { useT } from './i18n'
 import { MobileRailChrome } from './MobileRailChrome'
 import { useCoachTrigger } from './onboarding/coach/useCoachTrigger'
 import type { PersonalSpot, PersonalSpotFolder } from './personalSpots'
-import { CompactCloseIcon } from './psIcons'
+import { CompactCloseIcon, FramingsFocusIcon } from './psIcons'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 
 type MySpotsToggleProps = {
@@ -16,6 +16,8 @@ type MySpotsRailProps = {
   onClose: () => void
   spots: PersonalSpot[]
   folders: PersonalSpotFolder[]
+  framingCounts: ReadonlyMap<string, number>
+  onFramings: (id: string) => void
   selectedId: string | null
   onSelect: (spot: PersonalSpot) => void
   onRename: (spot: PersonalSpot) => void
@@ -228,6 +230,8 @@ export function MySpotsToggle({ open, onOpenChange }: MySpotsToggleProps) {
 function SpotRow({
   spot,
   selected,
+  count,
+  onFramings,
   mapHidden,
   onSelect,
   onRename,
@@ -237,6 +241,8 @@ function SpotRow({
 }: {
   spot: PersonalSpot
   selected: boolean
+  count: number
+  onFramings: () => void
   mapHidden: boolean
   onSelect: () => void
   onRename: () => void
@@ -288,6 +294,13 @@ function SpotRow({
         </span>
       </button>
       <div className="my-spots-row__actions">
+        {count > 0 && (
+          <button type="button" className="spot-framing-count" onClick={onFramings}
+            aria-label={t('framings.spotCount', { name: spot.name, n: count })}
+            title={t('framings.spotCount', { name: spot.name, n: count })}>
+            <FramingsFocusIcon size={15} />{count}
+          </button>
+        )}
         <button
           type="button"
           className={
@@ -333,6 +346,8 @@ export function MySpotsRail({
   onClose,
   spots,
   folders,
+  framingCounts,
+  onFramings,
   selectedId,
   onSelect,
   onRename,
@@ -394,8 +409,10 @@ export function MySpotsRail({
     })
   }, [folders, searching, normalizedQuery, spotsByFolder])
 
-  const allSpotsVisible =
-    spots.length > 0 && spots.every((spot) => spot.visible)
+  const mapCount = spots.filter(spot =>
+    spot.visible && (!spot.folderId || folderById.get(spot.folderId)?.visible !== false),
+  ).length
+  const allSpotsVisible = spots.length > 0 && mapCount === spots.length
 
   if (!open) return null
 
@@ -445,6 +462,12 @@ export function MySpotsRail({
 
   const toggleAllMapVisible = () => {
     const nextVisible = !allSpotsVisible
+    if (nextVisible) {
+      const used = new Set(spots.map(spot => spot.folderId))
+      for (const folder of folders) {
+        if (used.has(folder.id) && !folder.visible) onToggleFolderVisible(folder.id)
+      }
+    }
     for (const spot of spots) {
       if (spot.visible !== nextVisible) onToggleSpotVisible(spot.id)
     }
@@ -458,10 +481,15 @@ export function MySpotsRail({
         key={spot.id}
         spot={spot}
         selected={spot.id === selectedId}
+        count={framingCounts.get(spot.id) ?? 0}
+        onFramings={() => onFramings(spot.id)}
         mapHidden={mapHidden}
         onSelect={() => onSelect(spot)}
         onRename={() => onRename(spot)}
-        onToggleVisible={() => onToggleSpotVisible(spot.id)}
+        onToggleVisible={() => {
+          if (folder && !folder.visible) onToggleFolderVisible(folder.id)
+          if (!mapHidden || !spot.visible) onToggleSpotVisible(spot.id)
+        }}
         onDragStart={(event) => beginSpotDrag(event, spot.id)}
         onDragEnd={endSpotDrag}
       />
@@ -534,7 +562,7 @@ export function MySpotsRail({
                       title={showAllLabel}
                       onClick={toggleAllMapVisible}
                     >
-                      <EyeIcon />
+                      {allSpotsVisible ? <EyeIcon /> : <EyeOffIcon />}
                       <span className="my-spots-panel__tool-label">
                         {showAllLabel}
                       </span>
@@ -553,6 +581,9 @@ export function MySpotsRail({
                     </span>
                   </button>
                 </div>
+                {!immersive && spots.length > 0 && mapCount === 0 && (
+                  <p className="my-spots-panel__hidden-notice" role="status">{t('spots.allHidden')}</p>
+                )}
                 <label className="my-spots-panel__search">
                   <span className="my-spots-panel__search-label">
                     {t('spots.search')}

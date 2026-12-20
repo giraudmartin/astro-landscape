@@ -335,14 +335,20 @@ export function createPersonalSpotMarkerElement(
   el.style.height = '46.4px'
   el.style.position = 'absolute'
   el.innerHTML =
-    `<span class="personal-spot-marker__center" title="${escapeHtml(spot.name)}">` +
+    '<span class="personal-spot-marker__center">' +
     `<span class="personal-spot-marker__pin">${PERSONAL_SPOT_PIN_ICON}</span>` +
     `<span class="personal-spot-marker__camera">${PERSONAL_SPOT_CAMERA_ICON}</span>` +
     '</span>' +
     `<span class="personal-spot-marker__label">${escapeHtml(spot.name)}</span>`
   el.setAttribute('role', 'button')
   el.setAttribute('aria-label', `Spot ${spot.name}`)
-  el.title = spot.name
+  el.tabIndex = 0
+  el.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) el.click()
+  })
   return el
 }
 
@@ -490,12 +496,13 @@ export type PersonalMarkerEntry =
 export function renderPersonalSpotMarkers(
   map: MapLibreMap,
   spots: PersonalSpot[],
-  selectedId: string | null,
   onSelect: (spot: PersonalSpot) => void,
   /** Hide the marker under the working pin when coords match. */
   activeLocation?: { lat: number; lon: number } | null,
   entries = new Map<string, PersonalMarkerEntry>(),
   options?: {
+    reproject?: boolean
+    framingCountLabel?: (id: string) => string
     clusterAriaLabel?: (count: number) => string
     /**
      * Drawn as the active green camera pin and kept out of clusters. The
@@ -507,7 +514,6 @@ export function renderPersonalSpotMarkers(
   // Active / working pin is green camera — skip that location's map marker so
   // it never joins a cluster and we avoid doubles with the spot-action pin.
   const visible = spots.filter((spot) => {
-    if (spot.id === selectedId) return false
     if (
       activeLocation &&
       Math.abs(spot.lat - activeLocation.lat) < 1e-6 &&
@@ -538,21 +544,27 @@ export function renderPersonalSpotMarkers(
   return items.map((item) => {
     if (item.kind === 'leaf') {
       const spot = item.spot
+      const updateLabel = (el: HTMLElement) => {
+        const count = options?.framingCountLabel?.(spot.id) ?? ''
+        el.classList.toggle('personal-spot-marker--active', spot === activeSpot)
+        el.querySelector<HTMLElement>('.personal-spot-marker__label')!.dataset.framings = count
+        el.setAttribute('aria-label', count ? spot.name + ' · ' + count : spot.name)
+      }
       const previous = entries.get(spot.id)
       if (
         previous?.kind === 'leaf' &&
+        previous.marker.getElement().parentNode === map.getCanvasContainer() &&
         previous.spot.name === spot.name
       ) {
         if (
+          options?.reproject ||
           previous.spot.lon !== spot.lon ||
           previous.spot.lat !== spot.lat
         ) {
           previous.marker.setLngLat([spot.lon, spot.lat])
         }
         previous.spot = spot
-        previous.marker
-          .getElement()
-          .classList.toggle('personal-spot-marker--active', spot === activeSpot)
+        updateLabel(previous.marker.getElement())
         return previous.marker
       }
       previous?.marker.remove()
@@ -566,7 +578,7 @@ export function renderPersonalSpotMarkers(
       const entry: PersonalMarkerEntry = { kind: 'leaf', spot, marker }
       entries.set(spot.id, entry)
       const el = marker.getElement()
-      el.classList.toggle('personal-spot-marker--active', spot === activeSpot)
+      updateLabel(el)
       // Left-click only selects. Right-click must reach the map to place a pin.
       el.addEventListener('click', (event) => {
         if (event.button !== 0) return
@@ -581,7 +593,7 @@ export function renderPersonalSpotMarkers(
 
     const count = item.spots.length
     const previous = entries.get(item.id)
-    if (previous?.kind === 'cluster') {
+    if (previous?.kind === 'cluster' && previous.marker.getElement().parentNode === map.getCanvasContainer()) {
       previous.marker.setLngLat([item.lon, item.lat])
       previous.spots = item.spots
       return previous.marker

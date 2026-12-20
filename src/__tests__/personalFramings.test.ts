@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { filterLibrary, framingField, initialFilters, upcomingGroups } from '../framingLibrary'
 import {
   framingNightGroupDay,
   framingNightLabel,
@@ -7,6 +8,11 @@ import {
   framingTypeLabel,
   groupFramingsByNight,
   createPersonalFraming,
+  framingHasChanges,
+  updateFramingCapture,
+  framingGeoSpotId,
+  renamePersonalFraming,
+  resolveFramingSpots,
   suggestFramingName,
 } from '../personalFramings'
 
@@ -22,6 +28,89 @@ const view = {
   panorama: null,
   timelapse: null,
 }
+
+describe('framing library', () => {
+  const spot = { id: 'b', name: 'Andenes', lat: 28.7, lon: -17.8 }
+  const row = createPersonalFraming({
+    name: 'Photo', lat: spot.lat, lon: spot.lon, heightM: 2100,
+    peakUtc: '2026-12-11T22:40:47.123Z', peakLocal: '2026-12-11T22:40:47',
+    localDate: '2026-12-11', spotId: spot.id, spotName: 'Ancien nom',
+    note: 'Repérage', source: 'migrated', thumbId: 'thumb', view,
+  })
+
+  it('renames only the requested row and preserves its entire capture', () => {
+    const other = { ...row, id: 'a', lat: 48, lon: 2, spotId: 'a' }
+    const before = structuredClone(row)
+    const result = renamePersonalFraming([other, row], row.id, '  Lune  ')
+    expect(result[0]).toBe(other)
+    expect(result[1]).toEqual({ ...before, name: 'Lune' })
+    expect(row).toEqual(before)
+  })
+
+  it('distinguishes real camera or time changes from a full turn', () => {
+    const instant = Date.parse(row.peakUtc)
+    expect(framingHasChanges(row, { ...view, bearingDeg: -180 }, instant)).toBe(false)
+    expect(framingHasChanges(row, { ...view, focalMm: 85 }, instant)).toBe(true)
+    expect(framingHasChanges(row, { ...view, frameRollDeg: 8 }, instant)).toBe(true)
+    expect(framingHasChanges(row, view, instant + 1000)).toBe(true)
+  })
+
+  it('combines location and search with each capture mode', () => {
+    const shots = (['dslr', 'pano', 'timelapse'] as const).map(frameMode => ({
+      ...row, spotId: 'geo:1,2', view: { ...view, frameMode },
+    }))
+    for (const shot of shots) {
+      const filters = { ...initialFilters, query: ' ANCIEN ', type: shot.view.frameMode }
+      expect(filterLibrary([...shots, row], 'unlinked', filters, 0)).toEqual([shot])
+    }
+    expect(filterLibrary(shots, 'all', initialFilters, 0)).toEqual(shots)
+  })
+
+  it('orders upcoming shots by instant even across the date line and skips past and completed shots', () => {
+    const first = { ...row, peakUtc: '2027-01-01T11:00:00Z', peakLocal: '2027-01-02T00:00:00' }
+    const next = { ...row, peakUtc: '2027-01-01T12:00:00Z', peakLocal: '2027-01-01T01:00:00' }
+    const filtered = filterLibrary([next, row, { ...next, status: 'done' }, first], 'all',
+      { ...initialFilters, upcoming: true }, Date.parse('2027-01-01T00:00:00Z'))
+    expect(upcomingGroups(filtered).flatMap(group => group.items)).toEqual([first, next])
+  })
+
+  it('estimates the map field from focal length, orientation and sensor', () => {
+    expect(framingField(row)).toBeCloseTo(54.43, 1)
+    expect(framingField({ ...row, view: { ...view, orientation: 'portrait' } })).toBeLessThan(framingField(row))
+    expect(framingField({ ...row, view: { ...view, sensorFormat: 'apsc15' } })).toBeLessThan(framingField(row))
+  })
+
+  it('updates the composition without replacing the original site, identity or notes', () => {
+    const next = { ...view, bearingDeg: 125, focalMm: 85 }
+    const utc = Date.parse('2027-01-03T02:03:04.000Z')
+    const updated = updateFramingCapture(row, next, utc, 'replacement')
+    expect(updated).toEqual({
+      ...row, view: next, thumbId: 'replacement', peakUtc: new Date(utc).toISOString(),
+      peakLocal: '2027-01-03T02:03:04', localDate: '2027-01-03',
+    })
+    expect(framingHasChanges(updated, next, utc)).toBe(false)
+    expect(row.thumbId).toBe('thumb')
+  })
+
+  it('keeps the capture visible after deleting then saving the same location', () => {
+    const geo = framingGeoSpotId(row.lat, row.lon)
+    const [orphan] = resolveFramingSpots([row], [])
+    expect(orphan).toEqual({ ...row, spotId: geo })
+    const saved = { ...spot, id: 'new' }
+    const neighbor = { ...spot, id: 'near', lat: spot.lat + 0.0001 }
+    const anonymous = { ...row, spotId: geo }
+    expect(resolveFramingSpots([row, anonymous], [neighbor, saved]).map(f => f.spotId))
+      .toEqual(['new', 'new'])
+    expect(resolveFramingSpots([row], [neighbor])[0]?.spotId).toBe(geo)
+  })
+
+  it('uses the linked spot name even after a move without changing the saved row', () => {
+    const moved = { ...spot, lon: 3 }
+    const [visible] = resolveFramingSpots([row], [{ ...spot, id: 'other' }, moved])
+    expect(visible).toEqual({ ...row, spotName: spot.name })
+    expect(row.spotName).toBe('Ancien nom')
+  })
+})
 
 describe('personalFramings eye height', () => {
   it('floors stored eye heights below 1 m and keeps null as null', () => {

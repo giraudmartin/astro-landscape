@@ -18,6 +18,7 @@ export function savedSpotAt(
   spots: readonly PersonalSpot[],
   lat: number,
   lon: number,
+  preferredId?: string | null,
 ): PersonalSpot | null {
   const cosLat = Math.cos((lat * Math.PI) / 180)
   let best: PersonalSpot | null = null
@@ -26,6 +27,7 @@ export function savedSpotAt(
     const dy = (row.lat - lat) * M_PER_DEG
     const dx = (row.lon - lon) * M_PER_DEG * cosLat
     const d = Math.hypot(dx, dy)
+    if (row.id === preferredId && d <= SAME_SPOT_M) return row
     if (d <= bestM) {
       best = row
       bestM = d
@@ -66,6 +68,7 @@ export function useTripodPosition(enabled: boolean): { lat: number; lon: number 
 export function useTripodSavedSpot(
   spots: readonly PersonalSpot[],
   enabled: boolean,
+  preferredId?: string | null,
 ): PersonalSpot | null {
   const spotsRef = useRef(spots)
   spotsRef.current = spots
@@ -77,12 +80,12 @@ export function useTripodSavedSpot(
       return
     }
     const sync = (view: ImmersiveViewSnapshot | null) => {
-      const id = view ? (savedSpotAt(spotsRef.current, view.lat, view.lon)?.id ?? null) : null
+      const id = view ? (savedSpotAt(spotsRef.current, view.lat, view.lon, preferredId)?.id ?? null) : null
       setMatchId((prev) => (prev === id ? prev : id))
     }
     sync(getImmersiveView())
     return subscribeImmersiveView(sync)
-  }, [enabled, spots])
+  }, [enabled, spots, preferredId])
 
   return useMemo(
     () => (matchId ? (spots.find((row) => row.id === matchId) ?? null) : null),

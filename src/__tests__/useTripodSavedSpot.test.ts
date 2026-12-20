@@ -28,6 +28,13 @@ describe('savedSpotAt', () => {
     expect(savedSpotAt([saved], 48.85284, 2.31955)).toBeNull()
   })
 
+  it('keeps the opened spot when two spots overlap, but follows a new location', () => {
+    const near = spot('b', 48.852781, 2.319551)
+    expect(savedSpotAt([saved, near], near.lat, near.lon, saved.id)).toBe(saved)
+    const other = spot('c', 49, 3)
+    expect(savedSpotAt([saved, other], other.lat, other.lon, saved.id)).toBe(other)
+  })
+
   it('prefers the nearest saved spot', () => {
     const near = spot('b', 48.852781, 2.319551)
     expect(savedSpotAt([saved, near], 48.85278, 2.31955)?.id).toBe('b')

@@ -1,48 +1,54 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { intlLocale, useLocale, useT } from './i18n'
 import { MobileRailChrome } from './MobileRailChrome'
 import { requestCoachTip } from './onboarding/coach/coachEvents'
 import { useCoachTrigger } from './onboarding/coach/useCoachTrigger'
+import { filterLibrary, initialFilters, upcomingGroups } from './framingLibrary'
 import { FramingThumb } from './FramingThumb'
 import { shiftIsoDate } from './celestial'
+import { civilClockAuthoritative } from './timeZone'
 import {
-  datetimeLocalFromPeakLocal,
+  framingCoordsLabel,
+  framingDetails, framingTypeLabel, shotStatuses, type FramingDetails,
   framingAngleSummary,
   framingNightLabel,
   framingTypeBadgeLabel,
   framingViewSummary,
   groupFramingsByNight,
-  peakLocalFromDatetimeLocal,
-  type FramingViewSnapshot,
+  type framingForDisplay,
   type PersonalFraming,
 } from './personalFramings'
-import { CalendarIcon, CompactCloseIcon, FramingsFocusIcon } from './psIcons'
+import { CalendarIcon, ClockIcon, CompactCloseIcon, FramingsFocusIcon } from './psIcons'
 
 export type FramingsPanelMode = 'map' | 'immersive'
 
-export type FramingsEditorDraft = {
-  id?: string
-  name: string
-  peakLocal: string
-  /**
-   * The form clock was the UTC fallback because the timezone dataset was
-   * unavailable. Submit must keep reading this stamp as UTC.
-   */
-  utcClock?: boolean
-  view: FramingViewSnapshot
-  spotId: string
-  spotName: string
-}
+export type FramingsEditorDraft = FramingDetails & Pick<
+  PersonalFraming,
+  | 'name'
+  | 'peakLocal'
+  | 'peakUtc'
+  | 'localDate'
+  | 'lat'
+  | 'lon'
+  | 'heightM'
+  | 'view'
+  | 'spotId'
+  | 'spotName'
+> & { id?: string; attachId?: string; newSpotName?: string; thumbnail?: Promise<Blob | null> }
 
 type SpotOption = { id: string; label: string }
+
+type DisplayFraming = ReturnType<typeof framingForDisplay>
 
 type FramingsPanelProps = {
   open: boolean
   onClose: () => void
   mode: FramingsPanelMode
-  framings: PersonalFraming[]
+  framings: DisplayFraming[]
+  onPreview: (row: PersonalFraming) => void
+  counts: ReadonlyMap<string, number>
   spotOptions: SpotOption[]
-  /** Locked spot in immersive; filter on map. */
+  savedSpots: { id: string; name: string; lat: number; lon: number }[]
   filterSpotId: string
   onFilterSpotIdChange: (id: string) => void
   currentSpotId: string | null
@@ -54,6 +60,11 @@ type FramingsPanelProps = {
   calendarMonth: string
   onCalendarMonthChange: (month: string) => void
   activeId: string | null
+  activeCapture?: PersonalFraming
+  onDeselect: () => void
+  changed: boolean
+  saving: boolean
+  onUpdateCapture: () => void
   canSaveCurrent: boolean
   onRequestSaveCurrent: () => void
   editor: FramingsEditorDraft | null
@@ -81,6 +92,25 @@ function SquarePenIcon() {
     >
       <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
       <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
+    </svg>
+  )
+}
+
+function RestoreIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 4v6h6" />
+      <path d="M3.3 10a9 9 0 1 1 1.6 7.5" />
     </svg>
   )
 }
@@ -265,12 +295,79 @@ export function FramingsToggle({
   )
 }
 
+function FramingSelect({ field, label, value, options, onChange }: {
+  field: 'spot' | 'type' | 'attachId' | 'status'
+  label: string
+  value: string
+  options: { id: string; label: string }[]
+  onChange: (id: string) => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const selected = options.find(opt => opt.id === value) ?? options[0]!
+
+  useEffect(() => {
+    if (!expanded) return
+    const onPointerDown = (event: PointerEvent) => {
+      const root = rootRef.current
+      if (!root || root.contains(event.target as Node)) return
+      setExpanded(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setExpanded(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [expanded])
+
+  return (
+    <div className="framings-panel__filter" data-field={field} ref={rootRef}>
+      <div className="moon-preview-select-wrap">
+        <button type="button" className="moon-preview-select-trigger" title={selected.label}
+          aria-label={label + ' · ' + selected.label} aria-haspopup="listbox"
+          aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {field === 'spot' && <PinIcon />}
+          <span>{selected.label}</span>
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5"
+              strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        {expanded && (
+          <ul className="moon-preview-select-menu moon-preview-select-menu--down" role="listbox" aria-label={label}>
+            {options.map(opt => (
+              <li key={opt.id} role="none">
+                <button type="button" role="option" aria-selected={opt.id === value}
+                  className={opt.id === value
+                    ? 'moon-preview-select-option moon-preview-select-option--active'
+                    : 'moon-preview-select-option'}
+                  onClick={() => {
+                    onChange(opt.id)
+                    setExpanded(false)
+                  }}>
+                  {opt.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function FramingsPanel({
   open,
   onClose,
   mode,
   framings,
-  spotOptions,
+  onPreview,
+  counts, spotOptions,
+  savedSpots,
   filterSpotId,
   onFilterSpotIdChange,
   currentSpotId,
@@ -282,6 +379,11 @@ export function FramingsPanel({
   calendarMonth,
   onCalendarMonthChange,
   activeId,
+  activeCapture,
+  onDeselect,
+  changed,
+  saving,
+  onUpdateCapture,
   canSaveCurrent,
   onRequestSaveCurrent,
   editor,
@@ -295,61 +397,54 @@ export function FramingsPanel({
 }: FramingsPanelProps) {
   const { locale: appLocale, t, tList } = useLocale()
   const dateLocale = intlLocale(appLocale)
-  const [draftName, setDraftName] = useState('')
-  const [draftWhen, setDraftWhen] = useState('')
-  const [spotMenuOpen, setSpotMenuOpen] = useState(false)
   const [listSort, setListSort] = useState<'oldest' | 'newest'>('newest')
-  const spotMenuRef = useRef<HTMLDivElement | null>(null)
-  const spotLabelId = useId()
-
-  useEffect(() => {
-    if (!editor) return
-    setDraftName(editor.name)
-    setDraftWhen(datetimeLocalFromPeakLocal(editor.peakLocal))
-  }, [editor])
-
-  useEffect(() => {
-    if (!open) setSpotMenuOpen(false)
-  }, [open])
-
   useEffect(() => {
     if (open && mode === 'immersive' && !editor) requestCoachTip('save')
   }, [open, mode, editor])
 
+  const activeFilter = filterSpotId === 'current' ? currentSpotId : filterSpotId
+  const [filters, setFilters] = useState(initialFilters)
+  const [expanded, setExpanded] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!spotMenuOpen) return
-    const onPointerDown = (event: PointerEvent) => {
-      const root = spotMenuRef.current
-      if (!root || root.contains(event.target as Node)) return
-      setSpotMenuOpen(false)
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSpotMenuOpen(false)
-    }
-    window.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [spotMenuOpen])
-
-  const visible = useMemo(() => {
-    if (mode === 'immersive') {
-      if (!currentSpotId) return []
-      return framings.filter((row) => row.spotId === currentSpotId)
-    }
-    if (filterSpotId === 'all') return framings
-    return framings.filter((row) => row.spotId === filterSpotId)
-  }, [framings, mode, currentSpotId, filterSpotId])
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [expanded, filterSpotId, display])
+  const [now, setNow] = useState(Date.now)
+  const filtering = Object.values(filters).some(Boolean)
+  const patch = (change: Partial<typeof filters>) => setFilters(prev => ({ ...prev, ...change }))
+  useEffect(() => {
+    if (!open || !filters.upcoming) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 30000)
+    return () => window.clearInterval(timer)
+  }, [open, filters.upcoming])
+  const visible = useMemo(() => filterLibrary(framings, activeFilter, filters, now),
+    [framings, activeFilter, filters, now])
+  const orphanCount = framings.filter(row => row.spotId.startsWith('geo:')).length
+  const options = [
+    ...(mode === 'immersive' ? [{
+      id: 'current', label: t('framings.thisSpot'), count: counts.get(currentSpotId ?? '') ?? 0,
+    }] : []),
+    { id: 'all', label: t('framings.allSpots'), count: framings.length },
+    ...(orphanCount ? [{ id: 'unlinked', label: t('framings.unlinked'), count: orphanCount }] : []),
+    ...spotOptions.map(opt => ({ ...opt, count: counts.get(opt.id) ?? 0 })),
+  ]
+  const attachment = savedSpots.find(s => s.id === editor?.attachId)
+  const seeAll = !filtering && mode === 'immersive' && filterSpotId !== 'all' && framings.length > visible.length ? (
+    <button className="framings-action" type="button" onClick={() => {
+      onFilterSpotIdChange('all')
+      onDisplayChange('list')
+    }}>{t('framings.seeAll')}</button>
+  ) : null
 
   const groups = useMemo(() => {
+    if (filters.upcoming && display === 'list') return upcomingGroups(visible)
     const base = groupFramingsByNight(visible)
     if (listSort === 'oldest') return base
     return [...base]
       .reverse()
       .map((group) => ({ ...group, items: [...group.items].reverse() }))
-  }, [visible, listSort])
+  }, [visible, listSort, filters.upcoming, display])
   const markedDays = useMemo(() => {
     const set = new Set<string>()
     for (const g of groups) set.add(g.day)
@@ -365,14 +460,14 @@ export function FramingsPanel({
 
   const title = editor
     ? editor.id
-      ? t('framings.rename')
+      ? t('framings.editDetails')
       : t('framings.new')
     : mode === 'map'
       ? t('framings.titleMap')
       : t('framings.titleImmersive')
 
   const spotLine =
-    editor?.spotName ||
+    (editor ? attachment?.name ?? editor.spotName : null) ||
     (mode === 'immersive' ? currentSpotName : null)
 
   const emptyMessage =
@@ -410,16 +505,11 @@ export function FramingsPanel({
             <div>
               <h2 className="my-events-rail__title" id="framings-rail-title">
                 {title}
-                {!editor ? (
-                  <span className="my-events-rail__count">
-                    {visible.length}
-                  </span>
-                ) : null}
               </h2>
               {spotLine ? (
                 <p className="framings-rail__spot">
                   <PinIcon />
-                  {spotLine}
+                  <span title={spotLine}>{!editor && t('framings.activeSpot') + ' · '}{spotLine}</span>
                 </p>
               ) : null}
             </div>
@@ -440,12 +530,12 @@ export function FramingsPanel({
               className="framings-form"
               onSubmit={(event) => {
                 event.preventDefault()
+                const data = new FormData(event.currentTarget)
+                const name = data.get('name')
                 onSubmitEditor({
                   ...editor,
-                  name: draftName.trim() || editor.name || t('framings.defaultName'),
-                  peakLocal: editor.id
-                    ? editor.peakLocal
-                    : peakLocalFromDatetimeLocal(draftWhen),
+                  newSpotName: String(data.get('newSpotName') ?? '').trim(),
+                  name: String(name ?? '').trim() || editor.name || t('framings.defaultName'),
                 })
               }}
             >
@@ -455,17 +545,50 @@ export function FramingsPanel({
                   autoFocus
                   required
                   maxLength={68}
-                  value={draftName}
+                  name="name"
+                  defaultValue={editor.name}
                   placeholder={t('framings.placeholder')}
-                  onChange={(e) => setDraftName(e.target.value)}
                 />
               </label>
+              {!editor.id || editor.spotId.startsWith('geo:') ? (
+                <div className="framings-form__field">
+                  {t('framings.attach')}
+                  <FramingSelect field="attachId" label={t('framings.attach')} value={editor.attachId ?? ''}
+                    options={[
+                      ...(editor.spotId.startsWith('geo:') ? [
+                        { id: '', label: t('framings.keepOriginal') },
+                        { id: 'create', label: t('framings.createSpot') },
+                      ] : []),
+                      ...savedSpots.map(spot => ({ id: spot.id, label: spot.name })),
+                    ]}
+                    onChange={attachId => onEditorChange({ ...editor, attachId })}
+                  />
+                  <small>{t('framings.original')} · {framingCoordsLabel(editor.lat, editor.lon)}</small>
+                  {attachment && attachment.id !== editor.spotId && <small>{attachment.name} · {framingCoordsLabel(attachment.lat, attachment.lon)}</small>}
+                </div>
+              ) : null}
+              {editor.attachId === 'create' && (
+                <label className="framings-form__field">{t('common.spot')}
+                  <input name="newSpotName" required pattern=".*\S.*" maxLength={80} defaultValue={editor.name} />
+                </label>
+              )}
+              <div className="framings-form__field">
+                {t('framings.status')}
+                <FramingSelect field="status" label={t('framings.status')} value={editor.status ?? ''}
+                  options={[
+                    { id: '', label: t('framings.none') },
+                    ...shotStatuses.map(id => ({ id, label: t(`framings.${id}`) })),
+                  ]}
+                  onChange={status => onEditorChange({ ...editor, ...framingDetails({ status }) })}
+                />
+              </div>
               {!editor.id ? (
                 <p className="framings-form__meta">
                   {formatFramingWhenLabel(
-                    draftWhen || editor.peakLocal,
+                    editor.peakLocal,
                     appLocale === 'fr',
                   )}
+                  {!civilClockAuthoritative(editor) && ' UTC'}
                   {' · '}
                   {framingViewSummary(editor.view)}
                   {' · '}
@@ -488,7 +611,7 @@ export function FramingsPanel({
                     {t('common.delete')}
                   </button>
                 ) : null}
-                <button type="submit" className="control-panel__primary">
+                <button type="submit" disabled={saving} className="control-panel__primary">
                   {t('common.save')}
                 </button>
               </div>
@@ -498,114 +621,83 @@ export function FramingsPanel({
               <div className="framings-panel__tools">
                 {mode === 'immersive' ? (
                   <>
-                    <button
-                      type="button"
-                      className="my-events-panel__add framings-panel__save"
-                      data-tour-anchor="immersive-save"
-                      disabled={!canSaveCurrent}
-                      title={
-                        canSaveCurrent
-                          ? t('framings.saveCurrent')
-                          : t('framings.saveDisabledTitle')
-                      }
-                      onClick={onRequestSaveCurrent}
-                    >
-                      <SaveIcon /> {t('common.save')}
-                    </button>
-                    {!canSaveCurrent ? (
+                    {activeCapture && (
+                      <div className="framings-current">
+                        <div className="framings-current__heading">
+                          <strong title={activeCapture.name}>{activeCapture.name}</strong>
+                          <button
+                            type="button"
+                            className="framings-current__deselect"
+                            disabled={saving}
+                            onClick={onDeselect}
+                          >
+                            <CompactCloseIcon size={14} />
+                            {t('framings.deselect')}
+                          </button>
+                        </div>
+                        {changed && <small>{t('framings.unsaved')}</small>}
+                      </div>
+                    )}
+                    <div className="framings-current__actions">
+                      {activeCapture && (
+                        <button
+                          type="button"
+                          className="my-events-panel__add framings-current__restore"
+                          title={t('framings.restore')}
+                          aria-label={t('framings.restore')}
+                          disabled={saving || !changed}
+                          onClick={() => onRestore(activeCapture)}
+                        >
+                          <RestoreIcon /> <span>{t('framings.restore')}</span>
+                        </button>
+                      )}
+                      {activeCapture && (
+                        <button
+                          type="button"
+                          className="my-events-panel__add framings-current__update"
+                          title={t('framings.saveChanges')}
+                          aria-label={t('framings.saveChanges')}
+                          disabled={!canSaveCurrent || !changed}
+                          onClick={onUpdateCapture}
+                        >
+                          <SaveIcon /> {t('common.save')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="my-events-panel__add framings-panel__save"
+                        data-tour-anchor="immersive-save"
+                        disabled={!canSaveCurrent}
+                        title={
+                          canSaveCurrent
+                            ? t(activeCapture ? 'framings.saveCopy' : 'framings.saveCurrent')
+                            : t('framings.saveDisabledTitle')
+                        }
+                        onClick={onRequestSaveCurrent}
+                      >
+                        {activeCapture ? t('framings.saveAs') : <><SaveIcon /> {t('common.save')}</>}
+                      </button>
+                    </div>
+                    {!canSaveCurrent && !saving ? (
                       <p className="framings-panel__hint">
                         {t('framings.saveHint')}
                       </p>
                     ) : null}
                   </>
-                ) : (
-                  <div className="framings-panel__filter">
-                    <span id={spotLabelId}>{t('common.spot')}</span>
-                    <div className="moon-preview-select-wrap" ref={spotMenuRef}>
-                      <button
-                        type="button"
-                        className="moon-preview-select-trigger"
-                        aria-labelledby={spotLabelId}
-                        aria-label={t('framings.filterSpot')}
-                        aria-haspopup="listbox"
-                        aria-expanded={spotMenuOpen}
-                        onClick={() => setSpotMenuOpen((value) => !value)}
-                      >
-                        <span>
-                          {filterSpotId === 'all'
-                            ? t('framings.allSpots')
-                            : (spotOptions.find((opt) => opt.id === filterSpotId)
-                                ?.label ?? t('framings.allSpots'))}
-                        </span>
-                        <svg
-                          viewBox="0 0 16 16"
-                          width="12"
-                          height="12"
-                          aria-hidden="true"
-                        >
-                          <path
-                            d="M4 6l4 4 4-4"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      </button>
-                      {spotMenuOpen ? (
-                        <ul
-                          className="moon-preview-select-menu moon-preview-select-menu--down"
-                          role="listbox"
-                          aria-labelledby={spotLabelId}
-                        >
-                          <li role="none">
-                            <button
-                              type="button"
-                              role="option"
-                              aria-selected={filterSpotId === 'all'}
-                              className={
-                                filterSpotId === 'all'
-                                  ? 'moon-preview-select-option moon-preview-select-option--active'
-                                  : 'moon-preview-select-option'
-                              }
-                              onClick={() => {
-                                onFilterSpotIdChange('all')
-                                setSpotMenuOpen(false)
-                              }}
-                            >
-                              {t('framings.allSpots')}
-                            </button>
-                          </li>
-                          {spotOptions.map((opt) => {
-                            const active = opt.id === filterSpotId
-                            return (
-                              <li key={opt.id} role="none">
-                                <button
-                                  type="button"
-                                  role="option"
-                                  aria-selected={active}
-                                  className={
-                                    active
-                                      ? 'moon-preview-select-option moon-preview-select-option--active'
-                                      : 'moon-preview-select-option'
-                                  }
-                                  onClick={() => {
-                                    onFilterSpotIdChange(opt.id)
-                                    setSpotMenuOpen(false)
-                                  }}
-                                >
-                                  {opt.label}
-                                </button>
-                              </li>
-                            )
-                          })}
-                        </ul>
-                      ) : null}
-                    </div>
-                  </div>
-                )}
-
+                ) : null}
+                <div className="library-filter-row">
+                  <FramingSelect field="spot" label={t('framings.filterSpot')} value={filterSpotId}
+                    options={options.map(opt => ({ id: opt.id, label: opt.label + ' (' + opt.count + ')' }))}
+                    onChange={onFilterSpotIdChange}
+                  />
+                <button type="button" className="library-toggle" aria-expanded={expanded}
+                  data-active={filtering} onClick={() => setExpanded(!expanded)}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path d="M3 5h18l-7 8v5l-4 2v-7z" />
+                  </svg>
+                  {t('framings.filters')}{filtering && ' · ' + Object.values(filters).filter(Boolean).length}
+                </button>
+                </div>
                 <div className="framings-panel__display-row">
                   <nav
                     className="framings-panel__display"
@@ -638,6 +730,7 @@ export function FramingsPanel({
                   </nav>
                   <button
                     type="button"
+                    hidden={filters.upcoming && display === 'list'}
                     className="framings-panel__sort"
                     title={
                       listSort === 'newest'
@@ -660,7 +753,30 @@ export function FramingsPanel({
                 </div>
               </div>
 
-              <div className="framings-panel__scroll">
+              <div className="framings-panel__scroll" ref={scrollRef}>
+              {expanded && (
+                <div className="library-filters">
+                  <input type="search" placeholder={t('framings.search')} aria-label={t('framings.search')}
+                    value={filters.query} onChange={e => patch({ query:e.target.value })} />
+                  <FramingSelect field="type" label={t('framings.anyType')} value={filters.type}
+                    options={[
+                      { id: '', label: t('framings.anyType') },
+                      ...(['dslr', 'pano', 'timelapse'] as const).map(id => ({ id, label: framingTypeLabel(id) })),
+                    ]}
+                    onChange={type => patch({ type })}
+                  />
+                  <label className="library-check"><input type="checkbox" checked={filters.upcoming}
+                    onChange={e => { patch({ upcoming:e.target.checked }); onDisplayChange('list') }} />{t('framings.upcoming')}</label>
+                  {filtering && <button className="library-toggle" onClick={() => setFilters(initialFilters)}>{t('framings.reset')}</button>}
+                </div>
+              )}
+              {filtering && !visible.length && <div className="framings-empty">
+                <strong>{t('framings.noMatch')}</strong>
+                <button className="framings-action" onClick={() => setFilters(initialFilters)}>{t('framings.reset')}</button>
+              </div>}
+              {visible.some(row => row.utcFallback) && (
+                <p className="framings-panel__hint">{t('timeline.zoneUnavailable')}</p>
+              )}
               {display === 'calendar' ? (
                 <section
                   className="framings-cal"
@@ -740,20 +856,22 @@ export function FramingsPanel({
                 </section>
               ) : null}
 
-              {display === 'list' ? (
+              {filtering && !visible.length ? null : display === 'list' ? (
                 visible.length === 0 ? (
                   <div className="framings-empty">
-                    <strong>{t('framings.emptyTitle')}</strong>
+                    <strong>{t(seeAll ? 'framings.emptySpot' : 'framings.emptyTitle')}</strong>
                     <p>{emptyMessage}</p>
+                    {seeAll}
                   </div>
                 ) : (
                   groups.map((group) => (
                     <NightSection
-                      key={group.day}
+                      key={group.items[0]?.id}
                       day={group.day}
                       items={group.items}
                       activeId={activeId}
-                      showSpot={mode === 'map'}
+                      showSpot={mode === 'map' || filterSpotId === 'all' || filterSpotId === 'unlinked'}
+                      onPreview={mode === 'map' ? onPreview : undefined}
                       onRestore={onRestore}
                       onEdit={onEdit}
                     />
@@ -764,7 +882,8 @@ export function FramingsPanel({
                   day={calendarGroup.day}
                   items={calendarGroup.items}
                   activeId={activeId}
-                  showSpot={mode === 'map'}
+                  showSpot={mode === 'map' || filterSpotId === 'all' || filterSpotId === 'unlinked'}
+                  onPreview={mode === 'map' ? onPreview : undefined}
                   onRestore={onRestore}
                   onEdit={onEdit}
                 />
@@ -772,6 +891,7 @@ export function FramingsPanel({
                 <div className="framings-empty">
                   <strong>{t('framings.emptyDayTitle')}</strong>
                   <p>{t('framings.emptyDayHint')}</p>
+                  {seeAll}
                 </div>
               )}
               </div>
@@ -788,13 +908,15 @@ function NightSection({
   items,
   activeId,
   showSpot,
+  onPreview,
   onRestore,
   onEdit,
 }: {
   day: string
-  items: PersonalFraming[]
+  items: DisplayFraming[]
   activeId: string | null
   showSpot: boolean
+  onPreview?: (row: PersonalFraming) => void
   onRestore: (framing: PersonalFraming) => void
   onEdit: (framing: PersonalFraming) => void
 }) {
@@ -812,7 +934,8 @@ function NightSection({
       <ul className="framings-list" aria-label={t('framings.listAria')}>
         {items.map((framing) => {
           const active = framing.id === activeId
-          const clock = formatCardClock(framing.peakLocal)
+          const hm = formatCardClock(framing.peakLocal)
+          const clock = hm && framing.utcFallback ? hm + ' UTC' : hm
           const typeLabel = framingTypeBadgeLabel(framing.view)
           return (
             <li
@@ -843,18 +966,26 @@ function NightSection({
                       {Math.round(framing.view.focalMm)} mm
                     </span>
                   </span>
+                  {framing.status && <small className="framings-item__planning">
+                    {t(`framings.${framing.status}`)}
+                  </small>}
                   {showSpot ? (
-                    <small className="framings-item__spot">
+                    <small className="framings-item__spot" title={framing.spotName}>
                       {framing.spotName}
                     </small>
                   ) : null}
                 </span>
                 {clock ? (
-                  <time className="framings-item__clock" dateTime={clock}>
-                    {clock}
+                  <time className="framings-item__clock" dateTime={framing.peakUtc}>
+                    <ClockIcon size={17} />{clock}
                   </time>
                 ) : null}
               </button>
+              <div className="library-row-actions">
+              {onPreview && <button className="framings-item__edit library-preview" type="button"
+                title={t('framings.preview')} aria-label={t('framings.preview')} onClick={() => onPreview(framing)}>
+                <PinIcon />
+              </button>}
               <button
                 type="button"
                 className="framings-item__edit"
@@ -872,6 +1003,7 @@ function NightSection({
               >
                 <SquarePenIcon />
               </button>
+              </div>
             </li>
           )
         })}

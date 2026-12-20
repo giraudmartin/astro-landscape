@@ -4,6 +4,8 @@ import { setWorkerUrl } from 'maplibre-gl'
 import type { Map, MapMouseEvent, Marker, StyleSpecification } from 'maplibre-gl'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import { framingField } from './framingLibrary'
+import type { PersonalFraming } from './personalFramings'
 import type { AddressSearchResult } from './addressSearch'
 import {
   attachImmersiveMapDock,
@@ -179,6 +181,8 @@ type MapCanvasProps = {
   onMySpotsOpenChange: (open: boolean) => void
   framingsOpen: boolean
   onFramingsOpenChange: (open: boolean) => void
+  framingPreview: PersonalFraming | null
+  framingCounts: ReadonlyMap<string, number>
   personalSpots: PersonalSpot[]
   personalSpotFolders: PersonalSpotFolder[]
   selectedPersonalSpotId: string | null
@@ -401,6 +405,8 @@ export function MapCanvas({
   onMySpotsOpenChange,
   framingsOpen,
   onFramingsOpenChange,
+  framingPreview,
+  framingCounts,
   personalSpots,
   personalSpotFolders,
   selectedPersonalSpotId,
@@ -423,6 +429,10 @@ export function MapCanvas({
   dockSky, onMapChange,
 }: MapCanvasProps) {
   const t = useT()
+  const framingCountLabel = useCallback((id: string) => {
+    const n = framingCounts.get(id) ?? 0
+    return n ? t(n === 1 ? 'framings.countOne' : 'framings.countOther', { n }) : ''
+  }, [framingCounts, t])
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<Map | null>(null)
   const markerRef = useRef<Marker | null>(null)
@@ -1610,13 +1620,12 @@ export function MapCanvas({
       personalSpotFolders,
     )
     mapVisibleSpotsRef.current = mapVisible
-    const sync = () => {
+    const sync = (reproject = false) => {
       // Docked: no working pin stands in for the selected / App spot, so every
       // saved spot shows, and a click moves the tripod there (same confirm as a drop).
       renderPersonalSpotMarkers(
         map,
         mapVisible,
-        isDocked ? null : selectedPersonalSpotId,
         (saved) => {
           if (dockedRef.current) {
             const view = getImmersiveView()
@@ -1637,41 +1646,44 @@ export function MapCanvas({
         isDocked ? null : spot,
         personalMarkersRef.current,
         {
+          reproject,
+          framingCountLabel,
           clusterAriaLabel: (count) => t('spots.countAria', { n: count }),
-          activeId: isDocked ? dockActivePersonalSpotId : null,
+          activeId: isDocked ? dockActivePersonalSpotId : selectedPersonalSpotId,
         },
       )
     }
 
-    // Prefer style.load over load: another load handler throwing must not
-    // leave Mes spots without markers (applyPlayheadSky bare-name burn).
+    // Projection and viewport can change after the first render, even without
+    // a zoom. Refresh single pins as well as clusters once the map settles.
+    const refresh = () => sync(true)
     let clusterTimer = 0
     const scheduleCluster = () => {
-      if (mapVisible.length < 2 || clusterTimer) return
+      if (!mapVisible.length || clusterTimer) return
       clusterTimer = window.setTimeout(() => {
         clusterTimer = 0
-        sync()
+        refresh()
       }, 120)
     }
     sync()
-    map.on('load', sync)
-    map.on('style.load', sync)
-    // Re-cluster when screen-space distances change (zoom / pitch / bearing).
-    // Debounce: pitchend storms with large spot lists were layout thrash.
-    map.on('zoomend', scheduleCluster)
-    map.on('pitchend', scheduleCluster)
-    map.on('rotateend', scheduleCluster)
+    map.on('load', refresh)
+    map.on('style.load', refresh)
+    map.once('idle', refresh)
+    map.on('projectiontransition', scheduleCluster)
+    map.on('moveend', scheduleCluster)
+    map.on('resize', scheduleCluster)
 
     return () => {
       if (clusterTimer) window.clearTimeout(clusterTimer)
-      map.off('load', sync)
-      map.off('style.load', sync)
-      map.off('zoomend', scheduleCluster)
-      map.off('pitchend', scheduleCluster)
-      map.off('rotateend', scheduleCluster)
+      map.off('load', refresh)
+      map.off('style.load', refresh)
+      map.off('idle', refresh)
+      map.off('projectiontransition', scheduleCluster)
+      map.off('moveend', scheduleCluster)
+      map.off('resize', scheduleCluster)
     }
-    // lat/lon only — height-only DEM updates must not rebuild clusters.
-  }, [personalSpots, personalSpotFolders, selectedPersonalSpotId, spot?.lat, spot?.lon, t, isDocked, dockActivePersonalSpotId])
+    // A selected destination still needs its marker until the working pin arrives.
+  }, [personalSpots, personalSpotFolders, spot?.lat, spot?.lon, t, isDocked, dockActivePersonalSpotId, selectedPersonalSpotId, framingCountLabel])
 
   useEffect(() => {
     if (!spot) {
@@ -1692,12 +1704,26 @@ export function MapCanvas({
           Math.abs(row.lon - spot.lon) < 1e-6,
       ) ?? null
     ui.setSaved(Boolean(match))
-    ui.setLabel(match?.name ?? null)
+    ui.setLabel(match?.name ?? null, match ? framingCountLabel(match.id) : '')
     // Pending open is owned by openSpotActionsWhenReady (suppress + zoom).
     // Only mirror React-controlled open state here.
     if (markerMenuOpen) ui.open()
     // Ignore heightM-only DEM refreshes — they used to thrash the pin UI on pitch.
-  }, [spot?.lat, spot?.lon, personalSpots, selectedPersonalSpotId, markerMenuOpen])
+  }, [spot?.lat, spot?.lon, personalSpots, selectedPersonalSpotId, markerMenuOpen, framingCountLabel])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || isDocked || !framingPreview) return
+    const { lon, lat, view } = framingPreview
+    const cone = document.createElement('div')
+    cone.className = 'library-cone'
+    cone.style.setProperty('--field', framingField(framingPreview) + 'deg')
+    const marker = new maplibregl.Marker({
+      element: cone, rotation: view.bearingDeg, rotationAlignment: 'map', pitchAlignment: 'map',
+    }).setLngLat([lon,lat]).addTo(map)
+    map.easeTo({ center:[lon,lat], zoom: Math.max(13, map.getZoom()), pitch:0, duration:650 })
+    return () => { marker.remove() }
+  }, [framingPreview, isDocked])
 
   useEffect(() => {
     if (markerMenuOpen) {

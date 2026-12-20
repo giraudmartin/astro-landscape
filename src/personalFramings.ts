@@ -1,4 +1,5 @@
 import { getActiveLocale, intlLocale, t } from './i18n'
+import { civilClockAuthoritative, type TimeZoneEngineStatus } from './timeZone'
 import {
   civilClockFromUtc,
   civilDateFromUtc,
@@ -53,14 +54,25 @@ export type FramingViewSnapshot = {
   timelapse: TimelapsePlan | null
 }
 
-export type PersonalFraming = {
+export const shotStatuses = ['scout', 'planned', 'done'] as const
+export type FramingDetails = {
+  status?: typeof shotStatuses[number]
+}
+
+export function framingDetails(input: Record<string, unknown>): FramingDetails {
+  return {
+    status: shotStatuses.find(value => value === input.status),
+  }
+}
+
+export type PersonalFraming = FramingDetails & {
   id: string
   name: string
   lat: number
   lon: number
   /** Absolute shot time (ISO UTC). */
   peakUtc: string
-  /** Civil wall-clock `YYYY-MM-DDTHH:MM:SS` at observer lon. */
+  /** Cached wall clock. Older versions used longitude instead of legal time. */
   peakLocal: string
   /** YYYY-MM-DD civil calendar date of the shot. */
   localDate: string
@@ -92,6 +104,74 @@ function newId(prefix = 'framing'): string {
 export function formatCivilLocalTimestamp(utcMs: number, lat: number, lon: number): string {
   const place = { lat, lon }
   return `${civilDateFromUtc(utcMs, place)}T${civilClockFromUtc(utcMs, place)}`
+}
+
+/** Keep the actual instant even when a civil clock hour occurs twice. */
+export function framingCaptureTime(utcMs: number, lat: number, lon: number) {
+  const peakLocal = formatCivilLocalTimestamp(utcMs, lat, lon)
+  return { peakUtc: new Date(utcMs).toISOString(), peakLocal, localDate: peakLocal.slice(0, 10) }
+}
+
+/** Display only. Never persist recalculated dates or temporary UTC fallbacks. */
+export function framingForDisplay(row: PersonalFraming, status: TimeZoneEngineStatus) {
+  const ms = Date.parse(row.peakUtc)
+  if (!Number.isFinite(ms)) return { ...row, utcFallback: false }
+  const utcFallback = status !== 'ready' || !civilClockAuthoritative(row)
+  const peakLocal = utcFallback
+    ? new Date(ms).toISOString().slice(0, 19)
+    : formatCivilLocalTimestamp(ms, row.lat, row.lon)
+  return { ...row, peakLocal, localDate: peakLocal.slice(0, 10), utcFallback }
+}
+
+/** Resolve the library for display without rewriting the original capture. */
+export function resolveFramingSpots(
+  framings: PersonalFraming[],
+  spots: readonly { id: string; name: string; lat: number; lon: number }[],
+): PersonalFraming[] {
+  const byId = new Map(spots.map((spot) => [spot.id, spot]))
+  return framings.map((row) => {
+    // A linked spot may have moved. Only match by position for unlinked rows.
+    const spot = byId.get(row.spotId) ?? spots.find(
+      (s) => Math.abs(s.lat - row.lat) < 1e-6 && Math.abs(s.lon - row.lon) < 1e-6,
+    )
+    const spotId = spot?.id ?? framingGeoSpotId(row.lat, row.lon)
+    const spotName = spot?.name ?? row.spotName
+    return spotId === row.spotId && spotName === row.spotName
+      ? row
+      : { ...row, spotId, spotName }
+  })
+}
+
+export function renamePersonalFraming(framings: PersonalFraming[], id: string, name: string) {
+  return framings.map((row) => row.id === id ? { ...row, name: name.trim() || row.name } : row)
+}
+
+export function framingHasChanges(row: PersonalFraming, view: FramingViewSnapshot, utcMs: number) {
+  const saved = row.view
+  const yawDelta = Math.abs(saved.bearingDeg - view.bearingDeg) % 360
+  return Date.parse(row.peakUtc) !== Math.trunc(utcMs) ||
+    Math.min(yawDelta, 360 - yawDelta) > 0.0001 ||
+    Math.abs(saved.pitchDeg - view.pitchDeg) > 0.0001 ||
+    saved.frameMode !== view.frameMode ||
+    saved.focalMm !== view.focalMm ||
+    saved.orientation !== view.orientation ||
+    saved.sensorFormat !== view.sensorFormat ||
+    saved.frameRollDeg !== view.frameRollDeg ||
+    clampEyeHeightM(saved.eyeHeightM) !== clampEyeHeightM(view.eyeHeightM) ||
+    JSON.stringify(saved.panorama) !== JSON.stringify(view.panorama) ||
+    JSON.stringify(saved.timelapse) !== JSON.stringify(view.timelapse)
+}
+
+/** Only replace the composition and instant. Keep the original site and metadata. */
+export function updateFramingCapture(
+  row: PersonalFraming, view: FramingViewSnapshot, utcMs: number, thumbId: string | null,
+): PersonalFraming {
+  return {
+    ...row,
+    ...framingCaptureTime(utcMs, row.lat, row.lon),
+    view: normalizeViewSnapshot(view),
+    thumbId,
+  }
 }
 
 export function framingMonthFromDay(day: string): string {
@@ -212,7 +292,7 @@ export function framingAngleSummary(view: FramingViewSnapshot): string {
   })
 }
 
-export function createPersonalFraming(input: {
+export function createPersonalFraming(input: FramingDetails & {
   name: string
   lat: number
   lon: number
@@ -229,6 +309,7 @@ export function createPersonalFraming(input: {
 }): PersonalFraming {
   const elev = input.heightM
   return {
+    ...framingDetails(input),
     id: newId('framing'),
     name: input.name.trim() || t('framings.unnamed'),
     lat: input.lat,
@@ -271,9 +352,7 @@ export function removePersonalFraming(
   return framings.filter((row) => row.id !== id)
 }
 
-export function sortFramingsByPeak(
-  framings: PersonalFraming[],
-): PersonalFraming[] {
+export function sortFramingsByPeak<T extends PersonalFraming>(framings: T[]): T[] {
   return [...framings].sort((a, b) => {
     const byPeak = a.peakUtc.localeCompare(b.peakUtc)
     if (byPeak !== 0) return byPeak
@@ -281,15 +360,15 @@ export function sortFramingsByPeak(
   })
 }
 
-export type FramingNightGroup = {
+export type FramingNightGroup<T extends PersonalFraming = PersonalFraming> = {
   day: string
-  items: PersonalFraming[]
+  items: T[]
 }
 
-export function groupFramingsByNight(
-  framings: PersonalFraming[],
-): FramingNightGroup[] {
-  const map = new Map<string, PersonalFraming[]>()
+export function groupFramingsByNight<T extends PersonalFraming>(
+  framings: T[],
+): FramingNightGroup<T>[] {
+  const map = new Map<string, T[]>()
   for (const framing of sortFramingsByPeak(framings)) {
     const day = framingNightGroupDay(framing.peakLocal)
     const list = map.get(day)
@@ -483,6 +562,7 @@ function normalizeStoredFraming(value: unknown): PersonalFraming | null {
           pitchDeg: Number(row.pitchDeg) || 0,
         }
   return {
+    ...framingDetails(row),
     id,
     name,
     lat,

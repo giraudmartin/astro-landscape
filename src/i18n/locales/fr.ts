@@ -368,6 +368,7 @@ export const fr = {
     zoomIn: 'Zoomer la carte',
     zoomOut: 'Dézoomer la carte',
     view3d: 'Vue 3D',
+    aurora: { north: 'Arctique', south: 'Antarctique', title: 'Aurores', forecast: 'Prévision NOAA', low: 'Faible', high: 'Forte', loading: 'Chargement…', error: 'Prévision indisponible', stale: 'Actualisation impossible' },
     myLocation: 'Ma position',
     basemap: {
       satellite: 'Satellite',

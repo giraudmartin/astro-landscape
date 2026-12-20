@@ -1,6 +1,7 @@
 import { useRef, useState, type RefObject } from 'react'
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import { MapAddressSearch } from './MapAddressSearch'
+import { AuroraControl } from './AuroraControl'
 import { MapCompass } from './MapCompass'
 import { FramingsToggle } from './FramingsPanel'
 import { MySpotsToggle } from './MySpotsCard'
@@ -182,6 +183,7 @@ export function MapControlsStack({
             </svg>
           </button>
         </div>
+        <AuroraControl mapRef={mapRef} />
         <MapZoomControls mapRef={mapRef} />
       </div>
 

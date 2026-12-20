@@ -366,6 +366,7 @@ export const en = {
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
     view3d: '3D view',
+    aurora: { north: 'Arctic', south: 'Antarctic', title: 'Aurora', forecast: 'NOAA forecast', low: 'Low', high: 'High', loading: 'Loading…', error: 'Forecast unavailable', stale: 'Refresh failed' },
     myLocation: 'My location',
     basemap: {
       satellite: 'Satellite',

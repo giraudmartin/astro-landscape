@@ -25,6 +25,9 @@ export default defineConfig({
     },
   },
   plugins: [react(), mapterhornProxyPlugin()],
+  build: {
+    rolldownOptions: { input: { main: resolve(rootDir, 'index.html'), aurores: resolve(rootDir, 'aurores.html') } },
+  },
   server: {
     port: 5180,
     strictPort: true,

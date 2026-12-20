@@ -1,0 +1,30 @@
+.aurora-control {position:relative}
+.aurora-control > button {
+  box-sizing:content-box;
+  background:rgba(14,16,22,.86);
+  border:1px solid var(--ui-border);
+  border-radius:50%;
+  box-shadow:var(--ui-shadow);
+}
+.aurora-control > button[aria-pressed=true] {color:#81ffcb;border-color:#81ffcb88}
+.aurora-legend {
+  position:absolute;right:calc(100% + 10px);top:0;
+  display:grid;gap:5px;width:max-content;padding:11px 14px;
+  font-size:12px;color:#d9dde7;background:rgba(14,16,22,.9);
+  border:1px solid var(--ui-border);border-radius:14px;
+  pointer-events:none;font-variant-numeric:tabular-nums;
+}
+.aurora-legend div {display:flex;align-items:center;gap:8px;font-size:11px}
+.aurora-legend i {flex:1;height:5px;border-radius:4px;background:linear-gradient(90deg,#26ff9c40,#72ff80,#f5ff50,#ff4200)}
+.aurora-legend button {
+  flex:1;pointer-events:auto;color:#a6f6d5;font:inherit;cursor:pointer;
+  background:#91ffce12;border:1px solid #91ffce42;border-radius:8px;
+  padding:7px 4px;
+}
+.aurora-legend button:hover {background:#91ffce30}
+@media (max-width: 640px) and (min-height: 580px) {
+  .aurora-legend {top:auto;bottom:calc(100% + 50px)}
+}
+@media (max-height: 530px) {
+  .aurora-legend {top:auto;bottom:0}
+}

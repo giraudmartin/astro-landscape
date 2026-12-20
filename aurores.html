@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg"><title>Aurores boréales · Astro Landscape</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#040918;color:white;font:14px system-ui;--mint:#96ffda}
+canvas{position:fixed;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
+header,footer{position:fixed;left:4%;right:4%;display:flex;align-items:center;justify-content:space-between}
+header{top:5%;text-shadow:0 2px 10px #020613}
+small{font:600 11px monospace;letter-spacing:.19em;color:var(--mint)}
+h1{font-size:clamp(22px,3vw,38px);font-weight:450;letter-spacing:-.04em;margin:4px 0}
+nav{display:flex;gap:8px}
+button,section{background:#07141edb;border:1px solid #ffffff30;color:white;backdrop-filter:blur(16px);border-radius:20px}
+button{cursor:pointer;min-height:44px;min-width:44px;font:inherit;border-radius:30px}
+button[aria-pressed=true],button:hover,button[aria-expanded=true]{background:#205048}
+svg{width:20px;vertical-align:middle;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
+footer{bottom:4%;justify-content:center;gap:12px}
+section{padding:18px 22px}
+#activity{width:min(560px,100%);display:grid;grid-template-columns:110px 1fr;align-items:center;gap:16px}
+strong{font-size:26px;font-weight:500;display:block}
+#state{color:var(--mint);font-size:12px}
+input{accent-color:var(--mint);cursor:pointer;margin:0;width:100%;height:30px}
+#kp{appearance:none;background:linear-gradient(90deg,#6199cb,#64fbc5,#ffcf89,#ff729b) center/100% 4px no-repeat}
+#ticks{display:flex;justify-content:space-between;padding:0 4px;color:#bfced5;font:12px monospace}
+#settings{padding:0 18px;height:56px}
+#panel{position:fixed;right:4%;bottom:calc(4% + 106px);width:min(330px,92%);max-height:calc(92dvh - 110px);overflow:auto}
+label{display:flex;align-items:center;justify-content:space-between;min-height:44px}
+label input{width:44%}
+input[type=color]{width:54px;background:none;border:none}
+p{font-size:12px;line-height:1.5;color:#b8cbd3}
+#reset{width:100%}
+body.clean :is(header div,nav button:not(#hide),footer,#panel){display:none}
+body.clean header{justify-content:end;opacity:.35}
+@media(max-width:640px){footer{flex-direction:column-reverse;gap:8px}#activity{padding:12px;grid-template-columns:82px 1fr;gap:5px}#settings{height:44px}#panel{bottom:calc(4% + 138px);max-height:calc(92dvh - 144px)}nav{gap:3px}small{font-size:9px}}
+
+#map{position:fixed;top:calc(5% + 82px);left:4%;display:flex;align-items:center;gap:12px;padding:8px 14px 8px 6px;border-radius:16px;pointer-events:none}
+#map svg{width:96px;stroke:none}
+#map div{display:grid;gap:5px;font-size:12px}
+#position{font-size:15px;color:var(--mint)}
+#activity{padding:10px 20px;row-gap:2px}
+#latitude{width:100%}
+#actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+#actions button{height:44px;padding:0 12px}
+#panel{bottom:calc(4% + 132px);max-height:calc(92dvh - 138px)}
+body.clean #map{display:none}
+@media(max-width:850px){
+footer{flex-direction:column-reverse;gap:6px}
+#activity{padding:8px 14px;grid-template-columns:94px 1fr}
+#panel{bottom:calc(4% + 168px);max-height:calc(92dvh - 174px)}
+#map{top:calc(5% + 60px)}
+#map svg{width:74px}
+}
+@media(max-height:520px){#map{display:none}header{top:2%}footer{bottom:1%}}
+
+#source{display:flex;gap:6px;margin-bottom:8px}
+#source button{flex:1}
+#status{display:block;color:#b9d1da;font-size:12px;margin:6px 0 16px}
+#activity{row-gap:0;padding-block:6px}
+#panel{bottom:calc(4% + 158px);max-height:calc(92dvh - 166px)}
+#mlt{width:100%}
+#map div{gap:3px}
+#map svg{width:102px}
+#value{font-size:21px}
+@media(max-width:850px){#panel{bottom:calc(4% + 206px);max-height:calc(92dvh - 210px)}#map svg{width:78px}}
+@media(max-height:500px){#panel{bottom:4%;max-height:92dvh}#panel:not([hidden]){right:1%;width:70%}#panel:not([hidden]) #close{display:block}}
+#close{display:none}
+</style>
+<canvas></canvas>
+<header><div><small>ASTRO LANDSCAPE</small><h1>Aurores boréales</h1></div>
+<nav>
+<button id="pause" aria-label="Pause">❚❚</button>
+<button id="save" aria-label="Enregistrer une photo"><svg viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+<button id="hide" aria-label="Masquer ou afficher les commandes"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+</nav></header>
+<section id="map">
+<svg viewBox="-54 -54 108 108" aria-label="Ovale vu du pôle, minuit en bas, observateur en blanc">
+<g stroke="#ffffff38" stroke-width=".7"><circle r="50"/><circle r="30"/><circle r="10"/><path d="M0 -50V50M-50 0H50"/></g>
+<image id="field" x="-55.1375" y="-55.1375" width="110.275" height="110.275"/>
+<path id="ring" fill="#6affba66" fill-rule="evenodd" stroke="#96ffda" stroke-width=".75"/>
+<circle r="1.6" fill="#95b5ce"/><circle id="observer" r="3" stroke="#081927" fill="white"/>
+</svg>
+<div><small id="mode">MODE MANUEL</small><span id="dip"></span><b id="position"></b><span id="bounds"></span><span id="view"></span></div>
+</section>
+<footer>
+<section id="activity"><div><strong id="value"></strong><span id="state"></span></div>
+<div><input aria-label="Indice Kp" type="range" min="0" max="9" value="6" id="kp"><div id="ticks"></div></div>
+<div><b id="latText"></b><br><span style="font-size:11px;color:#bfced5">Géomagnétique</span></div>
+<input aria-label="Latitude géomagnétique nord" type="range" min="40" max="85" step=".5" value="53" id="latitude">
+<b id="clock"></b><input type="range" min="0" max="23.75" step=".25" value="0" id="mlt" aria-label="Heure magnétique locale"></section>
+<div id="actions"><button id="aim" aria-pressed="false">Suivre l’ovale</button><button id="zenith">Zénith</button>
+<button id="settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg> Réglages</button></div>
+</footer>
+<section id="panel" hidden>
+<button id="close">Fermer</button>
+<div id="source"><button id="manual" aria-pressed="true">Kp manuel</button><button id="noaa" aria-pressed="false">OVATION ↻</button></div>
+<span id="status" role="status">OVATION charge la dernière prévision NOAA.</span>
+<small>CHAMP MAGNÉTIQUE</small>
+<label>Inclinaison dipolaire<input id="tilt" type="checkbox" checked></label>
+<p>MLT désigne l’heure magnétique locale. Avec OVATION, ce curseur déplace le point de vue à heure UTC fixe. Minuit est en bas de la carte, midi en haut. Le ciel reste nocturne pour comparer les rideaux à toute heure.</p>
+<div id="geometry"><small>GÉOMÉTRIE DE L’OVALE</small>
+<label>Largeur <output id="widthText"></output><input id="width" type="range" min=".5" max="1.5" step=".05" value="1"></label>
+<label>Ellipticité<input id="shape" type="range" min="0" max=".35" step=".01" value=".12"></label>
+<p>Le point blanc représente votre position. La bande verte indique la zone d’activité possible. Le bord équatorial suit la moyenne NOAA (66° − 2° × Kp). Largeur et forme sont illustratives.</p></div>
+<small>RIDEAUX LUMINEUX</small>
+<label>Bord inférieur<input id="edge" type="color" value="#ff58ad"></label>
+<label>Corps<input id="core" type="color" value="#26ff91"></label>
+<label>Haute altitude<input id="top" type="color" value="#bd488c"></label>
+<label>Vitesse<input id="speed" type="range" min=".1" max="5" step=".1" value="1"></label>
+<label>Exposition<input id="light" type="range" min=".2" max="3" step=".05" value="1"></label>
+<label>Clarté du ciel<input id="clarity" type="range" min="0" max="1" step=".01" value=".95"></label>
+<label>Reflets<input id="water" type="range" min="0" max="1" step=".01" value=".65"></label>
+<p>Le suivi recentre la vue sur la zone aurorale. Glissez pour reprendre la main, tourner à 360° et lever les yeux. Le cap est magnétique. Le Kp représente l’activité géomagnétique mondiale. Son effet sur cette scène nordique est illustratif et ne prédit pas la visibilité locale.</p>
+<button id="reset">Réinitialiser la scène</button>
+</section>
+<script type="module" src="/src/aurores.ts"></script>
+</html>

@@ -8,6 +8,7 @@ import { availableTerrainQualities } from './deviceGuard'
 
 type ViewfinderQualityControlProps = {
   quality: TerrainQuality
+  notice?: string
   onQualityChange: (quality: TerrainQuality) => void
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -29,6 +30,7 @@ const DEFAULT_FLOAT_POS = { x: 24, y: 72 }
  */
 export function ViewfinderQualityControl({
   quality,
+  notice,
   onQualityChange,
   open: openProp,
   onOpenChange,
@@ -56,6 +58,7 @@ export function ViewfinderQualityControl({
         {t('viewfinder.quality.section')}
       </h3>
       <div className="vf-sky-panel__section-body">
+        {notice && <p className="vf-sky-panel__hint" role="status">{notice}</p>}
         <div
           className="vf-quality-menu__options"
           role="radiogroup"

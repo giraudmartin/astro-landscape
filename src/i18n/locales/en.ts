@@ -784,6 +784,7 @@ export const en = {
       domeLoading: 'Loading light pollution dome…',
       haloComputing: 'Computing light dome · {pct}%',
       qualityCap: {
+        temporary: 'Quality temporarily limited to {quality}. Select a level to remove this limit.',
         software: 'Software graphics rendering detected. {quality} quality for this session.',
         memory: 'Limited device memory. {quality} quality for this session.',
         contextLost: 'The 3D view was interrupted. {quality} quality until you pick again.',

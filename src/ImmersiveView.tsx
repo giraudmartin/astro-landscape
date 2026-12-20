@@ -795,6 +795,12 @@ export function ImmersiveView({
     [requestedTerrainQuality, sceneAttempt],
   )
   const terrainQuality = sessionQuality.quality
+  const temporaryCap = sessionQuality.reason === 'crash' || sessionQuality.reason === 'contextLost'
+  const qualityNotice = sessionQuality.reason
+    ? t(`immersive.terrain.qualityCap.${temporaryCap ? 'temporary' : sessionQuality.reason}`, {
+        quality: t(`terrainQuality.level.${terrainQuality}`),
+      })
+    : undefined
   /** Re-evaluates the crash-watchdog mark (scene shown / parked). */
   const sceneAliveRef = useRef<() => void>(() => {})
   const sessionMaxPixelRatioRef = useRef(sessionQuality.maxPixelRatio)
@@ -5000,6 +5006,20 @@ export function ImmersiveView({
       apply(...args)
     }
   const sceneLookProps = {
+    quality: {
+      value: terrainQuality,
+      notice: qualityNotice,
+      onChange: (next: TerrainQuality) => {
+        patchAppSettings({
+          immersive: { terrainQuality: next, terrainQualityChosen: true },
+        })
+        emitTerrainQualityChange(next)
+        // Choosing the saved level clears the cap without changing the prop.
+        if (temporaryCap && next === requestedTerrainQuality) {
+          setSceneAttempt(n => n + 1)
+        }
+      },
+    },
     landscape: {
       brightness: groundNightBrightness,
       contrast: groundNightContrast,
@@ -5735,18 +5755,6 @@ export function ImmersiveView({
             <ViewfinderSceneSettingsControl
               iconOnly
               flatTerrain={flatTerrain}
-              quality={{
-                value: requestedTerrainQuality,
-                onChange: (next) => {
-                  patchAppSettings({
-                    immersive: {
-                      terrainQuality: next,
-                      terrainQualityChosen: true,
-                    },
-                  })
-                  emitTerrainQualityChange(next)
-                },
-              }}
               {...sceneLookProps}
             />
           </>
@@ -5779,18 +5787,6 @@ export function ImmersiveView({
             />
             <ViewfinderSceneSettingsControl
               flatTerrain={flatTerrain}
-              quality={{
-                value: requestedTerrainQuality,
-                onChange: (next) => {
-                  patchAppSettings({
-                    immersive: {
-                      terrainQuality: next,
-                      terrainQualityChosen: true,
-                    },
-                  })
-                  emitTerrainQualityChange(next)
-                },
-              }}
               {...sceneLookProps}
             />
           </div>

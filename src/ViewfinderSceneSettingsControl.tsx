@@ -41,6 +41,7 @@ type ViewfinderSceneSettingsControlProps = {
   flatTerrain?: boolean
   quality: {
     value: TerrainQuality
+    notice?: string
     onChange: (quality: TerrainQuality) => void
   }
   landscape: {
@@ -319,6 +320,7 @@ export function ViewfinderSceneSettingsControl({
         {!flatTerrain ? (
           <ViewfinderQualityControl
             quality={quality.value}
+            notice={quality.notice}
             onQualityChange={quality.onChange}
             open={panel === 'quality'}
             embed

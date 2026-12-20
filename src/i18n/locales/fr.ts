@@ -791,6 +791,7 @@ export const fr = {
       domeLoading: 'Chargement du dôme de PL…',
       haloComputing: 'Calcul du dôme de PL · {pct} %',
       qualityCap: {
+        temporary: 'Qualité temporairement limitée à « {quality} ». Sélectionnez un niveau pour lever cette limite.',
         software: 'Rendu graphique logiciel détecté. Qualité {quality} pour cette session.',
         memory: 'Mémoire de l’appareil limitée. Qualité {quality} pour cette session.',
         contextLost: 'Le rendu 3D a été interrompu. Qualité {quality} jusqu’à votre prochain choix.',

@@ -11,6 +11,7 @@ import {
   framingHasChanges,
   updateFramingCapture,
   framingGeoSpotId,
+  framingPanelSpot,
   renamePersonalFraming,
   resolveFramingSpots,
   suggestFramingName,
@@ -36,6 +37,21 @@ describe('framing library', () => {
     peakUtc: '2026-12-11T22:40:47.123Z', peakLocal: '2026-12-11T22:40:47',
     localDate: '2026-12-11', spotId: spot.id, spotName: 'Ancien nom',
     note: 'Repérage', source: 'migrated', thumbId: 'thumb', view,
+  })
+
+  it('keeps both linked shots visible when the tripod also has an unrelated shot', () => {
+    const position = { lat: 28.7611, lon: -17.8673 }
+    const place = { id: framingGeoSpotId(position.lat, position.lon), name: 'GPS' }
+    const rows = resolveFramingSpots([
+      { ...row, ...position },
+      { ...row, id: 'pano', name: 'Pano' },
+      { ...row, ...position, id: 'other', spotId: place.id },
+    ], [spot])
+    const current = framingPanelSpot(place, position, rows[0])
+    expect(current).toEqual({ id: spot.id, name: spot.name })
+    expect(filterLibrary(rows, current!.id, initialFilters, 0)).toEqual(rows.slice(0, 2))
+    expect(framingPanelSpot(place, position, undefined)).toBe(place)
+    expect(framingPanelSpot(place, position, rows[1])).toBe(place)
   })
 
   it('renames only the requested row and preserves its entire capture', () => {

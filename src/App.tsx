@@ -79,6 +79,7 @@ import {
   updateFramingCapture,
   framingCoordsLabel,
   framingGeoSpotId,
+  framingPanelSpot,
   framingNightGroupDay,
   framingMonthFromDay,
   loadPersonalFramings,
@@ -1168,18 +1169,19 @@ export default function App() {
     return saved ?? { id: framingGeoSpotId(lat, lon), name: framingCoordsLabel(lat, lon) }
   }, [personalSpots, selectedPersonalSpotId])
 
+  const selectedCapture = immersive && framingsOpen
+    ? libraryFramings.find(row => row.id === activeFramingId)
+    : undefined
   const currentFramingSpot = useMemo(() => {
     const pos = framingPosition ?? spot
-    return pos ? framingPlaceAt(pos.lat, pos.lon) : null
-  }, [spot, framingPosition, framingPlaceAt])
+    return pos ? framingPanelSpot(framingPlaceAt(pos.lat, pos.lon), pos, selectedCapture) : null
+  }, [spot, framingPosition, framingPlaceAt, selectedCapture])
 
   const canSaveFraming =
     mode === 'ground' && currentFramingSpot != null && immersiveCanSaveFraming
 
-  const activeCapture = immersive && framingsOpen
-    ? libraryFramings.find(row => row.id === activeFramingId &&
-        (row.spotId === currentFramingSpot?.id ||
-          framingGeoSpotId(row.lat, row.lon) === currentFramingSpot?.id))
+  const activeCapture = selectedCapture && selectedCapture.spotId === currentFramingSpot?.id
+    ? selectedCapture
     : undefined
 
   // Camera changes live outside React. Sample only while the editing controls are visible.

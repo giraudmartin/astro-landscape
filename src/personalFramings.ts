@@ -142,6 +142,17 @@ export function resolveFramingSpots(
   })
 }
 
+/** The library follows the active capture's attachment while the tripod is at the capture. */
+export function framingPanelSpot(
+  place: { id: string; name: string } | null,
+  position: { lat: number; lon: number } | null,
+  active: PersonalFraming | undefined,
+) {
+  if (!active || !position || active.spotId.startsWith('geo:')) return place
+  if (framingGeoSpotId(position.lat, position.lon) !== framingGeoSpotId(active.lat, active.lon)) return place
+  return { id: active.spotId, name: active.spotName }
+}
+
 export function renamePersonalFraming(framings: PersonalFraming[], id: string, name: string) {
   return framings.map((row) => row.id === id ? { ...row, name: name.trim() || row.name } : row)
 }

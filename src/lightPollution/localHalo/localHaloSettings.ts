@@ -82,3 +82,8 @@ export function localHaloNight(sunAltDeg: number): number {
   const t = Math.min(1, Math.max(0, (1.5 - sunAltDeg) / 11.5))
   return t * t * (3 - 2 * t)
 }
+
+/** Display gain for artificial glow and clouds. Keep stellar extinction independent. */
+export function nightGlowGain(nakedEye: boolean, night: number): number {
+  return nakedEye ? 1 - 0.6 * night : 1
+}

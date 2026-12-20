@@ -253,7 +253,7 @@ import {
   type LocalHaloTuning,
 } from './lightPollution/localHalo/localHaloPass'
 import { ENU_M_PER_DEG } from './lightPollution/localHalo/haloFieldCore'
-import { localHaloNight } from './lightPollution/localHalo/localHaloSettings'
+import { localHaloNight, nightGlowGain } from './lightPollution/localHalo/localHaloSettings'
 import {
   formatLocalHaloProbe,
   probeLocalHalo,
@@ -1972,6 +1972,7 @@ export function ImmersiveView({
         groundView: c.viirsGround,
         groundAlpha: c.viirsOpacity,
         night: localHaloNight(latestSunAltDeg),
+        nakedEye: skyTogglesRef.current.nakedEye,
       }
     }
     const localHaloTerrainFrame = (): {
@@ -4194,6 +4195,7 @@ export function ImmersiveView({
       // LP uniforms every frame (slider + site) — don't wait for applySky.
       const lpMat = sky.lightPollutionMaterial
       lpMat.uniforms.uLightPollution.value = clampLightPollutionAmount(lpAmt)
+        * nightGlowGain(skyToggles.nakedEye, localHaloNight(latestSunAltDeg))
       lpMat.uniforms.uLpBortle.value = lpBortle
       lpMat.uniforms.uLpIntensity.value = lightPollutionPeakIntensityRef.current
       lpMat.uniforms.uLpMean.value = lightPollutionMeanRef.current

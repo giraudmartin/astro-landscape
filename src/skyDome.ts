@@ -7,6 +7,7 @@ import {
   Vector,
 } from 'astronomy-engine'
 import { EARTH_RADIUS_M } from './globeConstants'
+import { localHaloNight, nightGlowGain } from './lightPollution/localHalo/localHaloSettings'
 import {
   clampAirglowAmount,
   clampAirglowHue,
@@ -986,7 +987,7 @@ export function updateAstroSkyDome(
   lpMat.uniforms.uEyeElevM.value = Math.max(0, input.eyeElevationMslM)
   lpMat.uniforms.uLightPollution.value = clampLightPollutionAmount(
     input.lightPollutionAmount ?? 0,
-  )
+  ) * nightGlowGain(!!input.nakedEye, localHaloNight(input.sunAltitudeDeg))
   const lpBortle =
     typeof input.lightPollutionBortleFactor === 'number' &&
     Number.isFinite(input.lightPollutionBortleFactor)

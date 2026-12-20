@@ -6,6 +6,8 @@ import {
   LP_IMMERSIVE_GLOW_GAIN,
   LP_PROFILE_TEX_WIDTH,
   setLightPollutionProfile,
+  sunDirectionFromAltAz,
+  updateAstroSkyDome,
 } from '../skyDome'
 
 function disposeSky(sky: ReturnType<typeof createAstroSkyDome>): void {
@@ -40,6 +42,24 @@ describe('invertStereographicSt', () => {
 })
 
 describe('LP shader wiring — post-frame fullscreen overlay', () => {
+  it('dims artificial glow only at night in naked-eye mode and restores the slider', () => {
+    const sky = createAstroSkyDome()
+    const amount = (sunAltitudeDeg: number, nakedEye: boolean) => {
+      updateAstroSkyDome(sky, {
+        sunAltitudeDeg,
+        sunDirection: sunDirectionFromAltAz(sunAltitudeDeg, 0),
+        eyeElevationMslM: 0,
+        lightPollutionAmount: 0.75,
+        nakedEye,
+      })
+      return sky.lightPollutionMaterial.uniforms.uLightPollution.value
+    }
+    expect(amount(20, true)).toBeCloseTo(0.75)
+    expect(amount(-18, true)).toBeCloseTo(0.3)
+    expect(amount(-18, false)).toBeCloseTo(0.75)
+    disposeSky(sky)
+  })
+
   it('uses clip-space quad + screen-ray, not sphere vDir', () => {
     const sky = createAstroSkyDome()
     const frag = sky.lightPollutionMaterial.fragmentShader

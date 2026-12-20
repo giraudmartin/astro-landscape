@@ -13,8 +13,9 @@
  */
 
 /** Bump when the composite shader changes so ImmersiveView remounts the pass. */
-export const LOCAL_HALO_PASS_REV = 60
+export const LOCAL_HALO_PASS_REV = 61
 import * as THREE from 'three'
+import { nightGlowGain } from './localHaloSettings'
 import { EARTH_RADIUS_M } from '../../globeConstants'
 import { stelModeUniform } from '../../stelProjector'
 import type { ViewfinderWeather } from '../../viewfinderWeather'
@@ -40,6 +41,7 @@ export function viirsDiagnosticT(radiance: number): number {
 }
 
 export type LocalHaloTuning = {
+  nakedEye?: boolean
   enabled: boolean
   /** 0…2.5 (prototype slider / 100). */
   intensity: number
@@ -135,6 +137,7 @@ uniform vec3 uBoxSizeKm;
 uniform float uRefAltKm;
 
 uniform float uPower;
+uniform float uGlowGain;
 /** 1 when local-halo toggle is on — gates AIR glow only (not cloud city fill). */
 #ifdef CLOUDS_WITHOUT_HALO
 #define uHaloAir 0.0
@@ -699,6 +702,8 @@ void main() {
   fragColor = vec4(glow, trans);
 #else
   vec3 sceneDisplay = texture(uScene, vUv).rgb;
+  // Apply once after upsampling, preserving cloud occlusion and terrain detail.
+  glow *= uGlowGain;
   vec3 col = sceneDisplay;
   if (trans < 1.0 || any(greaterThan(glow, vec3(0.0)))) {
     // The backdrop already has its display look. Recover the equivalent input
@@ -878,6 +883,7 @@ export function createLocalHaloPass(): LocalHaloPass {
     uBoxSizeKm: { value: new THREE.Vector3(1, 1, 1) },
     uRefAltKm: { value: 1.03 },
     uPower: { value: 0 },
+    uGlowGain: { value: 1 },
     uHaloAir: { value: 0 },
     uVertical: { value: 1.4 },
     uHaze: { value: 0.45 },
@@ -1118,6 +1124,8 @@ export function createLocalHaloPass(): LocalHaloPass {
     }
 
     const night01 = Math.min(1, Math.max(0, t.night))
+    // Volume radiance is linear before the 1/2.2 display curve.
+    uniforms.uGlowGain.value = nightGlowGain(!!t.nakedEye, night01) ** 2.2
     const haloOn = Boolean(current) && t.enabled && night01 > 0.001
     uniforms.uPower.value = haloOn ? t.intensity : 0
     uniforms.uHaloAir.value = haloOn && t.intensity > 0 ? night01 : 0

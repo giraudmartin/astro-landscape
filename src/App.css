@@ -14415,7 +14415,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   .vf-capture-capsule.is-compact .vf-capture-capsule__bar--pill {
     box-sizing: border-box;
     position: relative;
-    display: inline-flex;
+    display: flex;
     align-items: center;
     justify-content: center;
     width: 100%;

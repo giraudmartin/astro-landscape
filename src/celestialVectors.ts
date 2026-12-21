@@ -258,10 +258,10 @@ export const STAR_FRAGMENT_GLSL = /* glsl */ `
         gl_FragColor = vec4(vColor * energy, energy);
 `
 
-function createHygStarPoints(
+export function starPointGeometry(
   catalog: readonly HygBrightStar[],
   radius: number,
-): { points: THREE.Points; dispose: () => void } {
+) {
   const count = catalog.length
   const positions = new Float32Array(count * 3)
   const sizes = new Float32Array(count)
@@ -293,7 +293,14 @@ function createHygStarPoints(
   geometry.setAttribute('aHalo', new THREE.BufferAttribute(halos, 1))
   geometry.setAttribute('aMag', new THREE.BufferAttribute(mags, 1))
   geometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 3))
+  return geometry
+}
 
+function createHygStarPoints(
+  catalog: readonly HygBrightStar[],
+  radius: number,
+): { points: THREE.Points; dispose: () => void } {
+  const geometry = starPointGeometry(catalog, radius)
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -317,6 +324,7 @@ function createHygStarPoints(
       // Diffuse max-glow needs a wide sprite; energy stays soft (no white pâté).
       uMaxPointSize: { value: 72 },
       uMagLimit: { value: 6.5 },
+      uEclipseSky: { value: 0 },
       // FOV adaptation (Stellarium lnfovFactor): grows as FOV shrinks.
       uZoomBoost: { value: 1 },
       uEyeCore: { value: 0 },
@@ -345,6 +353,7 @@ function createHygStarPoints(
       uniform float uMaxPointSize;
       ${MOON_CONTRAST_GLSL}
       uniform float uMagLimit;
+      uniform float uEclipseSky;
       uniform float uZoomBoost;
       uniform float uEyeCore;
       uniform float uGlow;
@@ -352,7 +361,14 @@ function createHygStarPoints(
       varying float vBrightness;
       varying float vHalo;
       void main() {
-        float reveal = smoothstep(uMagLimit + 0.7, uMagLimit - 0.25, aMag);
+        float reveal = 1.0 - smoothstep(uMagLimit - 0.25, uMagLimit + 0.7, aMag);
+        if (uEclipseSky > 0.0) {
+          // Bright horizon and short dark adaptation during totality.
+          float altitude = normalize(mat3(modelMatrix) * position).y;
+          float limit = mix(-4.5, 3.5, uEclipseSky) - 2.8 * exp(-max(altitude,0.0)*5.0);
+          reveal *= smoothstep(0.0, .13, altitude) * (1.0 - smoothstep(limit - 1.4, limit, aMag));
+          reveal *= 1.0 - .78 * smoothstep(0., 3.5, aMag);
+        }
         vColor = aColor;
         vBrightness = aBrightness * reveal * moonContrast(0.18 + 0.35 * smoothstep(0.0, 6.0, aMag));
         if (vBrightness < 0.03) {
@@ -371,6 +387,7 @@ function createHygStarPoints(
         #endif
         // Wide sprite only for bloom room (PSF stays soft & dim in the fringe).
         ${STAR_POINT_SIZE_GLSL}
+        if (uEclipseSky > 0.0) vHalo *= reveal;
       }
     `,
     fragmentShader: /* glsl */ `

@@ -232,6 +232,7 @@ export function createAstroSkyDome(): AstroSkyDome {
     uniforms: {
       uStelMode: stelModeUniform,
       uSunDir: { value: new THREE.Vector3(0.2, 0.6, 0.8) },
+      uSolarLight: { value: 1 },
       uSunAltitude: { value: 45 },
       uExposure: { value: 0.55 },
       uEyeElevM: { value: 0 },
@@ -274,6 +275,7 @@ export function createAstroSkyDome(): AstroSkyDome {
         varying float vIsPerspective;
       #endif
       uniform vec3 uSunDir;
+      uniform float uSolarLight;
       uniform float uSunAltitude;
       uniform float uExposure;
       uniform float uEyeElevM;
@@ -519,6 +521,14 @@ export function createAstroSkyDome(): AstroSkyDome {
           mapped = mix(mapped, vec3(dot(mapped, luma)), uEyeAdaptation * 0.42)
             * (1.0 - 0.21 * uEyeAdaptation);
           airglowRgb = mix(airglowRgb, vec3(dot(airglowRgb, luma)), uEyeAdaptation * 0.56);
+        }
+        if (uSolarLight < 1.0) {
+          // Skylight from outside the umbra leaves a warm band on the horizon.
+          float horizon = exp(-elevN * 10.0);
+          vec3 twilight = mix(vec3(.037,.079,.17), vec3(.14,.23,.36), exp(-elevN*3.0));
+          twilight = mix(twilight, vec3(.86,.43,.22), horizon * .85);
+          vec3 tint = mix(vec3(.34,.59,.94), vec3(1.), uSolarLight);
+          mapped = mix(twilight, mapped * tint, pow(uSolarLight,.39));
         }
         float atmo = clamp(uAtmosphere, 0.0, 1.0);
 
@@ -894,6 +904,7 @@ export function setLightPollutionProfile(
 export function updateAstroSkyDome(
   sky: AstroSkyDome,
   input: {
+    solarLight?: number
     sunAltitudeDeg: number
     sunDirection: THREE.Vector3
     /** Eye height above mean sea level (m) — drives geometric horizon dip. */
@@ -939,6 +950,7 @@ export function updateAstroSkyDome(
   ;(sky.material.uniforms.uSunDir.value as THREE.Vector3).copy(
     input.sunDirection,
   )
+  sky.material.uniforms.uSolarLight.value = input.solarLight ?? 1
   sky.material.uniforms.uSunAltitude.value = input.sunAltitudeDeg
   sky.material.uniforms.uExposure.value = palette.exposure
   sky.material.uniforms.uEyeElevM.value = Math.max(0, input.eyeElevationMslM)

@@ -3,6 +3,7 @@
  * Ported from Photo Sightline `moonTrajectoryPreview.ts` (sampling only).
  */
 import {
+  AngleBetween,
   Atmosphere,
   Body,
   Equator,
@@ -24,6 +25,8 @@ export type SkySample = {
   datetimeUtc: string
   azimuthDeg: number
   altitudeApparentDeg: number
+  sunRadiusDeg: number
+  separationDeg: number
   angularDiameterDeg: number
   /** Apparent solar altitude (deg) at the same instant — drives sky lighting. */
   sunAltitudeDeg: number
@@ -80,6 +83,8 @@ function sampleAt(
       elevationMeters,
     ),
     angularDiameterDeg: angularDiameterDegFromDistanceKm(distanceKm),
+    sunRadiusDeg: RAD2DEG * Math.asin(695700 / (sunEq.dist * KM_PER_AU)),
+    separationDeg: AngleBetween(equator.vec, sunEq.vec),
     sunAltitudeDeg: apparentAltitudeDeg(sunHoriz.altitude, elevationMeters),
     sunAzimuthDeg: sunHoriz.azimuth,
     illuminationFraction: Math.min(1, Math.max(0, illum.phase_fraction)),

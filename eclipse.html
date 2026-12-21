@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Éclipse solaire · Étude Three.js</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#060a13;color:white;font:14px system-ui;overflow:hidden}
+canvas{position:fixed;inset:0;z-index:-1}
+header,footer{position:fixed;left:50%;transform:translateX(-50%);width:min(640px,94vw);display:flex;gap:8px;align-items:center}
+header{top:4vh;justify-content:center}
+footer{bottom:4vh;background:#080e1ded;border:1px solid #ffffff24;border-radius:20px;padding:18px;flex-wrap:wrap}
+button{cursor:pointer;background:#101729d9;color:white;font:inherit;border:1px solid #ffffff30;padding:10px 15px;border-radius:30px}
+button:hover{border-color:white}
+button[aria-pressed=true],#play{background:#ffdfab;color:#121722}
+input{width:100%;margin:8px 0;accent-color:#ffdfab;cursor:pointer}
+output{margin-left:auto;font-variant-numeric:tabular-nums}
+#phase{color:#ffdfab;margin-left:auto}
+@media(max-width:520px){footer,button{padding:7px}body{font-size:12px}}
+</style>
+<header><button>Totale</button><button>Annulaire</button><button>Partielle</button></header>
+<footer>
+<strong id="place"></strong><output></output>
+<input type="range" min="-5700" max="5700" step="1" value="0" aria-label="Secondes par rapport au maximum">
+<button id="compare">Vue large</button><button id="play">Lecture</button><button id="peak">Maximum</button><span id="phase"></span>
+</footer>
+<script type="module">
+import * as THREE from 'three'
+import { solarEclipse } from './src/solarEclipse'
+import { Observer, SearchLocalSolarEclipse } from 'astronomy-engine'
+import { sampleMoonSkyAt } from './src/skySamples'
+import { createSkyBodies } from './src/skyBodies'
+import { createAstroSkyDome, updateAstroSkyDome, sunDirectionFromAltAz } from './src/skyDome'
+
+const $ = s => document.querySelector(s)
+const renderer = new THREE.WebGLRenderer({antialias:true})
+document.body.append(renderer.domElement)
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(2,1,.5,500000)
+const sky=createAstroSkyDome(), bodies=createSkyBodies()
+scene.add(sky.mesh,bodies.root)
+let wide=false
+$('#compare').onclick=()=>{
+  wide=!wide
+  $('#compare').textContent=wide?'Gros plan':'Vue large'
+  resize()
+}
+const cases=[
+  ['Dallas',32.78,-96.8,'2024-04-08'],
+  ['Albuquerque',35.08,-106.65,'2023-10-14'],
+  ['New York',40.71,-74,'2024-04-08']
+]
+const slider=$('input'), buttons=[...document.querySelectorAll('header button')]
+let observer, peak, running=false, last=0, offset=0
+function draw(){
+  const time=new Date(peak+offset*1000)
+  const s=sampleMoonSkyAt({latitude:observer.latitude,longitude:observer.longitude,elevationMeters:0,utcMs:+time})
+  const sun=sunDirectionFromAltAz(s.sunAltitudeDeg,s.sunAzimuthDeg)
+  const moon=sunDirectionFromAltAz(s.altitudeApparentDeg,s.azimuthDeg)
+  const k=s.angularDiameterDeg/(2*s.sunRadiusDeg)
+  const d=THREE.MathUtils.radToDeg(sun.angleTo(moon))/s.sunRadiusDeg
+  const {light}=solarEclipse(s)
+  camera.lookAt(wide?sunDirectionFromAltAz(30,s.sunAzimuthDeg):sun)
+  camera.updateMatrixWorld()
+  updateAstroSkyDome(sky,{sunAltitudeDeg:s.sunAltitudeDeg,sunDirection:sun,
+    eyeElevationMslM:0,solarLight:light})
+  bodies.update({utcMs:+time,lat:observer.latitude,lon:observer.longitude,
+    elevationM:0,camera,showTrajectories:false})
+  const globe=bodies.root.getObjectByName('immersiveMoonGlobe')
+  if(!globe&&!running&&performance.now()<15000)requestAnimationFrame(draw)
+  $('#phase').textContent=d<=k-1?'Totalité':d<=1-k?'Anneau':d>=1+k?'Hors éclipse':'Phase partielle'
+  $('output').textContent=time.toISOString().slice(11,19)+' UTC'
+  slider.value=offset
+  renderer.render(scene,camera)
+}
+function pause(){running=false;$('#play').textContent='Lecture'}
+function animate(now){
+  if(!running)return
+  const speed=Math.abs(offset)<260?12:150
+  offset=Math.min(5700,offset+Math.min(now-last,100)*speed/1000)
+  last=now
+  draw()
+  if(offset>=5700)pause()
+  else requestAnimationFrame(animate)
+}
+$('#play').onclick=()=>{
+  if(running)return pause()
+  if(offset===0||offset>=5700)offset=-5700
+  running=true
+  $('#play').textContent='Pause'
+  last=performance.now()
+  requestAnimationFrame(animate)
+}
+slider.oninput=()=>{pause();offset=+slider.value;draw()}
+$('#peak').onclick=()=>{pause();offset=0;draw()}
+buttons.forEach((button,i)=>button.onclick=()=>{
+  const [name,lat,lon,date]=cases[i]
+  observer=new Observer(lat,lon,0)
+  peak=+SearchLocalSolarEclipse(new Date(date),observer).peak.time.date
+  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
+  $('#place').textContent=name+' · '+date.split('-').reverse().join('/')
+  $('#peak').click()
+})
+function resize(){
+  renderer.setPixelRatio(Math.min(2,devicePixelRatio))
+  renderer.setSize(innerWidth,innerHeight)
+  camera.aspect=innerWidth/innerHeight
+  camera.fov=wide?96:Math.max(2.1,1.55/camera.aspect)
+  camera.setViewOffset(innerWidth,innerHeight,0,innerHeight*.09,innerWidth,innerHeight)
+  camera.updateProjectionMatrix()
+  if(observer)draw()
+}
+window.onresize=resize
+resize()
+buttons[0].click()
+</script>
+</html>

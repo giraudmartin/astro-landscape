@@ -166,9 +166,10 @@ function trimNumber(n: number, digits: number): string {
   return String(Number(n.toFixed(digits)))
 }
 
-/** Minute-precision UTC ISO (`2025-06-15T16:05Z`) — short and stable. */
+/** Keep whole-minute URLs compact and preserve the playhead's UTC seconds. */
 export function formatShareUtc(utcMs: number): string {
-  return `${new Date(Math.floor(utcMs / 60_000) * 60_000).toISOString().slice(0, 16)}Z`
+  const date = new Date(utcMs)
+  return date.toISOString().slice(0, date.getUTCSeconds() === 0 ? 16 : 19) + 'Z'
 }
 
 /**
@@ -211,13 +212,7 @@ export function buildShareSearch(
   if (state.projection != null && state.projection !== SHARE_DEFAULT_PROJECTION) {
     params.set('proj', state.projection)
   }
-  if (state.utcMs != null) {
-    // A sub-minute shift can put the object outside the alignment tolerance.
-    const time = state.landmark && state.targetId && state.utcMs % 60_000
-      ? new Date(state.utcMs).toISOString().slice(0, 19) + 'Z'
-      : formatShareUtc(state.utcMs)
-    params.set('t', time)
-  }
+  if (state.utcMs != null) params.set('t', formatShareUtc(state.utcMs))
   if (state.targetId) params.set('target', state.targetId)
   if (state.landmark) {
     params.set('landmark', [state.landmark.lat, state.landmark.lon].map(n => trimNumber(n, 6)).join(','))

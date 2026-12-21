@@ -733,6 +733,21 @@ export const en = {
   },
 
   timeline: {
+    eclipse: {
+      title: 'Solar eclipse', total: 'Totality', annular: 'Annularity', partial: 'Partial phase',
+      totalTitle: 'Total solar eclipse', partialTitle: 'Partial solar eclipse', annularTitle: 'Annular solar eclipse',
+      c1: 'Eclipse begins', c2: 'Totality begins', peak: 'Maximum', c3: 'Totality ends', c4: 'Eclipse ends',
+      c2Ring: 'Annularity begins', c3Ring: 'Annularity ends',
+      totalDuration: 'Duration of totality', annularDuration: 'Duration of annularity',
+      partialDuration: 'Eclipse duration', close: 'Close eclipse times',
+      below: 'Sun centre below horizon',
+      lunar: 'Lunar eclipse', penumbral: 'Penumbral phase', belowMoon: 'Moon centre below horizon',
+      totalMoon: 'Total lunar eclipse', partialMoon: 'Partial lunar eclipse',
+      penumbralMoon: 'Penumbral lunar eclipse',
+      p1: 'Penumbra entry', p4: 'Penumbra exit',
+      u1: 'Umbra entry', u4: 'Umbra exit', u2: 'Totality begins', u3: 'Totality ends',
+      penumbralDuration: 'Time in penumbra', umbralDuration: 'Time in umbra',
+    },
     show: 'Show timeline',
     region: 'Timeline',
     hideCurves: 'Hide altitude curves',

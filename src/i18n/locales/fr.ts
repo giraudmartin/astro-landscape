@@ -740,6 +740,21 @@ export const fr = {
   },
 
   timeline: {
+    eclipse: {
+      title: 'Éclipse solaire', total: 'Totalité', annular: 'Phase annulaire', partial: 'Phase partielle',
+      totalTitle: 'Éclipse solaire totale', partialTitle: 'Éclipse solaire partielle', annularTitle: 'Éclipse solaire annulaire',
+      c1: 'Début de l’éclipse', c2: 'Début de la totalité', peak: 'Maximum', c3: 'Fin de la totalité', c4: 'Fin de l’éclipse',
+      c2Ring: 'Début de la phase annulaire', c3Ring: 'Fin de la phase annulaire',
+      totalDuration: 'Durée de la totalité', annularDuration: 'Durée de la phase annulaire',
+      partialDuration: 'Durée de l’éclipse', close: 'Fermer les horaires de l’éclipse',
+      below: 'Centre du Soleil sous l’horizon',
+      lunar: 'Éclipse lunaire', penumbral: 'Pénombre', belowMoon: 'Centre de la Lune sous l’horizon',
+      totalMoon: 'Éclipse totale de Lune', partialMoon: 'Éclipse partielle de Lune',
+      penumbralMoon: 'Éclipse de Lune par la pénombre',
+      p1: 'Entrée dans la pénombre', p4: 'Sortie de la pénombre',
+      u1: 'Entrée dans l’ombre', u4: 'Sortie de l’ombre', u2: 'Début de la totalité', u3: 'Fin de la totalité',
+      penumbralDuration: 'Durée dans la pénombre', umbralDuration: 'Durée dans l’ombre',
+    },
     show: 'Afficher la timeline',
     region: 'Timeline',
     hideCurves: 'Masquer les courbes d’altitude',

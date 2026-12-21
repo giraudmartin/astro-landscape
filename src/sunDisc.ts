@@ -4,6 +4,7 @@ export type SunDiscHandle = {
   root: THREE.Group
   /** Photosphere + aureole warm with falling altitude (day → sunset). */
   setAltitudeDeg: (altitudeDeg: number) => void
+  setSolarLight: (light: number) => void
   faceCamera: (camera: THREE.Camera) => void
   dispose: () => void
 }
@@ -64,6 +65,73 @@ export function createSunDisc(): SunDiscHandle {
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), glowMat)
   glow.renderOrder = 0
   billboard.add(glow)
+
+  const corona=new THREE.Mesh(new THREE.PlaneGeometry(10,10),new THREE.ShaderMaterial({
+    transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,
+    uniforms:{gain:{value:0}},
+    vertexShader:`
+      varying vec2 p;
+      void main(){
+        p=position.xy;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+      }`,
+    fragmentShader:`
+      varying vec2 p;
+      uniform float gain;
+      float hash(float x){return fract(sin(x*43.91)*1753.21);}
+      float coronaNoise(float x){
+        float i=floor(x),t=fract(x);
+        return mix(hash(i),hash(i+1.),t*t*(3.-2.*t));
+      }
+      // Arches anchored to the solar limb. Distances are in solar radii.
+      // Broaden subpixel strands into a soft violet highlight when zoomed out.
+      float prominence(vec2 normal, float span, float height, float lean, float pixel){
+        float y=dot(p,normal)-1.;
+        float x=dot(p,vec2(-normal.y,normal.x))-lean*y;
+        if(y < -pixel || abs(x)>span+3.*pixel+.06) return 0.;
+        float u=x/span;
+        float arch=height*(1.-u*u);
+        float ripple=.004*sin(15.*u)+.002*sin(39.*u);
+        float slope=2.*height*u/span;
+        float d=abs(y-arch-ripple)*inversesqrt(1.+slope*slope);
+        float inner=abs(y-.72*arch+.006*sin(11.*u));
+        float width=.006+.48*pixel;
+        float core=exp(-pow(d/width,2.))+.65*exp(-pow(inner/width,2.));
+        float haze=exp(-d/(.019+.38*pixel));
+        return (core+.62*haze)*smoothstep(-pixel,.018+pixel,y);
+      }
+      void main(){
+        float r=length(p), h=max(0.,r-1.);
+        float a=atan(p.y,p.x);
+        float t=(a+.15*sin(2.*a+.6)*h/(1.+h)+.014*sin(7.*a)*h)/6.2831853;
+        float f=0.;
+        for(int i=0;i<7;i++){
+          float n=16.*exp2(float(i));
+          float x=fract(t)*n;
+          f+=mix(coronaNoise(x),coronaNoise(x-n),smoothstep(.4,.6,fract(t)))*pow(.75,float(i));
+        }
+        float wings=pow(abs(cos(a+.24)),6.);
+        float stream=.24+.62*wings+.24*pow(abs(sin(a*3.+.4)),8.);
+        float brightness=exp(-h*14.)*.65+exp(-h*3.6)*.36+
+          exp(-h*1.65/stream)*.31*pow(.23+f*.42,2.4);
+        vec3 rgb=vec3(.87,.93,1.)*brightness;
+        float pixel=min(.20,length(fwidth(p))*.7071);
+        if(h < .19+pixel){
+          float strands=prominence(vec2(.8,.6),.072,.106,-.33,pixel)
+            +.78*prominence(vec2(.6,.8),.042,.061,.14,pixel)
+            +prominence(vec2(-.96,-.28),.086,.084,.41,pixel)
+            +.85*prominence(vec2(.28,-.96),.047,.096,-.18,pixel)
+            +.62*prominence(vec2(-.6,.8),.036,.057,-.22,pixel);
+          float fringe=pow(max(0.,f-1.42),2.)*exp(-h*25.);
+          float strength=1.-exp(-1.9*strands-.65*fringe);
+          rgb=mix(rgb,vec3(.93,.025,.32)+vec3(.07,.12,.22)*min(strands,1.),strength);
+        }
+        gl_FragColor=vec4(rgb,gain*(1.-smoothstep(3.,4.9,r)));
+      }`
+  }))
+  corona.renderOrder=0
+  corona.visible = false
+  billboard.add(corona)
 
   const discUniforms = {
     uWarmth: { value: 0 },
@@ -145,10 +213,21 @@ export function createSunDisc(): SunDiscHandle {
   return {
     root,
     setAltitudeDeg: setWarmthFromAltitude,
+    setSolarLight: (light) => {
+      disc.visible = light > 0
+      // The opaque lunar surface draws last. Avoid depth quantization speckles
+      // between the two distant shells during partial coverage.
+      discMat.depthWrite = light === 1
+      glowUniforms.uStrength.value = Math.sqrt(light) * Math.min(1, light * 9)
+      corona.visible = light < 0.012
+      corona.material.uniforms.gain.value = 1 - THREE.MathUtils.smoothstep(light, 0, 0.012)
+    },
     faceCamera: (camera) => {
       billboard.lookAt(camera.position)
     },
     dispose: () => {
+      corona.geometry.dispose()
+      corona.material.dispose()
       glow.geometry.dispose()
       glowMat.dispose()
       disc.geometry.dispose()

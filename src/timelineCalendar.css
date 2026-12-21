@@ -436,6 +436,114 @@ html.map-dock-large .moon-timeline-dock__collapsed {
   color: var(--ov-accent, #91dfbe);
 }
 
+.eclipse-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #48203f;
+  box-shadow: 0 0 0 1px #ffacd6;
+  transform: translateX(-50%);
+}
+.eclipse-tick[data-contact="peak"] { background: white; z-index: 1; }
+.eclipse-legend button {
+  cursor: pointer;
+  font: inherit;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+.eclipse-legend .eclipse-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 30px;
+  border-radius: 10px;
+  color: #ffc0dc;
+  background: #e668a717;
+  font-size: clamp(11px, 3cqi, 13px);
+  font-weight: 600;
+}
+.eclipse-trigger i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  box-shadow: inset 3px 0 #ffbddb, 0 0 0 1px #ffbddb80;
+}
+.eclipse-panel {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100%, 380px);
+  max-height: min(60dvh, calc(100dvh - var(--storm-dock-space, 220px) - 24px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  background: rgba(22,21,28,.97);
+  color: #f7f4fa;
+  font-size: 13px;
+  border: 1px solid #ffffff24;
+  border-radius: 17px;
+  padding: 6px 9px;
+  box-shadow: 0 10px 38px #0006;
+}
+.eclipse-heading, .eclipse-duration {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  min-height: 39px;
+}
+.eclipse-heading {
+  font-size: 14px;
+  font-weight: 650;
+  color: #ffc0dc;
+}
+.eclipse-heading button {
+  width: 36px;
+  height: 36px;
+  font-size: 22px;
+  margin-right: -8px;
+  border-radius: 50%;
+}
+.eclipse-contacts {
+  border-block: 1px solid #ffffff1a;
+  padding: 4px 0;
+}
+.eclipse-contacts button {
+  width: 100%;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 30px 1fr auto;
+  padding: 6px 8px;
+  text-align: left;
+  min-height: 40px;
+  border-radius: 8px;
+}
+.eclipse-contacts b, .eclipse-contacts time span { color: #ffacd6; }
+.eclipse-contacts time { font-variant-numeric: tabular-nums; }
+.eclipse-duration { color: #c2bac8; font-size: 12px; }
+.eclipse-duration strong { color: white; }
+@media (max-height: 480px) {
+  @container timeline-dock (min-width: 520px) {
+    .eclipse-panel { width: 100%; padding-block: 3px; }
+    .eclipse-heading, .eclipse-duration { min-height: 30px; }
+    .eclipse-contacts {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      padding: 0;
+      font-size: 12px;
+    }
+    .eclipse-contacts button { min-height: 34px; }
+    .eclipse-contacts button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
+}
+.eclipse-legend button:hover, .eclipse-legend button[aria-current],
+.eclipse-legend button[aria-expanded=true] { background: #b94d804d; }
+
 .moon-timeline-dock__ephemeris {
   display: flex;
   flex-wrap: wrap;

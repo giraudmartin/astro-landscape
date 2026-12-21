@@ -311,6 +311,9 @@ export function moonParallacticTwistRad(qRad: number): number {
 export type MoonGlobeUniforms = {
   uTerminatorCos: { value: number }
   uWaxing: { value: number }
+  uEclipse: { value: THREE.Vector2 }
+  uShadowRadii: { value: THREE.Vector2 }
+  uShadowOffset: { value: THREE.Vector3 }
   uBrightness: { value: number }
   uAlbedoGain: { value: number }
   uMoonAltDeg: { value: number }
@@ -337,6 +340,9 @@ function createMoonUniforms(map: THREE.Texture | null): MoonGlobeUniforms {
     uTerminatorCos: { value: 1 },
     uWaxing: { value: 1 },
     // Stellarium-like: luminous cream disc, low local contrast.
+    uEclipse: { value: new THREE.Vector2(0, 1) },
+    uShadowRadii: { value: new THREE.Vector2() },
+    uShadowOffset: { value: new THREE.Vector3() },
     uBrightness: { value: 1.16 },
     uAlbedoGain: { value: map ? 1.35 : 1.08 },
     uMoonAltDeg: { value: 45 },
@@ -402,6 +408,9 @@ export function createMoonGlobeMaterial(
     fragmentShader: /* glsl */ `
       uniform float uTerminatorCos;
       uniform float uWaxing;
+      uniform vec2 uEclipse;
+      uniform vec2 uShadowRadii;
+      uniform vec3 uShadowOffset;
       uniform float uBrightness;
       uniform float uAlbedoGain;
       uniform float uMoonAltDeg;
@@ -532,8 +541,30 @@ export function createMoonGlobeMaterial(
         litColor += litColor * lightGlow * 0.22;
 
         vec3 color = mix(moonshine, litColor, lit);
+        if (uShadowRadii.y > 0.) {
+          // Distance to Earth's shadow axis in the plane normal to sunlight.
+          vec3 q = Ns - uShadowOffset;
+          float d = length(q - L * dot(q, L));
+          float direct = smoothstep(uShadowRadii.x, uShadowRadii.y, d);
+          float rim = smoothstep(0., uShadowRadii.x, d);
+          vec3 copper = mix(vec3(.48,.105,.065), vec3(.91,.40,.18), rim*rim);
+          float albedo = clamp(1.48*sqrt(mapLuma),.28,1.14);
+          vec3 indirect = copper * albedo * (.84 + .16*facing);
+          // In partial phases the bright limb dominates the exposure.
+          float depth = uShadowRadii.x - length(uShadowOffset);
+          indirect *= mix(.25, 1., smoothstep(.5, 1.1, depth));
+          // A narrow sunlit crescent still outshines the copper umbra.
+          float exposure = mix(1., 5., smoothstep(.1, .9, depth));
+          float illuminated = 1. - pow(1. - pow(direct, .48), exposure);
+          color = mix(indirect, color, illuminated);
+        }
 
-        gl_FragColor = vec4(color, alpha);
+        // Keep earthshine visible while fully blocking the photosphere.
+        vec3 tint = mix(vec3(.48,.64,.92), vec3(.87,.94,1.), uEclipse.y);
+        // Retain faint maria at totality, blending back to the partial-phase curve.
+        float earthshine = .085 + .75 * uEclipse.y + .085 * (1. - smoothstep(0., .20, uEclipse.y));
+        color = mix(color, moonshine * tint * earthshine, uEclipse.x);
+        gl_FragColor = vec4(color, mix(alpha, 1.0, uEclipse.x));
       }
     `,
   }) as THREE.ShaderMaterial & {

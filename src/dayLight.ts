@@ -37,6 +37,18 @@ export function moonFractionAt(ms: number): number {
   return Illumination(Body.Moon, new Date(ms)).phase_fraction
 }
 
+// Same light response and blue shift as the sky dome, sampled towards
+// the zenith so the narrow warm horizon doesn't dominate the timeline.
+export function eclipseTimelineColor(base: string, light: number): string {
+  if (light >= 1) return base
+  const [r, g, b] = parseHexRgb(base)
+  const tint = mixHexCss('#5796f0', '#ffffff', light)
+  const [tr, tg, tb] = parseHexRgb(tint)
+  const shaded = [r * tr, g * tg, b * tb]
+    .map(channel => Math.round(channel / 255).toString(16).padStart(2, '0')).join('')
+  return mixHexCss('#0b152e', shaded, light ** 0.39)
+}
+
 // Visual scale for the timeline, not a photometric sky brightness estimate.
 export function moonlightStrength(moonAlt: number, fraction: number): number {
   const height = Math.sin(Math.max(0, moonAlt) * Math.PI / 180)

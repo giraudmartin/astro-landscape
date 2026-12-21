@@ -1,6 +1,8 @@
 import { LoaderProgress } from './LoaderProgress'
 import { isCyclic, isOblique, isStripProjection, projections, skyAt, type StripProjection } from './panoProjection'
 import { sphereHeight } from './panoProjectionMath'
+import { solarEclipse } from "./solarEclipse"
+import { lunarShadowAt } from "./lunarEclipse"
 import { sampleMoonSkyAt } from "./skySamples"
 import {
   useCallback,
@@ -1914,6 +1916,8 @@ export function ImmersiveView({
       }
       return cachedWeather
     }
+    let eclipseFill = 1
+    let latestSolarLight = 1
     let latestSunAltDeg = 0
 
     const localHaloPass = createLocalHaloPass()
@@ -2217,11 +2221,17 @@ export function ImmersiveView({
       )
 
       const moon = sampleMoonSkyAt({ latitude: origin.lat, longitude: origin.lon, elevationMeters: sceneGroundElevM, utcMs })
+      const { light } = solarEclipse(moon)
+      latestSolarLight = light
+      eclipseFill = 0.12 + 0.88 * Math.sqrt(light)
+      latestSkyLight.multiplyScalar(eclipseFill)
       cloudMoonDirection.copy(sunDirectionFromAltAz(moon.altitudeApparentDeg, moon.azimuthDeg))
       cloudMoonStrength = Number(skyTogglesRef.current.moonlightEnabled) * Math.pow(moon.illuminationFraction, 2.5)
+        * (lunarShadowAt(utcMs, moon.illuminationFraction)?.light ?? 1)
         * THREE.MathUtils.smoothstep(cloudMoonDirection.y, 0, 0.25)
 
       updateAstroSkyDome(sky, {
+        solarLight: light,
         nakedEye: skyTogglesRef.current.nakedEye,
         moonDirection: cloudMoonDirection,
         moonStrength: cloudMoonStrength,
@@ -2345,6 +2355,14 @@ export function ImmersiveView({
         ambient.color.setRGB(0.4, 0.4, 0.42)
         ambient.intensity = 0.18 + (1 - night) * 0.32
       }
+
+      sunLight.intensity *= light
+      sunFill.intensity *= eclipseFill
+      hemi.intensity *= eclipseFill
+      ambient.intensity *= eclipseFill
+      groundTint.r *= eclipseFill
+      groundTint.g *= eclipseFill
+      groundTint.b *= 0.06 + 0.94 * eclipseFill
 
       // Ortho MeshBasic ignores lights — multiply albedo from sky tint.
       // Keep strength moderate (see groundAlbedoFromSky) so 4096 satellite
@@ -4064,7 +4082,7 @@ export function ImmersiveView({
             skyLp: clampLightPollutionAmount(
               skyTogglesRef.current.lightPollutionAmount,
             ) * lightPollutionBortleFactorRef.current,
-            dayFactor: getWeatherDayFactor(latestSunAltDeg),
+            dayFactor: getWeatherDayFactor(latestSunAltDeg) * eclipseFill,
           }
         : null
 
@@ -4315,6 +4333,9 @@ export function ImmersiveView({
           ...origin,
           elevationM: sceneGroundElevM,
           sunAltitudeDeg: sunAlt,
+          solarLight: utc === latestSkyUtc ? latestSolarLight : solarEclipse(sampleMoonSkyAt({
+            latitude: origin.lat, longitude: origin.lon, elevationMeters: sceneGroundElevM, utcMs: utc,
+          })).light,
           camera,
           nakedEye: skyToggles.nakedEye,
           showMilkyWay: skyToggles.showMilkyWay,

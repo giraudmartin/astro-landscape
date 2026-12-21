@@ -17,7 +17,11 @@ import {
   objectAltitudeDegAt,
   type CelestialObject,
 } from './celestialObjects'
-import { moonFractionAt, timelineColor } from './dayLight'
+import { eclipseTimelineColor, moonFractionAt, timelineColor } from './dayLight'
+import { eclipseStopTimes, type EclipseDay } from './eclipseTimeline'
+import { sampleMoonSkyAt } from './skySamples'
+import { solarEclipse } from './solarEclipse'
+import { earthShadow } from './lunarEclipse'
 import { useT } from './i18n'
 import { substormAt } from './auroraSubstorm'
 
@@ -100,6 +104,7 @@ type Mark = {
 }
 
 type DayTimelineProps = {
+  eclipse?: EclipseDay
   stormKp?: number | null
   dayInfo: DayInfo
   elevationM: number
@@ -140,6 +145,7 @@ function pointerPairDistance(
  * Absolute click-to-position on a centered window causes yoyo jitter.
  */
 export function DayTimeline({
+  eclipse,
   stormKp,
   dayInfo,
   elevationM,
@@ -307,9 +313,36 @@ export function DayTimeline({
     plotOverlay,
   ])
 
+  const gradientSamples = useMemo(() => {
+    const { times, colors } = altitudeSamples
+    const ordinary = times.map((time, i) => ({ time, color: colors[i] }))
+    if (!eclipse) return ordinary
+    const { contacts } = eclipse
+    const first = contacts[0].utcMs
+    const last = contacts[contacts.length - 1].utcMs
+    if (sampleEnd < first || sampleStart > last) return ordinary
+    const stops = new Map(ordinary.map(({ time, color }) => [time, color]))
+    for (const time of eclipseStopTimes(eclipse, sampleStart, sampleEnd)) {
+      if (time >= first && time <= last) {
+        stops.set(time, timelineColor(sunAltitudeDegAt(lat, lon, elevationM, time),
+          moonAltitudeDegAt(lat, lon, elevationM, time), moonFractionAt(time)))
+      }
+    }
+    return [...stops].sort(([a], [b]) => a - b).map(([time, color]) => {
+      if (time < first || time > last) return { time, color }
+      if (eclipse.body === 'moon') {
+        const light = earthShadow(time).light
+        return { time, color: timelineColor(sunAltitudeDegAt(lat, lon, elevationM, time),
+          moonAltitudeDegAt(lat, lon, elevationM, time), moonFractionAt(time) * light) }
+      }
+      const sample = sampleMoonSkyAt({ latitude: lat, longitude: lon, elevationMeters: elevationM, utcMs: time })
+      return { time, color: eclipseTimelineColor(color, solarEclipse(sample).light) }
+    })
+  }, [altitudeSamples, eclipse, sampleStart, sampleEnd, lat, lon, elevationM])
+
   // Keep the gradient aligned with the curves between cached sample boundaries.
-  const stops = altitudeSamples.times.map((time, i) =>
-    `${altitudeSamples.colors[i]} ${(((time - windowStart) / span) * 100).toFixed(2)}%`,
+  const stops = gradientSamples.map(({ time, color }) =>
+    `${color} ${(((time - windowStart) / span) * 100).toFixed(2)}%`,
   )
   const gradient = `linear-gradient(90deg, ${stops.join(', ')})`
 
@@ -599,7 +632,13 @@ export function DayTimeline({
           <div
             className="moon-preview-timeline__gradient"
             style={{ background: gradient }}
-          />
+          >
+            {eclipse?.contacts.map(({ id, utcMs }) => (
+              utcMs >= windowStart && utcMs <= windowEnd &&
+                <i key={id} className="eclipse-tick" data-contact={id}
+                  style={{ left: xFor(utcMs) }} aria-hidden="true" />
+            ))}
+          </div>
           {advanced && altitudeCurves ? (
             <svg
               className="moon-preview-timeline__chart"

@@ -167,7 +167,6 @@ describe('buildShareSearch', () => {
       lon: -17.88451,
       azimuthDeg: 271.3,
       pitchDeg: -8,
-      utcMs: Date.UTC(2026, 5, 15, 21, 30),
     })
   })
 
@@ -218,8 +217,18 @@ describe('buildShareSearch', () => {
     expect(params.has('pitch')).toBe(false)
   })
 
-  it('formats minute-precision UTC', () => {
-    expect(formatShareUtc(Date.UTC(2026, 0, 2, 3, 4, 59))).toBe('2026-01-02T03:04Z')
+  it('preserves eclipse contact seconds without a target or landmark', () => {
+    const utcMs = Date.parse('2026-08-12T18:28:15.752Z')
+    const search = buildShareSearch({ lat: 42.343, lon: -3.697, utcMs })
+    expect(parseShareLink(search)?.utcMs).toBe(Date.parse('2026-08-12T18:28:15Z'))
+    expect(formatShareUtc(Date.UTC(2026, 0, 2, 3, 4, 59))).toBe('2026-01-02T03:04:59Z')
+  })
+
+  it('opens legacy minute links at second zero and keeps their short format', () => {
+    const search = '?at=45,6&t=2026-01-02T03:04Z'
+    const state = parseShareLink(search)!
+    expect(state.utcMs).toBe(Date.UTC(2026, 0, 2, 3, 4, 0))
+    expect(buildShareSearch(state)).toBe(search)
   })
 })
 

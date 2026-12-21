@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { Observer, Rotation_EQJ_HOR } from 'astronomy-engine'
+import { Body, Equator, Illumination, Observer, Rotation_EQJ_HOR } from 'astronomy-engine'
 import { CELESTIAL_SKY_DISTANCE_M } from './celestialRender'
-import { createCelestialVectorLayers, MOON_CONTRAST_GLSL } from './celestialVectors'
+import { createCelestialVectorLayers, MOON_CONTRAST_GLSL, starPointGeometry } from './celestialVectors'
 import {
   createConstellationHtmlLabels,
   type ConstellationAltAz,
@@ -120,6 +120,7 @@ export type NightSkyHandle = {
     lon: number
     elevationM: number
     sunAltitudeDeg: number
+    solarLight?: number
     camera: THREE.PerspectiveCamera
     moonDirection?: THREE.Vector3
     moonStrength?: number
@@ -193,6 +194,13 @@ export function createNightSky(opts?: {
   root.add(azimuthGrid.lines)
 
   const vectorLayers = createCelestialVectorLayers(CELESTIAL_SKY_DISTANCE_M)
+  const starMaterial = vectorLayers.points.material as THREE.ShaderMaterial
+  const eclipsePlanets = new THREE.Points(new THREE.BufferGeometry(), starMaterial)
+  eclipsePlanets.name = 'eclipsePlanets'
+  eclipsePlanets.frustumCulled = false
+  eclipsePlanets.visible = false
+  vectorLayers.root.add(eclipsePlanets)
+  let planetKey = ''
   // After atmosphere (renderOrder 10). Celestial radius is beyond all DEM
   // (see CELESTIAL_SKY_DISTANCE_M); depthTest keeps every terrain ridge in front.
   vectorLayers.root.traverse((obj) => {
@@ -374,6 +382,7 @@ export function createNightSky(opts?: {
       lon,
       elevationM,
       sunAltitudeDeg,
+      solarLight = 1,
       camera,
       moonDirection,
       moonStrength = 0,
@@ -419,6 +428,26 @@ export function createNightSky(opts?: {
         1,
       )
       const nightOn = deepNight > 0.02
+      // Only point sources emerge in the umbra. Keep diffuse layers on the
+      // real twilight clock, independent of the photographic star depth.
+      const eclipseSky = 1 - THREE.MathUtils.smoothstep(solarLight, 0, 0.001)
+      starMaterial.uniforms.uEclipseSky.value = eclipseSky
+      eclipsePlanets.visible = eclipseSky > 0
+      if (eclipsePlanets.visible) {
+        const key = [Math.floor(utcMs / 60000), lat, lon, elevationM].join(':')
+        if (key !== planetKey) {
+          const date = new Date(utcMs)
+          const observer = new Observer(lat, lon, elevationM)
+          const planets = [Body.Mercury, Body.Venus, Body.Mars, Body.Jupiter, Body.Saturn].map(body => {
+            const { ra, dec } = Equator(body, date, observer, false, true)
+            return { raHours: ra, decDeg: dec, mag: Illumination(body, date).mag,
+              ci: body === Body.Mars ? 1.4 : 0.6, hip: null, name: body }
+          })
+          eclipsePlanets.geometry.dispose()
+          eclipsePlanets.geometry = starPointGeometry(planets, CELESTIAL_SKY_DISTANCE_M * 0.994)
+          planetKey = key
+        }
+      }
 
       const atmoAmt =
         typeof atmosphereAmount === 'number' && Number.isFinite(atmosphereAmount)
@@ -435,7 +464,7 @@ export function createNightSky(opts?: {
       }
 
       // Never let the field collapse to invisible under residual twilight.
-      const layerOpacity = Math.max(deepNight, nightOn ? 0.75 : 0)
+      const layerOpacity = Math.max(deepNight, nightOn ? 0.75 : 0, eclipseSky * 0.46)
       const lpStarMul =
         Number.isFinite(lightPollutionStarBrightMul) &&
         lightPollutionStarBrightMul > 0
@@ -475,7 +504,7 @@ export function createNightSky(opts?: {
       vectorLayers.setStarTrailArcRad(
         nightOn && Number.isFinite(starTrailArcRad) ? starTrailArcRad : 0,
       )
-      vectorLayers.setStarsVisible(nightOn)
+      vectorLayers.setStarsVisible(nightOn || eclipseSky > 0)
       const constellationsOn = nightOn && showConstellations
       vectorLayers.setConstellationsVisible(constellationsOn)
       vectorLayers.setGridVisible(showCelestialGrid)
@@ -553,6 +582,7 @@ export function createNightSky(opts?: {
     dispose: () => {
       disposed = true
       htmlLabels?.dispose()
+      eclipsePlanets.geometry.dispose()
       vectorLayers.dispose()
       azimuthGrid.dispose()
       nightVeil.visible = false

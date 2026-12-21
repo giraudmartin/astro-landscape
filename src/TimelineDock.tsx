@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MoonPhase } from 'astronomy-engine'
+import { EclipseLegend } from './EclipseLegend'
+import { eclipseForDay, eclipsePhase } from './eclipseTimeline'
 import { moonFractionAt, moonlightStrength } from './dayLight'
 import { loadAppSettings, patchAppSettings } from './appSettings'
 import {
@@ -152,6 +154,11 @@ export function TimelineDock({
 
   const showUtc = clockIsUtc || zoneUnavailable
   const civil: CivilPlace | null = showUtc ? null : { lat, lon }
+  const eclipse = useMemo(() => {
+    const place = showUtc ? null : { lat, lon }
+    return eclipseForDay(civilDayStartUtcMs(date, place), civilDayEndUtcMs(date, place), lat, lon, elevationM)
+  }, [date, showUtc, lat, lon, elevationM])
+  const activePhase = eclipsePhase(eclipse, playheadUtcMs)
   const dayInfo: DayInfo = useMemo(
     () => buildDayInfo(
       date,
@@ -460,7 +467,7 @@ export function TimelineDock({
                       : t('timeline.localExact')
                   }
                 >
-                  {playheadClock.slice(0, 5)}
+                  {activePhase ? playheadClock : playheadClock.slice(0, 5)}
                 </span>
               ) : (
                 <button
@@ -476,7 +483,7 @@ export function TimelineDock({
                     setEditingClock(true)
                   }}
                 >
-                  {playheadClock.slice(0, 5)}
+                  {activePhase ? playheadClock : playheadClock.slice(0, 5)}
                 </button>
               )}
               <span
@@ -549,6 +556,7 @@ export function TimelineDock({
 
         <div className="moon-timeline-dock__timeline">
           <DayTimeline
+            eclipse={eclipse}
             stormKp={stormKp}
             dayInfo={dayInfo}
             elevationM={elevationM}
@@ -564,7 +572,11 @@ export function TimelineDock({
           />
         </div>
 
-        <div className="moon-timeline-dock__ephemeris">
+        {eclipse && (
+          <EclipseLegend key={date} day={eclipse} civil={civil} lat={lat} lon={lon}
+            elevationM={elevationM} utcMs={playheadUtcMs} onSelect={onPlayheadChange} />
+        )}
+        {(!eclipse || advanced) && <div className="moon-timeline-dock__ephemeris">
           <span>
             {periodLabel} · {t('timeline.legend.sun')} {sunAlt.toFixed(1)}°
             {advanced
@@ -581,7 +593,7 @@ export function TimelineDock({
             {t('timeline.legend.moon')} {Math.round(fraction * 100)}% ·{' '}
             {phaseLabelFromFraction(fraction, waxing)}
           </span>
-        </div>
+        </div>}
       </div>
 
       <CalendarPopover

@@ -32,6 +32,8 @@ import {
   extinctionAirmassFromAltitudeDeg,
   transmittanceRgb,
 } from './moonHorizonExtinction'
+import { solarEclipse } from './solarEclipse'
+import { lunarShadowAt, localShadowOffset } from './lunarEclipse'
 import { createSunDisc } from './sunDisc'
 import { sunDirectionFromAltAz } from './skyDome'
 import {
@@ -45,8 +47,6 @@ import {
 } from './stelProjector'
 
 const DEG = Math.PI / 180
-/** Apparent solar angular radius used by Photo Sightline realSky. */
-const SUN_ANGULAR_RADIUS_DEG = 0.2666
 
 export { MOON_MODEL_CREDIT }
 
@@ -218,16 +218,16 @@ export function createSkyBodies(): SkyBodiesHandle {
     elevationM: number
     sample: SkySample
     sunDir: THREE.Vector3
+    eclipse: ReturnType<typeof solarEclipse>
+    shadow: ReturnType<typeof lunarShadowAt>
     moonSize: number
   } | undefined
   const recentPaths = new Map<string, SkySample[]>()
   const localSun = new THREE.Vector3()
   const localMoon = new THREE.Vector3()
-  const sunSize = Math.max(
-    CELESTIAL_SKY_DISTANCE_M * Math.tan(SUN_ANGULAR_RADIUS_DEG * DEG),
-    4,
-  )
   const moonLightView = new THREE.Vector3()
+  const shadowOffset = new THREE.Vector3()
+  const shadowRotation = new THREE.Matrix3()
   const identityWorld = new THREE.Quaternion()
 
   const ensurePathSamples = (
@@ -277,23 +277,36 @@ export function createSkyBodies(): SkyBodiesHandle {
         })
         const sunDir = sunDirectionFromAltAz(sample.sunAltitudeDeg, sample.sunAzimuthDeg)
         const moonDir = sunDirectionFromAltAz(sample.altitudeApparentDeg, sample.azimuthDeg)
+        const eclipse = solarEclipse(sample)
+        if (eclipse.proximity > 0) {
+          // Refract the pair together near contact so the low Sun does not
+          // shift the apparent contact times of the circular discs.
+          const axis = new THREE.Vector3().crossVectors(sunDir, moonDir).normalize()
+          const correction = sample.separationDeg * DEG - sunDir.angleTo(moonDir)
+          moonDir.applyAxisAngle(axis, correction * eclipse.proximity)
+        }
         localSun.copy(sunDir).multiplyScalar(CELESTIAL_SKY_DISTANCE_M)
         localMoon.copy(moonDir).multiplyScalar(CELESTIAL_SKY_DISTANCE_M)
         const moonSize = moonAngularRadiusMeters(
           CELESTIAL_SKY_DISTANCE_M,
           Number.isFinite(sample.angularDiameterDeg) ? sample.angularDiameterDeg : 0.5,
         )
-        lastObservation = { utcMs, lat, lon, elevationM, sample, sunDir, moonSize }
+        const shadow = lunarShadowAt(utcMs, sample.illuminationFraction)
+        if (shadow) shadowOffset.copy(localShadowOffset(shadow, lat, lon, elevationM))
+        lastObservation = { utcMs, lat, lon, elevationM, sample, sunDir, moonSize, eclipse, shadow }
       }
-      const { sample, sunDir, moonSize } = lastObservation
+      const { sample, sunDir, moonSize, eclipse, shadow } = lastObservation
 
       sunRig.root.position.copy(localSun)
-      sunRig.root.scale.setScalar(sunSize)
+      sunRig.root.scale.setScalar(CELESTIAL_SKY_DISTANCE_M * Math.tan(sample.sunRadiusDeg * DEG))
+      sunRig.setSolarLight(eclipse.light)
       sunRig.faceCamera(camera)
       sunRig.setAltitudeDeg(sample.sunAltitudeDeg)
 
-      moonRig?.root.position.copy(localMoon)
-      moonRig?.root.scale.setScalar(moonSize)
+      // Separate the two depth shells without changing apparent angular size.
+      const distanceScale = 1 - 0.1 * eclipse.proximity
+      moonRig?.root.position.copy(localMoon).multiplyScalar(distanceScale)
+      moonRig?.root.scale.setScalar(moonSize * distanceScale)
       moonGlow.position.copy(localMoon)
       moonGlow.scale.setScalar(moonSize * 2.8)
       moonGlow.lookAt(camera.position)
@@ -304,6 +317,13 @@ export function createSkyBodies(): SkyBodiesHandle {
         .transformDirection(camera.matrixWorldInverse)
 
       if (moonMat && moonRig) {
+        moonMat.uniforms.uShadowRadii.value.set(shadow?.umbra ?? 0, shadow?.penumbra ?? 0)
+        if (shadow) {
+          // Rotate without normalizing: the length carries the shadow displacement.
+          moonMat.uniforms.uShadowOffset.value.copy(shadowOffset)
+            .applyMatrix3(shadowRotation.setFromMatrix4(camera.matrixWorldInverse))
+        }
+        moonMat.uniforms.uEclipse.value.set(eclipse.proximity, eclipse.light ** 0.39)
         setMoonGlobePhase(moonMat, {
           illuminationFraction: sample.illuminationFraction,
           waxing: sample.waxing,
@@ -329,7 +349,7 @@ export function createSkyBodies(): SkyBodiesHandle {
         ),
         0.28,
       )
-      moonGlowMat.uniforms.uBrightness.value = 0.45 + 1.16 * 0.15
+      moonGlowMat.uniforms.uBrightness.value = (0.45 + 1.16 * 0.15) * (1 - eclipse.proximity) * (shadow?.light ?? 1)
       moonGlowMat.uniforms.uLit.value = Math.min(
         1,
         0.3 + sample.illuminationFraction * 0.55,

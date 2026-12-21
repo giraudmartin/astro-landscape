@@ -1,20 +1,15 @@
+import { workerPng } from './plMapWorkerClient'
 import * as maplibregl from 'maplibre-gl'
 import { glowFromBlackMarbleRgb } from './bortleFromRadiance'
-import {
-  colorizePlMapFromRadianceNw,
-  colorizePlMapPixel,
-} from './bortleMapColors'
+import { colorizePlMapPixel } from './bortleMapColors'
 import { lightPollutionCogUrl } from './cogConfig'
 import { LIGHT_POLLUTION_YEAR } from './lightPollutionProtocol'
 import { loadTile } from '../tileStore'
-import {
-  spreadMarginForZoom,
-  spreadRadianceForMapOverlay,
-} from './plMapOverlayGlow'
+import { plTileBounds, renderPlPixels } from './plMapRender'
+export { mercatorTileBbox, mercatorTilePixelToLonLat } from './plMapRender'
 import {
   readNativeRasterWindowFromCog,
   resolveLightPollutionCogUrl,
-  viirsDnToRadianceNw,
 } from './sampleFromCog'
 
 export const PL_MAP_OVERLAY_PROTOCOL = 'astro-pl-map-v18'
@@ -27,7 +22,6 @@ const GIBS_BASE =
   `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/${LIGHT_POLLUTION_YEAR}/GoogleMapsCompatible_Level8`
 
 let registeredName = ''
-let cogLive: boolean | null = null
 
 const EMPTY_PNG = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
@@ -44,12 +38,23 @@ const TILE_CACHE_MAX = 512
 /** Cap parallel decodes — overview is light; keep this modest for COG. */
 const MAX_IN_FLIGHT = 3
 let inFlight = 0
-const waitQueue: Array<() => void> = []
+// MapLibre submits the nearest tiles first. Remove obsolete requests immediately.
+const waitQueue = new Set<() => void>()
 
-async function withTileSlot<T>(fn: () => Promise<T>): Promise<T> {
+async function withTileSlot<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
   while (inFlight >= MAX_IN_FLIGHT) {
-    await new Promise<void>((resolve) => {
-      waitQueue.push(resolve)
+    await new Promise<void>((resolve, reject) => {
+      const wake = () => {
+        waitQueue.delete(wake)
+        signal.removeEventListener('abort', abort)
+        resolve()
+      }
+      const abort = () => {
+        waitQueue.delete(wake)
+        reject(signal.reason)
+      }
+      waitQueue.add(wake)
+      signal.addEventListener('abort', abort, { once: true })
     })
   }
   inFlight += 1
@@ -57,7 +62,7 @@ async function withTileSlot<T>(fn: () => Promise<T>): Promise<T> {
     return await fn()
   } finally {
     inFlight -= 1
-    const next = waitQueue.shift()
+    const next = waitQueue.values().next().value
     if (next) next()
   }
 }
@@ -72,73 +77,6 @@ function parseTileUrl(url: string): { z: number; x: number; y: number } | null {
   }
 }
 
-export function mercatorTilePixelToLonLat(
-  z: number,
-  x: number,
-  y: number,
-  px: number,
-  py: number,
-  tileSize = TILE,
-): { lon: number; lat: number } {
-  const n = 2 ** z
-  const lon = ((x + (px + 0.5) / tileSize) / n) * 360 - 180
-  const mercY = Math.PI * (1 - (2 * (y + (py + 0.5) / tileSize)) / n)
-  const lat =
-    ((2 * Math.atan(Math.exp(mercY)) - Math.PI / 2) * 180) / Math.PI
-  return {
-    lon,
-    lat: Math.max(-85.05112878, Math.min(85.05112878, lat)),
-  }
-}
-
-export function mercatorTileBbox(
-  z: number,
-  x: number,
-  y: number,
-): { west: number; south: number; east: number; north: number } {
-  const nw = mercatorTilePixelToLonLat(z, x, y, -0.5, -0.5)
-  const se = mercatorTilePixelToLonLat(z, x, y, TILE - 0.5, TILE - 0.5)
-  return { west: nw.lon, north: nw.lat, east: se.lon, south: se.lat }
-}
-
-function padBbox(
-  bbox: { west: number; south: number; east: number; north: number },
-  frac: number,
-): { west: number; south: number; east: number; north: number } {
-  const dlon = (bbox.east - bbox.west) * frac
-  const dlat = (bbox.north - bbox.south) * frac
-  return {
-    west: bbox.west - dlon,
-    east: bbox.east + dlon,
-    south: bbox.south - dlat,
-    north: bbox.north + dlat,
-  }
-}
-
-function sampleBilinear(
-  grid: Float32Array,
-  width: number,
-  height: number,
-  fx: number,
-  fy: number,
-): number {
-  if (width < 1 || height < 1) return 0
-  const x = Math.min(width - 1, Math.max(0, fx))
-  const y = Math.min(height - 1, Math.max(0, fy))
-  const x0 = Math.floor(x)
-  const y0 = Math.floor(y)
-  const x1 = Math.min(width - 1, x0 + 1)
-  const y1 = Math.min(height - 1, y0 + 1)
-  const tx = x - x0
-  const ty = y - y0
-  return (
-    grid[y0 * width + x0]! * (1 - tx) * (1 - ty) +
-    grid[y0 * width + x1]! * tx * (1 - ty) +
-    grid[y1 * width + x0]! * (1 - tx) * ty +
-    grid[y1 * width + x1]! * tx * ty
-  )
-}
-
 async function canvasToPng(canvas: HTMLCanvasElement): Promise<ArrayBuffer> {
   const out = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -147,127 +85,6 @@ async function canvasToPng(canvas: HTMLCanvasElement): Promise<ArrayBuffer> {
     )
   })
   return out.arrayBuffer()
-}
-
-function paintRgba(
-  data: Uint8ClampedArray,
-  radiance: Float32Array,
-  count: number,
-): void {
-  for (let i = 0; i < count; i += 1) {
-    const painted = colorizePlMapFromRadianceNw(radiance[i]!)
-    const o = i * 4
-    if (!painted) {
-      data[o] = 0
-      data[o + 1] = 0
-      data[o + 2] = 0
-      data[o + 3] = 0
-      continue
-    }
-    data[o] = painted.r
-    data[o + 1] = painted.g
-    data[o + 2] = painted.b
-    data[o + 3] = painted.a
-  }
-}
-
-async function probeCog(cogUrl: string): Promise<boolean> {
-  if (cogLive === true) return true
-  try {
-    const win = await readNativeRasterWindowFromCog(
-      { west: 2.2, south: 48.7, east: 2.5, north: 48.95 },
-      cogUrl,
-      { maxDim: 32 },
-    )
-    cogLive = win != null && win.width > 0
-  } catch {
-    cogLive = null
-    return false
-  }
-  return cogLive === true
-}
-
-/** Keep work grids small — full-res spread; nearest upscale avoids soft edge seams. */
-function workSizeForZoom(z: number): number {
-  if (z <= 8) return 96
-  if (z <= 10) return 128
-  return 160
-}
-
-async function renderFromCog(
-  z: number,
-  x: number,
-  y: number,
-  cogUrl: string,
-): Promise<ArrayBuffer | null> {
-  const work = workSizeForZoom(z)
-  const margin = spreadMarginForZoom(z)
-  const bbox = mercatorTileBbox(z, x, y)
-  // +1 so neighbour tiles share identical edge samples after spread.
-  const padded = padBbox(bbox, (margin + 1) / work)
-  const win = await readNativeRasterWindowFromCog(padded, cogUrl, {
-    // Preserve the native VIIRS grid across overlapping reads.
-    maxDim: Infinity,
-  })
-  if (!win || win.width < 2 || win.height < 2) return null
-
-  const radianceNative = new Float32Array(win.width * win.height)
-  for (let i = 0; i < radianceNative.length; i += 1) {
-    const dn = win.values[i]!
-    if (dn === win.nodata || !Number.isFinite(dn)) {
-      radianceNative[i] = 0
-      continue
-    }
-    radianceNative[i] = viirsDnToRadianceNw(dn) ?? 0
-  }
-
-  const big = work + margin * 2
-  const bigRad = new Float32Array(big * big)
-  const [west0, dx, , north0, , dy] = win.geotransform
-  const absDy = Math.abs(dy)
-
-  const sourceColumns = new Float64Array(big)
-  for (let px = 0; px < big; px++) {
-    const tilePx = ((px - margin + 0.5) / work) * TILE - 0.5
-    const { lon } = mercatorTilePixelToLonLat(z, x, y, tilePx, 0)
-    sourceColumns[px] = (lon - west0) / dx - 0.5
-  }
-  for (let py = 0; py < big; py += 1) {
-    const tilePy = ((py - margin + 0.5) / work) * TILE - 0.5
-    const { lat } = mercatorTilePixelToLonLat(z, x, y, 0, tilePy)
-    const fy = (north0 - lat) / absDy - 0.5
-    for (let px = 0; px < big; px += 1) {
-      const fx = sourceColumns[px]!
-      bigRad[py * big + px] = sampleBilinear(
-        radianceNative,
-        win.width,
-        win.height,
-        fx,
-        fy,
-      )
-    }
-  }
-
-  const spread = spreadRadianceForMapOverlay(bigRad, big, big, z)
-  // Interpolate radiance through the neighbouring halo before applying the palette.
-  const tileRad = new Float32Array(TILE * TILE)
-  const step = work / TILE
-  for (let py = 0; py < TILE; py++) {
-    const fy = margin + (py + 0.5) * step - 0.5
-    for (let px = 0; px < TILE; px++) {
-      const fx = margin + (px + 0.5) * step - 0.5
-      tileRad[py * TILE + px] = sampleBilinear(spread, big, big, fx, fy)
-    }
-  }
-  const canvas = document.createElement('canvas')
-  canvas.width = TILE
-  canvas.height = TILE
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('pl map overlay: no 2d context')
-  const img = ctx.createImageData(TILE, TILE)
-  paintRgba(img.data, tileRad, tileRad.length)
-  ctx.putImageData(img, 0, 0)
-  return canvasToPng(canvas)
 }
 
 /**
@@ -326,45 +143,111 @@ async function renderOverviewHeatmap(
   return canvasToPng(canvas)
 }
 
-async function renderPlMapTile(
-  z: number,
-  x: number,
-  y: number,
-): Promise<ArrayBuffer> {
-  const cacheKey = `${z}/${x}/${y}`
-  const cached = tileCache.get(cacheKey)
+declare const __PL_TILE_INDEX__: {
+  version: string
+  levels: Record<number, [number, number, number, number]>
+} | null
+
+function activeIndex() {
+  const index = typeof __PL_TILE_INDEX__ === 'undefined' ? null : __PL_TILE_INDEX__
+  return lightPollutionCogUrl() === '/light-pollution/viirs-vnl-2024-500m.cog.tif' ? index : null
+}
+
+export function bakedTilePath(z: number, x: number, y: number) {
+  const index = activeIndex()
+  const bounds = index?.levels[z]
+  if (!index || !bounds) return null
+  const [left, top, right, bottom] = bounds
+  if (x < left || x > right || y < top || y > bottom) return null
+  return ['/pl-tiles', index.version, z, x, y + '.png'].join('/')
+}
+
+// Use the same input fingerprint as the baked PNGs. Never persist an
+// unversioned COG or a GIBS substitute under a VIIRS key.
+async function cacheRenderedTile(cache: Cache, path: string, png: ArrayBuffer) {
+  await cache.put(path, new Response(png, { headers: { 'Content-Type': 'image/png' } }))
+  const keys = await cache.keys()
+  if (keys.length > TILE_CACHE_MAX) {
+    await Promise.all(keys.slice(0, keys.length - TILE_CACHE_MAX + 32).map(key => cache.delete(key)))
+  }
+}
+
+async function renderFromCog(z: number, x: number, y: number, url: string, signal: AbortSignal) {
+  const win = await readNativeRasterWindowFromCog(plTileBounds(z, x, y), url, { maxDim: Infinity })
+  signal.throwIfAborted()
+  if (!win || win.width < 2 || win.height < 2) return null
+  const png = await workerPng(z, x, y, win)
+  if (png) return png
+  signal.throwIfAborted()
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = TILE
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('pl map overlay: no 2d context')
+  ctx.putImageData(new ImageData(renderPlPixels(z, x, y, win), TILE), 0, 0)
+  return canvasToPng(canvas)
+}
+
+export async function renderPlMapTile(z: number, x: number, y: number, signal: AbortSignal): Promise<ArrayBuffer> {
+  signal.throwIfAborted()
+  const key = [z, x, y].join('/')
+  const cached = tileCache.get(key)
   if (cached) return cached
 
-  return withTileSlot(async () => {
-    const again = tileCache.get(cacheKey)
-    if (again) return again
-
-    let data: ArrayBuffer
-    const rawUrl = lightPollutionCogUrl()
-    const cogUrl = rawUrl ? resolveLightPollutionCogUrl(rawUrl) : null
-
-    if (z < COG_DETAIL_MIN_ZOOM) {
-      data = await renderOverviewHeatmap(z, x, y)
-    } else if (cogUrl && (await probeCog(cogUrl))) {
-      try {
-        data = (await renderFromCog(z, x, y, cogUrl)) ?? EMPTY_PNG.buffer.slice(0)
-      } catch (error) {
-        console.warn('[pl-map] COG tile failed', z, x, y, error)
-        return EMPTY_PNG.buffer.slice(0)
+  // Static PNGs do not occupy COG decode slots.
+  const path = bakedTilePath(z, x, y)
+  let data: ArrayBuffer | null = null
+  if (path) {
+    try {
+      const response = await fetch(path, { signal, cache: 'force-cache' })
+      if (response.ok && response.headers.get('content-type')?.startsWith('image/png')) {
+        data = await response.arrayBuffer()
       }
-    } else if (z <= 8) {
-      data = await renderOverviewHeatmap(z, x, y)
-    } else {
-      return EMPTY_PNG.buffer.slice(0)
+    } catch {
+      signal.throwIfAborted()
     }
+  }
 
-    if (tileCache.size >= TILE_CACHE_MAX) {
-      const first = tileCache.keys().next().value
-      if (first != null) tileCache.delete(first)
+  const version = activeIndex()?.version
+  const localPath = '/pl-rendered/' + version + '/' + key
+  let cache: Cache | undefined
+  if (!data && version && z >= COG_DETAIL_MIN_ZOOM) {
+    try {
+      cache = await caches.open('pl-rendered')
+      const hit = await cache.match(localPath)
+      if (hit) data = await hit.arrayBuffer()
+    } catch {
+      // Storage can be disabled or full. Rendering still works.
     }
-    tileCache.set(cacheKey, data)
-    return data
+  }
+  signal.throwIfAborted()
+  data ??= await withTileSlot(signal, async () => {
+    signal.throwIfAborted()
+    const again = tileCache.get(key)
+    if (again) return again
+    if (z < COG_DETAIL_MIN_ZOOM) return renderOverviewHeatmap(z, x, y)
+
+    const raw = lightPollutionCogUrl()
+    const url = raw && resolveLightPollutionCogUrl(raw)
+    if (url) {
+      // Read the requested window directly instead of probing Paris first.
+      const rendered = await renderFromCog(z, x, y, url, signal)
+      if (rendered) {
+        signal.throwIfAborted()
+        if (cache) void cacheRenderedTile(cache, localPath, rendered).catch(() => {})
+        return rendered
+      }
+    }
+    signal.throwIfAborted()
+    return z <= 8 ? renderOverviewHeatmap(z, x, y) : null
   })
+  signal.throwIfAborted()
+  if (!data) return EMPTY_PNG.buffer.slice(0)
+  if (tileCache.size >= TILE_CACHE_MAX) {
+    const first = tileCache.keys().next().value
+    if (first != null) tileCache.delete(first)
+  }
+  tileCache.set(key, data)
+  return data
 }
 
 export function ensurePlMapOverlayProtocol(): void {
@@ -376,13 +259,12 @@ export function ensurePlMapOverlayProtocol(): void {
       // gone
     }
     tileCache.clear()
-    cogLive = null
   }
-  maplibregl.addProtocol(PL_MAP_OVERLAY_PROTOCOL, async (params) => {
+  maplibregl.addProtocol(PL_MAP_OVERLAY_PROTOCOL, async (params, controller) => {
     const parsed = parseTileUrl(params.url)
     if (!parsed) throw new Error(`Bad pl-map URL: ${params.url}`)
-    const data = await renderPlMapTile(parsed.z, parsed.x, parsed.y)
-    return { data }
+    const data = await renderPlMapTile(parsed.z, parsed.x, parsed.y, controller.signal)
+    return { data: data.slice(0) }
   })
   registeredName = PL_MAP_OVERLAY_PROTOCOL
 }

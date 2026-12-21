@@ -177,3 +177,17 @@ First Rig (above). Code: `sumDirectionalFromCog`, `horizonGlowProfile.ts`.
 4. Falchi et al. (2016), Sci. Adv. — natural floor convention only (no atlas data).
 5. Elvidge et al. (2021), Remote Sensing 13(5):922 — VIIRS VNL.
 6. EOG CC BY 4.0 licence PDF — commercial OK with attribution.
+
+### Précalcul de la heatmap PL
+
+Lancer `npm run build:pl-tiles` avant de démarrer Vite ou de lancer `npm run build`. Le script de déploiement Sphere le fait automatiquement si le fichier VIIRS 2024 standard est disponible. Les PNG et leur index restent dans `public/pl-tiles/`, hors Git. Redémarrer Vite après une génération pour charger le nouvel index.
+
+Par défaut, le générateur couvre la France métropolitaine et ses environs aux niveaux de **tuile** 7 à 9. Avec des tuiles de 256 px, le niveau de tuile peut différer du zoom caméra. Les variables suivantes permettent de changer la couverture.
+
+- `PL_BBOX` définit les bornes ouest,sud,est,nord en degrés. La valeur initiale est `-5.5,41,10,51.5`.
+- `PL_MAX_ZOOM` accepte les niveaux 7 à 11. Chaque niveau supplémentaire multiplie approximativement par quatre le nombre de fichiers.
+- `PL_COG_FILE` indique l’emplacement local du fichier standard `viirs-vnl-2024-500m.cog.tif` sur le serveur de compilation.
+
+Le navigateur utilise le cache HTTP des PNG versionnés. Hors couverture et en cas de PNG manquant, il lit directement la fenêtre VIIRS demandée. Des workers calculent la diffusion, la couleur et l’encodage PNG. Le cache persistant de ces rendus contient au plus environ 512 tuiles par origine. Il nécessite un index versionné et le COG standard. Les sources personnalisées et les installations sans index continuent à fonctionner en calcul local.
+
+Après génération avec la couverture par défaut, `node scripts/qa-pl-tiles.mjs` vérifie la couche seule sur le globe MapLibre autour de Paris avec Chromium. Le scénario mobile simule un PNG absent et contrôle la mise en cache du rendu. Captures dans `artifacts/pl/`.

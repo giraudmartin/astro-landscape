@@ -57,3 +57,4 @@ scripts/_openngc_addendum.csv
 *.njsproj
 *.sln
 *.sw?
+/public/pl-tiles/

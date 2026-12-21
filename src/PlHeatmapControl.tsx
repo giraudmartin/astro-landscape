@@ -24,7 +24,7 @@ type PlHeatmapControlProps = {
   onLegendOpenChange?: (next: boolean) => void
 }
 
-const OP_MIN = 0.15
+const OP_MIN = 0
 const OP_MAX = 1
 /**
  * Must match `.pl-heatmap-control__groove` top/bottom inset in App.css.
@@ -111,6 +111,7 @@ export function PlHeatmapControl({
     event.preventDefault()
     event.stopPropagation()
     draggingRef.current = true
+    event.currentTarget.focus({ preventScroll: true })
     event.currentTarget.setPointerCapture(event.pointerId)
     setFromClientY(event.clientY)
   }
@@ -227,6 +228,7 @@ export function PlHeatmapControl({
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
+            onLostPointerCapture={onPointerUp}
             onKeyDown={onKeyDown}
             onKeyUp={onKeyUp}
           >

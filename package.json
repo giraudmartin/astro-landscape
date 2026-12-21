@@ -12,6 +12,7 @@
     "build:milkyway-globe": "python scripts/build_milkyway_globe.py",
     "build:viirs-bortle": "python scripts/build-viirs-bortle-cog-rasterio.py --from-gibs",
     "build:viirs-bortle:eog": "python scripts/build-viirs-bortle-cog-rasterio.py",
+    "build:pl-tiles": "node scripts/build-pl-tiles.mjs",
     "build:catalogs": "node scripts/build-celestial-catalogs.mjs",
     "test": "vitest run",
     "test:nonregression": "vitest run src/stelProjector.nonregression.test.ts src/stelProjector.fov.test.ts src/stelStereoChord.test.ts",

@@ -380,7 +380,7 @@ function normalizeZoomIndex(value: unknown): number {
 function normalizePlHeatmapOpacity(value: unknown): number {
   const n = Number(value)
   if (!Number.isFinite(n)) return DEFAULT_MAP_SETTINGS.plHeatmapOpacity
-  return Math.min(1, Math.max(0.15, n))
+  return Math.min(1, Math.max(0, n))
 }
 
 function normalizeMap(value: unknown): MapSettings {

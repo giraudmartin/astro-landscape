@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   SENSOR_FORMAT_SHORT,
+  SENSOR_CROP_FACTOR,
   viewfinderFrameModeLabel,
   viewfinderFrameModeTitle,
   VIEWFINDER_FRAME_MODES,
@@ -20,6 +21,8 @@ import {
 import type { CelestialObject } from './celestialObjects'
 import { useT } from './i18n'
 import type { TimelapsePlan } from './timelapse'
+import type { TimelapseSite } from './timelapseSheet'
+import { NpfInputs } from './NpfInputs'
 import { ViewfinderCameraPanel } from './ViewfinderCameraPanel'
 import { ViewfinderPanoramaPanel } from './ViewfinderPanoramaPanel'
 import { ViewfinderTimelapsePanel } from './ViewfinderTimelapsePanel'
@@ -51,6 +54,7 @@ type ViewfinderCaptureCapsuleProps = {
   frameMode: ViewfinderFrameMode
   panorama: PanoramaPlan
   timelapse: TimelapsePlan
+  timelapseSite: TimelapseSite
   opticalHFovDeg: number
   opticalVFovDeg: number
   /** Framing centre for panorama start/end head angles. */
@@ -65,7 +69,7 @@ type ViewfinderCaptureCapsuleProps = {
   onReview: () => void
   onPanoramaChange: (next: PanoramaPlan) => void
   onTimelapseChange: (next: TimelapsePlan) => void
-  onStartTimelapsePreview: () => void
+  onStartTimelapsePreview: (photo?: boolean) => void
   timelapsePreviewPlaying?: boolean
   /** True while the Timelapse settings sheet is open (cadrage save intent). */
   onTimelapseSettingsOpenChange?: (open: boolean) => void
@@ -88,6 +92,7 @@ export function ViewfinderCaptureCapsule({
   frameMode,
   panorama,
   timelapse,
+  timelapseSite,
   opticalHFovDeg,
   opticalVFovDeg,
   framingYawDeg,
@@ -228,7 +233,7 @@ export function ViewfinderCaptureCapsule({
       openPanel('pano')
       return
     }
-    // Free / Photo: barre ouverte, ne force pas une carte.
+    setSettingsPanel(null)
     if (compact) setBarExpanded(true)
   }
 
@@ -250,6 +255,10 @@ export function ViewfinderCaptureCapsule({
       if (compact) setBarExpanded(true)
     }
 
+  const cameraInputs = {
+    plan: timelapse, crop: SENSOR_CROP_FACTOR[sensorFormat],
+    onChange: onTimelapseChange, onFormat: onSensorFormatChange,
+  }
   const lensSummary = (
     <span className="vf-capture-capsule__lens">
       <b>{lens} mm</b>
@@ -361,6 +370,7 @@ export function ViewfinderCaptureCapsule({
                 >
                   {VIEWFINDER_FRAME_MODES.map((mode) => {
                     const selected = frameMode === mode
+                    const title = viewfinderFrameModeTitle(mode)
                     const Icon = FRAME_MODE_ICONS[mode]
                     return (
                       <button
@@ -368,8 +378,8 @@ export function ViewfinderCaptureCapsule({
                         type="button"
                         role="radio"
                         aria-checked={selected}
-                        aria-label={viewfinderFrameModeTitle(mode)}
-                        title={viewfinderFrameModeTitle(mode)}
+                        aria-label={title}
+                        title={title}
                         className={
                           selected
                             ? 'vf-capture-capsule__mode is-active'
@@ -410,6 +420,7 @@ export function ViewfinderCaptureCapsule({
       )}
 
       <ViewfinderCameraPanel
+        npfInputs={<NpfInputs {...cameraInputs} sequence={false} />}
         hideToggle
         open={settingsPanel === 'camera'}
         onOpenChange={onPanelOpenChange('camera')}
@@ -420,7 +431,12 @@ export function ViewfinderCaptureCapsule({
         onFocalMmChange={onFocalMmChange}
         onOrientationChange={onOrientationChange}
         onFrameRollChange={onFrameRollChange}
-        onSensorFormatChange={onSensorFormatChange}
+        onSensorFormatChange={format => {
+          if (timelapse.cameraModel && format !== sensorFormat) {
+            onTimelapseChange({ ...timelapse, cameraModel: undefined })
+          }
+          onSensorFormatChange(format)
+        }}
       />
 
       <ViewfinderPanoramaPanel
@@ -446,6 +462,7 @@ export function ViewfinderCaptureCapsule({
       />
 
       <ViewfinderTimelapsePanel
+        npfInputs={<NpfInputs {...cameraInputs} sequence />}
         hideToggle
         open={settingsPanel === 'timelapse'}
         onOpenChange={onPanelOpenChange('timelapse')}
@@ -454,7 +471,9 @@ export function ViewfinderCaptureCapsule({
         onStartPreview={onStartTimelapsePreview}
         previewPlaying={timelapsePreviewPlaying}
         selectedCelestial={selectedCelestial}
-        focalMm={focalMm}
+        cropFactor={SENSOR_CROP_FACTOR[sensorFormat]}
+        site={timelapseSite}
+        camera={{ focalMm, sensor: SENSOR_FORMAT_SHORT[sensorFormat], orientation, frameRollDeg }}
       />
     </div>
   )

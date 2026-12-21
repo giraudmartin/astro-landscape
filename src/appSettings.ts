@@ -29,6 +29,7 @@ import {
 } from './panorama'
 import {
   DEFAULT_TIMELAPSE_PLAN,
+  TIMELAPSE_POSE_MAX_S,
   normalizeTimelapsePlan,
   type TimelapsePlan,
 } from './timelapse'
@@ -179,6 +180,9 @@ export type ImmersiveSettings = {
   /** Native VIIRS pixels drawn on the relief — diagnostic only. */
   localHaloViirsGround: boolean
   localHaloViirsOpacity: number
+  showShutter: boolean
+  photoPoseS: number
+  photoAperture: number
   showConstellations: boolean
   showCelestialGrid: boolean
   showAzimuthGrid: boolean
@@ -271,6 +275,9 @@ export const DEFAULT_IMMERSIVE_SETTINGS: ImmersiveSettings = {
   localHaloTempK: LOCAL_HALO_TEMP_K_DEFAULT,
   localHaloViirsGround: LOCAL_HALO_VIIRS_GROUND_DEFAULT,
   localHaloViirsOpacity: LOCAL_HALO_VIIRS_OPACITY_DEFAULT,
+  showShutter: true,
+  photoPoseS: DEFAULT_TIMELAPSE_PLAN.poseS,
+  photoAperture: DEFAULT_TIMELAPSE_PLAN.aperture,
   showConstellations: true,
   showCelestialGrid: false,
   showAzimuthGrid: false,
@@ -535,6 +542,11 @@ function normalizeImmersive(value: unknown): ImmersiveSettings {
           DEFAULT_IMMERSIVE_SETTINGS.localHaloViirsOpacity,
       ),
     ),
+    showShutter: readBoolean(row.showShutter, DEFAULT_IMMERSIVE_SETTINGS.showShutter),
+    photoPoseS: typeof row.photoPoseS === 'number' && row.photoPoseS >= 0.001 && row.photoPoseS <= TIMELAPSE_POSE_MAX_S
+      ? row.photoPoseS : timelapse.poseS,
+    photoAperture: typeof row.photoAperture === 'number' && row.photoAperture >= 0.5 && row.photoAperture <= 64
+      ? row.photoAperture : timelapse.aperture,
     showConstellations: readBoolean(
       row.showConstellations,
       DEFAULT_IMMERSIVE_SETTINGS.showConstellations,

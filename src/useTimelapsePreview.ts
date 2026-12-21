@@ -8,7 +8,9 @@ import {
 import { parallacticAngleRad } from './moonGlobe'
 import {
   timelapseFieldRollDeg,
+  motionAtShot,
   timelapsePreviewFrameDelayMs,
+  timelapseStarTrailArcRad,
   timelapseShotCount,
   timelapseShotUtcMs,
   type TimelapsePlan,
@@ -23,6 +25,7 @@ export type TimelapsePreviewStatus = {
   phase: TimelapsePreviewPhase
   /** True while the timeline should stay hidden (playing / paused / ended). */
   active: boolean
+  starTrailArcRad: number
   shotIndex: number
   shotCount: number
   support: TimelapseSupport
@@ -43,6 +46,21 @@ type PreviewSession = {
   q0Rad: number
 }
 
+function previewStatus(
+  session: PreviewSession,
+  phase: Exclude<TimelapsePreviewPhase, 'idle'>,
+  shotIndex: number,
+): TimelapsePreviewStatus {
+  return {
+    phase,
+    active: true,
+    shotIndex,
+    shotCount: session.shotCount,
+    support: session.support,
+    starTrailArcRad: timelapseStarTrailArcRad(session.plan.poseS, session.support),
+  }
+}
+
 type UseTimelapsePreviewArgs = {
   lat: number
   lon: number
@@ -53,10 +71,12 @@ type UseTimelapsePreviewArgs = {
   onSkyUtcChange: (utcMs: number) => void
   onLookChange: (yaw: number, pitch: number, rollDeg?: number) => void
   onFrameRollChange: (rollDeg: number) => void
+  onRailChange: (east: number, north: number) => void
 }
 
 const IDLE: TimelapsePreviewStatus = {
   phase: 'idle',
+  starTrailArcRad: 0,
   active: false,
   shotIndex: 0,
   shotCount: 0,
@@ -77,6 +97,7 @@ export function useTimelapsePreview({
   onSkyUtcChange,
   onLookChange,
   onFrameRollChange,
+  onRailChange,
 }: UseTimelapsePreviewArgs) {
   const [status, setStatus] = useState<TimelapsePreviewStatus>(IDLE)
   const sessionRef = useRef<PreviewSession | null>(null)
@@ -136,6 +157,12 @@ export function useTimelapsePreview({
       onSkyUtcChange(utc)
       onFrameRollChange(0)
 
+      if (session.support === 'motorized' && session.plan.motion) {
+        const shot = motionAtShot(session.plan.motion, index, session.shotCount)
+        onRailChange(shot.east, shot.north)
+        onLookChange(shot.yaw, shot.pitch, 0)
+        return
+      }
       if (session.support !== 'equatorial') {
         // Fixed tripod: camera stays put, sky drifts through the frame.
         onLookChange(session.startLook.yaw, session.startLook.pitch, 0)
@@ -149,7 +176,7 @@ export function useTimelapsePreview({
       const fieldRollDeg = timelapseFieldRollDeg(session.q0Rad, q)
       onLookChange(target.yaw, target.pitch, fieldRollDeg)
     },
-    [lat, onFrameRollChange, onLookChange, onSkyUtcChange, resolveTarget],
+    [lat, onFrameRollChange, onRailChange, onLookChange, onSkyUtcChange, resolveTarget],
   )
 
   const finishToEnded = useCallback(() => {
@@ -158,13 +185,7 @@ export function useTimelapsePreview({
     if (!session) return
     const last = Math.max(0, session.shotCount - 1)
     shotIndexRef.current = last
-    setStatus({
-      phase: 'ended',
-      active: true,
-      shotIndex: last,
-      shotCount: session.shotCount,
-      support: session.support,
-    })
+    setStatus(previewStatus(session, 'ended', last))
   }, [])
 
   const scheduleFrom = useCallback(
@@ -286,35 +307,24 @@ export function useTimelapsePreview({
     setStatus(IDLE)
     onFrameRollChange(0)
     if (session) {
+      onRailChange(0, 0)
       onSkyUtcChange(session.startUtcMs)
       onLookChange(session.startLook.yaw, session.startLook.pitch, 0)
     }
-  }, [onFrameRollChange, onLookChange, onSkyUtcChange])
+  }, [onFrameRollChange, onRailChange, onLookChange, onSkyUtcChange])
 
   const pause = useCallback(() => {
     if (phaseRef.current !== 'playing') return
     clearTimer()
     const session = sessionRef.current
     if (!session) return
-    setStatus({
-      phase: 'paused',
-      active: true,
-      shotIndex: shotIndexRef.current,
-      shotCount: session.shotCount,
-      support: session.support,
-    })
+    setStatus(previewStatus(session, 'paused', shotIndexRef.current))
   }, [])
 
   const resume = useCallback(() => {
     const session = sessionRef.current
     if (!session || phaseRef.current !== 'paused') return
-    setStatus({
-      phase: 'playing',
-      active: true,
-      shotIndex: shotIndexRef.current,
-      shotCount: session.shotCount,
-      support: session.support,
-    })
+    setStatus(previewStatus(session, 'playing', shotIndexRef.current))
     scheduleFrom(shotIndexRef.current)
   }, [scheduleFrom])
 
@@ -325,26 +335,14 @@ export function useTimelapsePreview({
     clearTimer()
     shotIndexRef.current = 0
     applyShot(session, 0)
-    setStatus({
-      phase: 'paused',
-      active: true,
-      shotIndex: 0,
-      shotCount: session.shotCount,
-      support: session.support,
-    })
+    setStatus(previewStatus(session, 'paused', 0))
   }, [applyShot])
 
   const startPlayback = useCallback(
     (session: PreviewSession, fromIndex = 0) => {
       sessionRef.current = session
       shotIndexRef.current = fromIndex
-      setStatus({
-        phase: 'playing',
-        active: true,
-        shotIndex: fromIndex,
-        shotCount: session.shotCount,
-        support: session.support,
-      })
+      setStatus(previewStatus(session, 'playing', fromIndex))
       applyShot(session, fromIndex)
       scheduleFrom(fromIndex)
     },
@@ -352,12 +350,19 @@ export function useTimelapsePreview({
   )
 
   const start = useCallback(
-    (plan: TimelapsePlan) => {
+    (plan: TimelapsePlan, paused = false) => {
       clearTimer()
       const session = buildSession(plan)
+      if (paused) {
+        sessionRef.current = session
+        shotIndexRef.current = 0
+        setStatus(previewStatus(session, 'paused', 0))
+        applyShot(session, 0)
+        return
+      }
       startPlayback(session, 0)
     },
-    [buildSession, startPlayback],
+    [applyShot, buildSession, startPlayback],
   )
 
   const replay = useCallback(() => {
@@ -379,25 +384,13 @@ export function useTimelapsePreview({
 
       if (next >= last) {
         clearTimer()
-        setStatus({
-          phase: 'ended',
-          active: true,
-          shotIndex: next,
-          shotCount: session.shotCount,
-          support: session.support,
-        })
+        setStatus(previewStatus(session, 'ended', next))
         return
       }
 
       const phase =
         phaseRef.current === 'ended' ? 'paused' : phaseRef.current
-      setStatus({
-        phase,
-        active: true,
-        shotIndex: next,
-        shotCount: session.shotCount,
-        support: session.support,
-      })
+      setStatus(previewStatus(session, phase, next))
 
       if (phase === 'playing') {
         scheduleFrom(next)

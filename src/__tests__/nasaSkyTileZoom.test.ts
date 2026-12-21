@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chooseTileZoom, createNasaSkyTileLayer } from '../nasaSkyTiles'
+import { chooseTileZoom, createNasaSkyTileLayer, type SkyTileNeighbors } from '../nasaSkyTiles'
 import manifest from '../../public/sky/tiles/manifest.json'
 
 afterEach(() => {
@@ -16,7 +16,9 @@ function setup(mobile = false) {
     pending.push(() => done?.(texture, {}))
     return texture
   })
+  const links = new Map<THREE.Material, SkyTileNeighbors>()
   const layer = createNasaSkyTileLayer({
+    configureMaterial: (material, neighbors) => links.set(material, neighbors),
     layer: 'milkyway', manifest, mobile, radius: 100, renderOrder: 20,
     blending: THREE.NormalBlending,
   })!
@@ -31,7 +33,7 @@ function setup(mobile = false) {
   // Identical angular tessellation means refinement preserves triangle count.
   const indices = () => meshes.reduce((sum, { visible, geometry }) =>
     sum + (visible ? Math.min(geometry.drawRange.count, geometry.index!.count) : 0), 0)
-  return { layer, camera, drain, pending, meshes, indices }
+  return { layer, camera, drain, pending, meshes, indices, links }
 }
 
 describe('Milky Way texture streaming', () => {
@@ -74,7 +76,7 @@ describe('Milky Way texture streaming', () => {
   })
 
   it('pins only Z0 and loads visible Z1 tiles even at wide angles', () => {
-    const { layer, camera, meshes, pending, drain } = setup(true)
+    const { layer, camera, meshes, pending, drain, links } = setup(true)
     camera.userData.stageVfovDeg = 90
     layer.update(camera)
     expect(pending).toHaveLength(2)
@@ -83,6 +85,12 @@ describe('Milky Way texture streaming', () => {
     expect(meshes.slice(2).map(m => m.name).sort()).toEqual([
       'tile:1/0/0', 'tile:1/0/1', 'tile:1/3/0', 'tile:1/3/1',
     ])
+    const material = (name:string) => meshes.find(m => m.name === name)!.material as THREE.MeshBasicMaterial
+    const edge = links.get(material('tile:1/0/0'))!
+    expect(edge.uMwLeft.value).toBe(material('tile:1/3/0').map)
+    expect(edge.uMwLeftUv.value.toArray()).toEqual([0,0,1])
+    expect(edge.uMwRight.value).toBe(material('tile:0/0/0').map)
+    expect(edge.uMwRightUv.value.toArray()).toEqual([1,1,0.5])
     layer.dispose()
   })
 

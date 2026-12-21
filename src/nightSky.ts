@@ -8,11 +8,13 @@ import {
 } from './constellationHtmlLabels'
 import { createSkyGrid } from './skyGrid'
 import { requestRender } from './renderInvalidation'
+import { STAR_MAG_DEPTH_MAX } from './starRevealSettings'
 import {
   createNasaSkyTileLayer,
   loadNasaSkyTilesManifest,
   type NasaSkyTileLayerHandle,
   type NasaSkyTileLayerId,
+  type SkyTileNeighbors,
 } from './nasaSkyTiles'
 import { attachStelProjector } from './stelProjector'
 import {
@@ -134,6 +136,8 @@ export type NightSkyHandle = {
     showConstellations?: boolean
     showCelestialGrid?: boolean
     showAzimuthGrid?: boolean
+    /** Standalone shutter review only, including its clean and annotated renders. */
+    photoCapture?: boolean
     /** Extra HYG magnitude depth (0 = default FOV curve). */
     starMagDepth?: number
     /** Wide↔tele magnitude-span multiplier (1 = default). */
@@ -260,8 +264,10 @@ export function createNightSky(opts?: {
   const mwContrastUniform = { value: 1 }
   const mwSaturationUniform = { value: 1 }
 
-  const milkyShaderHook = (material: THREE.MeshBasicMaterial) => {
+  const milkyShaderHook = (material: THREE.MeshBasicMaterial, neighbors: SkyTileNeighbors) => {
     material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, neighbors)
+      shader.uniforms.uMwArc = vectorLayers.trailArcRad
       shader.uniforms.uMoonContrast = vectorLayers.moonContrast
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
@@ -278,9 +284,9 @@ export function createNightSky(opts?: {
 
       shader.fragmentShader = shader.fragmentShader
         .replace(
-          '#include <common>',
+          '#include <map_pars_fragment>',
           /* glsl */ `
-            #include <common>
+            #include <map_pars_fragment>
             varying float vMoonContrast;
             uniform float uMilkyWayExposure;
             uniform float uMilkyWayAmount;
@@ -288,31 +294,66 @@ export function createNightSky(opts?: {
             uniform float uMwBrightness;
             uniform float uMwContrast;
             uniform float uMwSaturation;
+            uniform float uMwArc;
+            uniform vec2 uMwGrid;
+            uniform sampler2D uMwLeft, uMwRight;
+            uniform vec3 uMwLeftUv, uMwRightUv;
+
+            vec2 tileUv(vec2 uv) {
+              return (uv - 0.5) * (1.0 - 1.0 / uMwGrid.y) + 0.5;
+            }
+            vec4 exposureSample(vec2 uv) {
+              if (uv.x < 0.0 && uMwLeftUv.z > 0.0) {
+                vec2 left = (uv + vec2(1.,0.) + uMwLeftUv.xy) * uMwLeftUv.z;
+                return textureLod(uMwLeft, tileUv(left), 0.);
+              }
+              if (uv.x > 1.0 && uMwRightUv.z > 0.0) {
+                vec2 right = (uv - vec2(1.,0.) + uMwRightUv.xy) * uMwRightUv.z;
+                return textureLod(uMwRight, tileUv(right), 0.);
+              }
+              return textureLod(map, tileUv(uv), 0.);
+            }
+
+            vec4 milkyDisplay(vec4 color) {
+              color.rgb *= uMilkyWayAmount * uMilkyWayExposure;
+              if (uMwGradeOn > 0.5) {
+                color.rgb *= uMwBrightness;
+                color.rgb = (color.rgb - 0.5) * uMwContrast + 0.5;
+                float luma = dot(max(color.rgb, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+                color.rgb = max(mix(vec3(luma), color.rgb, uMwSaturation), vec3(0.0));
+              }
+              // Average the same displayed layer as in the viewfinder. Applying
+              // the nonlinear output curve after averaging lifts dark dust lanes.
+              return linearToOutputTexel(color);
+            }
           `,
         )
         .replace(
           '#include <map_fragment>',
           /* glsl */ `
-            #include <map_fragment>
+            // J2000 equirectangular tiles: a spin about celestial north is
+            // a longitude shift. The sphere projection handles declination.
+            if (uMwArc <= 0.0) {
+              #include <map_fragment>
+              diffuseColor = milkyDisplay(diffuseColor);
+            } else {
+              float span = uMwArc * uMwGrid.x / (2.0 * PI);
+              int taps = int(clamp(ceil(span * uMwGrid.y), 2.0, 128.0));
+              vec2 uv = (vMapUv - 0.5) / (1.0 - 1.0 / uMwGrid.y) + 0.5;
+              vec4 sum = vec4(0.);
+              for (int i = 0; i < taps; ++i) {
+                float t = (float(i) + 0.5) / float(taps) - 0.5;
+                sum += milkyDisplay(diffuseColor * exposureSample(uv + vec2(t * span, 0.)));
+              }
+              diffuseColor = sum / float(taps);
+            }
             // Fade only the additive tiles, leaving the background veil stable.
             diffuseColor.a *= vMoonContrast;
-            diffuseColor.rgb *= uMilkyWayAmount;
-            diffuseColor.rgb *= uMilkyWayExposure;
-
-            if (uMwGradeOn > 0.5) {
-              diffuseColor.rgb *= uMwBrightness;
-              diffuseColor.rgb = (diffuseColor.rgb - 0.5) * uMwContrast + 0.5;
-              float luma = dot(
-                max(diffuseColor.rgb, vec3(0.0)),
-                vec3(0.2126, 0.7152, 0.0722)
-              );
-              diffuseColor.rgb = mix(vec3(luma), diffuseColor.rgb, uMwSaturation);
-              diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.0));
-            }
           `,
         )
+        .replace('#include <colorspace_fragment>', '')
     }
-    material.customProgramCacheKey = () => 'astro-milky-way-v10'
+    material.customProgramCacheKey = () => 'astro-milky-way-v11'
     material.depthWrite = false
     material.needsUpdate = true
     attachStelProjector(material, { refractSky: true })
@@ -394,6 +435,7 @@ export function createNightSky(opts?: {
       showConstellations = false,
       showCelestialGrid = false,
       showAzimuthGrid = false,
+      photoCapture = false,
       starMagDepth = 0,
       starZoomSpan = 1,
       starBrightness = 1,
@@ -481,7 +523,6 @@ export function createNightSky(opts?: {
         starZoomSpan = 0
         starBrightness = 1.45
         starGlow = 0.65
-        starTrailArcRad = 0
         milkyWayNebLook = EYE_MILKY_WAY
       }
       vectorLayers.setOpacity(layerOpacity)
@@ -497,12 +538,14 @@ export function createNightSky(opts?: {
           : camera.fov
       vectorLayers.setView(stageFov, {
         nakedEye,
-        depth: starMagDepth,
+        photoCapture,
+        depth: photoCapture ? STAR_MAG_DEPTH_MAX : starMagDepth,
         zoomSpan: starZoomSpan,
         magPenalty: lightPollutionMagPenalty,
       })
       vectorLayers.setStarTrailArcRad(
-        nightOn && Number.isFinite(starTrailArcRad) ? starTrailArcRad : 0,
+        nightOn ? starTrailArcRad : 0,
+        drawingHeight ?? viewSize?.height,
       )
       vectorLayers.setStarsVisible(nightOn || eclipseSky > 0)
       const constellationsOn = nightOn && showConstellations
@@ -576,7 +619,7 @@ export function createNightSky(opts?: {
         const showDome = showVeil && showMilkyWay
         milkyWayTiles.setVisible(showDome)
         milkyWayTiles.setOpacity(nakedEye ? mwOp * 0.7 : mwOp)
-        if (showDome) milkyWayTiles.update(camera, drawingHeight ?? viewSize?.height)
+        if (showDome) milkyWayTiles.update(camera, drawingHeight ?? viewSize?.height, vectorLayers.trailArcRad.value)
       }
     },
     dispose: () => {

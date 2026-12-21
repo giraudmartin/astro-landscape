@@ -46,6 +46,7 @@ import {
   SENSOR_CROP_FACTOR,
   STAGE_VFOV_DEFAULT_DEG,
   verticalFovDegFromFocalMm,
+  viewfinderFrameSizeForProjection,
   type SensorFormat,
   type ViewfinderFrameMode,
   type ViewfinderOrientation,
@@ -180,6 +181,11 @@ import {
   type TimelapsePlan,
 } from './timelapse'
 import { TimelapsePreviewHud } from './TimelapsePreviewHud'
+import { TimelapsePhoto } from './TimelapsePhoto'
+import { PhotoShutter } from './PhotoShutter'
+import { createSkyFocusOverlay, updateTerrainFocus, type FocusPass } from './terrainFocus'
+import { landscapeEyeRay } from './landscapeTarget'
+import { npfLimits } from './npf'
 import { useTimelapsePreview } from './useTimelapsePreview'
 import {
   OPEN_TIMELAPSE_SETTINGS_EVENT,
@@ -666,14 +672,32 @@ export function ImmersiveView({
   }, [])
   /** Re-publish the view to the bridge (map dock, share link). */
   const publishViewRef = useRef<() => void>(() => {})
-  /** Resolves once a frame reflecting the current state is on the canvas. */
-  const renderThumbRef = useRef<((view: FramingViewSnapshot) => HTMLCanvasElement | null) | null>(null)
+  type PhotoLens = Pick<FramingViewSnapshot, 'sensorFormat' | 'focalMm' | 'orientation'> & {
+    focus?: FocusPass | null
+    frame?: { yaw: number; pitch: number; roll: number; trail: number }
+    crop?: { w: number; h: number; angle: number }
+  }
+  const savedImmersive = useMemo(() => loadAppSettings().immersive, [])
+  const [showShutter, setShowShutter] = useState(savedImmersive.showShutter)
+  const [singlePhoto, setSinglePhoto] = useState<{ yaw: number; pitch: number; roll: number } | null>(null)
+  const [focusPass, setFocusPass] = useState<FocusPass | null>(null)
+  const [focusedPhoto, setFocusedPhoto] = useState<HTMLCanvasElement | null>(null)
+  const terrainDepth = useRef<(u:number, v:number) => number>(() => 0)
+  const reviewLock = useRef<{ utc:number; now:number; camera:THREE.PerspectiveCamera; cleanTrail?:number } | null>(null)
+  const [photoTracked, setPhotoTracked] = useState(savedImmersive.timelapse.support === 'equatorial')
+  const [photoTrails, setPhotoTrails] = useState(false)
+  const [photoPoseS, setPhotoPoseS] = useState(savedImmersive.photoPoseS)
+  const [photoAperture, setPhotoAperture] = useState(savedImmersive.photoAperture)
+  const renderThumbRef = useRef<((view: FramingViewSnapshot | PhotoLens) => HTMLCanvasElement | null) | null>(null)
+  const photoRequest = useRef<PhotoLens | null>(null)
+  const [photoOpen, setPhotoOpen] = useState(false)
+  const [photoSource, setPhotoSource] = useState<HTMLCanvasElement | null>()
   /** DEM height updates from the map must NOT rebuild the WebGL scene. */
   const groundElevationRef = useRef(groundElevationM)
   groundElevationRef.current = groundElevationM
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
-  const savedImmersive = useMemo(() => loadAppSettings().immersive, [])
+
   const [auroraSettings,setAuroraSettings] = useState(() => readInitialShareLink()?.aurora ?? defaultAurora)
   const stormKp = active && auroraSettings.enabled && !auroraSettings.forecast && auroraSettings.peaks
     ? auroraSettings.kp : null
@@ -1261,12 +1285,6 @@ export function ImmersiveView({
   const lightPollutionBortleFactorRef = useRef(0)
   const lightPollutionMeanRef = useRef(0)
   const lightPollutionPeakIntensityRef = useRef(0)
-  /** Live fixed-tripod star-trail arc — only while the Timelapse planner is active. */
-  const starTrailArcRadRef = useRef(0)
-  starTrailArcRadRef.current =
-    cadrageSaveMode === 'timelapse'
-      ? timelapseStarTrailArcRad(timelapse.poseS, timelapse.support)
-      : 0
 
   useEffect(() => {
     patchAppSettings({
@@ -1276,6 +1294,9 @@ export function ImmersiveView({
         frameRollDeg,
         sensorFormat,
         frameMode: requestedFrameMode,
+        showShutter,
+        photoPoseS,
+        photoAperture,
         panorama,
         timelapse,
         projection: 'stereographic',
@@ -1329,6 +1350,9 @@ export function ImmersiveView({
     frameRollDeg,
     sensorFormat,
     requestedFrameMode,
+    showShutter,
+    photoPoseS,
+    photoAperture,
     panorama,
     timelapse,
     eyeHeightM,
@@ -1406,6 +1430,8 @@ export function ImmersiveView({
     syncTarget: () => void
     alignmentSite: (tolerance: number, signal: AbortSignal) => Promise<AlignmentSite | null>
     setLook: (yaw: number, pitch: number, rollDeg?: number) => void
+    setRail: (east: number, north: number) => void
+    cameraXZ: () => { x: number; z: number }
     setSkyUtc: (utcMs: number) => void
     setStageFov: (vfovDeg: number) => void
     setEyeHeight: (meters: number) => void
@@ -1589,6 +1615,9 @@ export function ImmersiveView({
           applyFrameMode(freeView ? 'off' : view.frameMode)
           beforeFree.current = null
           if (view.timelapse) setTimelapse(view.timelapse)
+          else if (view.sensorFormat !== sensorFormat) {
+            setTimelapse(current => ({ ...current, cameraModel: undefined }))
+          }
         }
         setFocalMm(view.focalMm)
         setOrientation(view.orientation)
@@ -1662,8 +1691,16 @@ export function ImmersiveView({
       )
     },
     onFrameRollChange: setTimelapseFrameRollDeg,
+    onRailChange: (east, north) => apiRef.current?.setRail(east, north),
   })
   const timelapsePreviewActive = timelapsePreview.status.active
+  // Starting playback can switch the framing mode to DSLR.
+  const starTrailArcRadRef = useRef(0)
+  starTrailArcRadRef.current = timelapsePreviewActive
+    ? timelapsePreview.status.starTrailArcRad
+    : cadrageSaveMode === 'timelapse' && !nakedEye
+      ? timelapseStarTrailArcRad(timelapse.poseS, timelapse.support)
+      : 0
   useForecastTime(auroraSettings.enabled && auroraSettings.forecast,
     active ? auroraForecast.field?.date.getTime() : undefined, skyUtcMs, onSkyUtcChange, timelapsePreviewActive)
   /** Whole preview session (play / pause / ended) — look stays locked. */
@@ -1721,6 +1758,51 @@ export function ImmersiveView({
   }, [timelapsePreviewActive, previewRenderRollDeg])
 
   const timelapsePhase = timelapsePreview.status.phase
+  const reviewAngle = (singlePhoto?.roll ?? frameRollDeg) * Math.PI / 180
+  const { frameW, frameH } = viewfinderFrameSizeForProjection(
+    size.w, size.h, stageVfovDeg, optical.v, orientation, 'stereographic')
+  const fits = !framesLocked && size.w > 0 && size.h > 0 &&
+    Math.abs(frameW * Math.cos(reviewAngle)) + Math.abs(frameH * Math.sin(reviewAngle)) <= size.w + 0.01 &&
+    Math.abs(frameH * Math.cos(reviewAngle)) + Math.abs(frameW * Math.sin(reviewAngle)) <= size.h + 0.01
+  useLayoutEffect(() => {
+    if (!singlePhoto) return
+    return () => {
+      reviewLock.current = null
+      terrainDepth.current = () => 0
+      setFocusPass(null)
+      setFocusedPhoto(null)
+      window.dispatchEvent(new Event('resize'))
+      wakeRenderLoopRef.current()
+    }
+  }, [singlePhoto])
+  const reviewTrail = photoTrails && !photoTracked ? timelapseStarTrailArcRad(photoPoseS, 'fixed') : 0
+  const reviewPlan: TimelapsePlan = singlePhoto ? {
+    ...timelapse, poseS: photoPoseS, aperture: photoAperture,
+    support: photoTracked ? 'equatorial' : 'fixed',
+  } : timelapse
+  useLayoutEffect(() => {
+    if (singlePhoto && active && !timelapsePreviewActive) {
+      // Hiding the relief layer restores the original pixels, including animated scenery.
+      if (!focusPass && reviewLock.current?.cleanTrail === reviewTrail) return
+      photoRequest.current = { focalMm, sensorFormat, orientation, focus:focusPass, frame: {
+        ...singlePhoto, roll: timelapseCameraRollFromFrameDeg(singlePhoto.roll),
+        trail: reviewTrail,
+      }, crop: fits ? { w: frameW / size.w, h: frameH / size.h, angle: reviewAngle } : undefined }
+      wakeRenderLoopRef.current()
+      return () => { photoRequest.current = null }
+    }
+    setSinglePhoto(null)
+    if (!photoOpen || !timelapsePreviewActive) {
+      setPhotoSource(undefined)
+      setPhotoOpen(false)
+      return
+    }
+    photoRequest.current = { focalMm, sensorFormat, orientation }
+    wakeRenderLoopRef.current()
+    return () => { photoRequest.current = null }
+  }, [active, singlePhoto, focusPass, reviewTrail, fits, frameW, frameH, size.w, size.h, reviewAngle,
+    photoOpen, timelapsePreviewActive,
+    focalMm, sensorFormat, orientation, timelapsePreview.status.shotIndex])
   useEffect(() => {
     if (!timelapsePreviewActive) return
     const onKey = (event: KeyboardEvent) => {
@@ -1837,6 +1919,8 @@ export function ImmersiveView({
 
     const nightSky = createNightSky({ labelHost: host, mobile: mobileTerrain })
     scene.add(nightSky.root)
+    const skyFocusOverlay = createSkyFocusOverlay()
+    scene.add(skyFocusOverlay.mesh)
     /** On-sky crosshair for the selected / locked celestial target (VL). */
     const targetSkyMarker = createCelestialTargetSkyMarker(host)
 
@@ -3472,6 +3556,7 @@ export function ImmersiveView({
     let bufferHeight = 0
     let bufferPending = false
     const resize = () => {
+      if (reviewLock.current) return
       const w = host.clientWidth || 1
       const h = host.clientHeight || 1
       if (w === bufferWidth && h === bufferHeight) return
@@ -3752,7 +3837,19 @@ export function ImmersiveView({
       }
     }
 
+    let railOrigin: THREE.Vector3 | null = null
     apiRef.current = {
+      cameraXZ: () => ({ x: camera.position.x, z: camera.position.z }),
+      setRail: (east, north) => {
+        if (!railOrigin && !east && !north) return
+        railOrigin ??= camera.position.clone()
+        camera.position.copy(railOrigin)
+        camera.position.x += east
+        camera.position.z -= north
+        if (!east && !north) railOrigin = null
+        syncEyeUniform()
+        invalidate()
+      },
       syncTarget,
       alignmentSite: async (tolerance, signal) => {
         const d = landscape.direction()
@@ -4192,6 +4289,11 @@ export function ImmersiveView({
         raf = 0
         return
       }
+      // Only render the frozen shot on demand. Zoom and pan are local to the review.
+      if (reviewLock.current && !photoRequest.current) {
+        raf = 0
+        return
+      }
       // Scroll and zoom only blit the strip. They must not re-render the scene.
       const stripNow = stripSessionRef.current
       if (
@@ -4230,7 +4332,7 @@ export function ImmersiveView({
       const elapsed = Math.min(frameMs, 100) / 1000
       let walking = false
       lastWalkFrame = walkTime
-      if (terrainUnlockedRef.current && !stripWantedRef.current) {
+      if (!photoRequest.current?.frame && terrainUnlockedRef.current && !stripWantedRef.current && !timelapsePreviewLookLockedRef.current) {
         const keys = keyboard.current
         const buttons = pad.current
         const forward = Number(keys.up || buttons.up) - Number(keys.down || buttons.down)
@@ -4292,10 +4394,18 @@ export function ImmersiveView({
         lastWire = diag.terrainWireframe
       }
 
+      if (photoRequest.current?.frame && !reviewLock.current) {
+        reviewLock.current = { utc: requestedSkyUtc, now: performance.now(), camera:camera.clone() }
+      }
+      const lock = reviewLock.current
+      if (lock) {
+        camera.position.copy(lock.camera.position)
+        camera.quaternion.copy(lock.camera.quaternion)
+      }
       sky.mesh.position.copy(camera.position)
       sky.zodiacalMesh.position.copy(camera.position)
       // Drift airglow phase each frame (living folds / mist).
-      const skyPhaseSec = performance.now() * 0.001
+      const skyPhaseSec = (lock?.now ?? performance.now()) * 0.001
       sky.material.uniforms.uAirglowTime.value = skyPhaseSec
       // A pan changes orientation only. Leave its frames to the renderer.
       const adapt =
@@ -4309,9 +4419,9 @@ export function ImmersiveView({
         // Resumes 250 ms after the pan: keep frames coming until then.
         adaptBusy = true
       }
-      const captureUtc = stripWantedRef.current
+      const captureUtc = lock?.utc ?? (stripWantedRef.current
         ? stripSessionRef.current?.captureTime(requestedSkyUtc) ?? requestedSkyUtc
-        : requestedSkyUtc
+        : requestedSkyUtc)
       if (captureUtc !== latestSkyUtc) applySky(captureUtc)
       const skyToggles = skyTogglesRef.current
       const lpAmt = skyToggles.lightPollutionAmount
@@ -4344,11 +4454,12 @@ export function ImmersiveView({
           showConstellations: skyToggles.showConstellations,
           showCelestialGrid: skyToggles.showCelestialGrid,
           showAzimuthGrid: skyToggles.showAzimuthGrid,
+          photoCapture: !!photoRequest.current?.frame,
           starMagDepth: starMagDepthRef.current,
           starZoomSpan: starZoomSpanRef.current,
           starBrightness: starBrightnessRef.current,
           starGlow: starGlowRef.current,
-          starTrailArcRad: starTrailArcRadRef.current,
+          starTrailArcRad: photoRequest.current?.frame?.trail ?? starTrailArcRadRef.current,
           lightPollutionMagPenalty: lightPollutionStarMagPenalty(lpBortle, lpAmt),
           lightPollutionStarBrightMul: lightPollutionStarBrightMul(
             lpBortle,
@@ -4502,7 +4613,7 @@ export function ImmersiveView({
       renderer.info.reset()
       const weatherLive = weatherAt(latestSkyUtc)
       const nowMs = performance.now()
-      const weatherDt = Math.min(0.1, (nowMs - weatherLastFrameAt) / 1000)
+      const weatherDt = lock ? 0 : Math.min(0.1, (nowMs - weatherLastFrameAt) / 1000)
       weatherLastFrameAt = nowMs
 
       let cloudsAnimating = false
@@ -4515,6 +4626,17 @@ export function ImmersiveView({
         }
       }
 
+      // Copy the same projected WebGL pass that feeds the viewfinder, before
+      // the browser composites the frame, controls and other DOM overlays.
+      const copy = photoRequest.current?.crop
+      const hidden = copy ? [framingMarker.root, nightSky.vectors.figures, nightSky.vectors.grid,
+        ...nightSky.horizonLines, ...skyBodies.paths].filter(item => item.visible) : []
+      hidden.forEach(item => { item.visible = false })
+      if (copy) nightSky.vectors.setStarTrailArcRad(photoRequest.current?.frame?.trail ?? 0, renderer.domElement.height)
+      // The clean capture is kept separately for export.
+      const pass = photoRequest.current?.focus
+      if (pass) skyFocusOverlay.show(pass)
+      if (pass) for (const mat of landscapeMats) updateTerrainFocus(mat, pass)
       const waterAnimating = prepareWater(camera, !useCubemap) || auroraAnimating
       if (useCubemap) {
         stereoPass.setAtlasPreview(atlasOn)
@@ -4579,6 +4701,66 @@ export function ImmersiveView({
       renderDiagLiveRef.current.stats.lines = info.lines
       renderer.info.autoReset = true
       syncTargetSkyMarker(captureUtc, null)
+      // Capture after the paused shot's camera, sky and rail have all updated.
+      if (photoRequest.current) {
+        const lens = photoRequest.current
+        photoRequest.current = null
+        const publish = (canvas: HTMLCanvasElement | null) => {
+          if (pass) setFocusedPhoto(canvas)
+          else {
+            if (lock && canvas) lock.cleanTrail = lens.frame?.trail
+            setPhotoSource(canvas)
+          }
+        }
+        if (lens.frame && lock) {
+          const rad = Math.PI / 180
+          const { yaw, pitch, roll } = lens.frame
+          const rotation = new THREE.Euler(pitch*rad, -yaw*rad, roll*rad, 'YXZ')
+          const axis = new THREE.Vector3(0,0,-1).applyEuler(rotation)
+          const crop = SENSOR_CROP_FACTOR[lens.sensorFormat]
+          const halfW = Math.tan(horizontalFovDegFromFocalMm(lens.focalMm, lens.orientation, crop)*rad/2)
+          const halfH = Math.tan(verticalFovDegFromFocalMm(lens.focalMm, lens.orientation, crop)*rad/2)
+          const fov = stageFov
+          const eye = lock.camera.position
+          const ground = groundYAt
+          // Invert the exact crop/roll used by drawImage or the rectilinear shot.
+          terrainDepth.current = (u,v) => {
+            if (!ground) return 0
+            const x = 2*u-1, y = 1-2*v
+            let dir
+            if (copy) {
+              const cos = Math.cos(copy.angle), sin = Math.sin(copy.angle)
+              const aspect = lock.camera.aspect
+              dir = landscapeEyeRay(x*copy.w*cos+y*copy.h*sin/aspect,
+                y*copy.h*cos-x*copy.w*sin*aspect, fov, aspect)?.applyQuaternion(lock.camera.quaternion)
+            } else dir = new THREE.Vector3(x*halfW,y*halfH,-1).normalize().applyEuler(rotation)
+            const hit = dir && pickLandscape(eye, dir, ground, FAR_TERRAIN_RADIUS_M)
+            return hit ? hit.sub(eye).dot(axis) : 0
+          }
+        }
+        try {
+          if (copy) {
+            const screen = renderer.domElement
+            const canvas = document.createElement('canvas')
+            canvas.width = Math.max(1, Math.round(copy.w * screen.width))
+            canvas.height = Math.max(1, Math.round(copy.h * screen.height))
+            const ctx = canvas.getContext('2d')!
+            ctx.translate(canvas.width / 2, canvas.height / 2)
+            ctx.rotate(-copy.angle)
+            ctx.drawImage(screen, -screen.width / 2, -screen.height / 2)
+            publish(canvas)
+          } else publish(renderThumbRef.current?.(lens) ?? null)
+        } catch (error) {
+          console.error('Timelapse photo capture failed', error)
+          publish(null)
+        } finally {
+          skyFocusOverlay.mesh.visible = false
+          if (pass) for (const mat of landscapeMats) updateTerrainFocus(mat, null)
+          hidden.forEach(item => { item.visible = true })
+          if (copy) nightSky.vectors.setStarTrailArcRad(starTrailArcRadRef.current, renderer.domElement.height)
+        }
+        invalidate()
+      }
 
       fpsFrames += 1
       const now = performance.now()
@@ -4682,27 +4864,42 @@ export function ImmersiveView({
       const crop = SENSOR_CROP_FACTOR[view.sensorFormat]
       const h = horizontalFovDegFromFocalMm(view.focalMm, view.orientation, crop)
       const v = verticalFovDegFromFocalMm(view.focalMm, view.orientation, crop)
-      const pano = view.frameMode === 'pano' ? view.panorama : null
+      const photo = !('frameMode' in view)
+      const pano = !photo && view.frameMode === 'pano' ? view.panorama : null
       const vfov = pano ? Math.min(180, panoramaCoverageDeg(v, pano.rows, pano.overlapPercent)) : v
       const aspect = pano
         ? Math.min(360, panoramaCoverageDeg(h, pano.columns, pano.overlapPercent)) / vfov
         : Math.tan(h * Math.PI / 360) / Math.tan(v * Math.PI / 360)
       const canvas = document.createElement('canvas')
-      const width = canvas.width = Math.max(1, Math.round(320 * Math.min(aspect, 1)))
-      const height = canvas.height = Math.max(1, Math.round(320 * Math.min(1 / aspect, 1)))
+      const edge = photo ? 1440 : 320
+      const width = canvas.width = Math.max(1, Math.round(edge * Math.min(aspect, 1)))
+      const height = canvas.height = Math.max(1, Math.round(edge * Math.min(1 / aspect, 1)))
       const ctx = canvas.getContext('2d')
       if (!ctx) return null
       const shot = new THREE.PerspectiveCamera(vfov, aspect, camera.near, camera.far)
       shot.position.copy(camera.position)
-      shot.rotation.set(view.pitchDeg * Math.PI / 180, -view.bearingDeg * Math.PI / 180,
+      if (photo && view.frame) {
+        const { yaw, pitch, roll } = view.frame
+        shot.rotation.set(pitch * Math.PI / 180, -yaw * Math.PI / 180, roll * Math.PI / 180, 'YXZ')
+      } else if (photo) shot.quaternion.copy(camera.quaternion)
+      else shot.rotation.set(view.pitchDeg * Math.PI / 180, -view.bearingDeg * Math.PI / 180,
         view.frameRollDeg * Math.PI / 180, 'YXZ')
-      const target = new THREE.WebGLRenderTarget(width, height, { colorSpace: THREE.SRGBColorSpace })
+      // The sky shaders already write display RGB. An sRGB attachment would
+      // encode it a second time in the framing preview.
+      const target = new THREE.WebGLRenderTarget(width, height, {
+        colorSpace: photo ? THREE.NoColorSpace : THREE.SRGBColorSpace,
+      })
       const previous = renderer.getRenderTarget()
       const projection = getStageProjection()
       const visible = framingMarker.root.visible
+      const guides = photo ? [nightSky.vectors.figures, nightSky.vectors.grid,
+        ...nightSky.horizonLines, ...skyBodies.paths] : []
+      const visibility = guides.map(line => line.visible)
       const autoClear = renderer.autoClear
       try {
         framingMarker.root.visible = false
+        guides.forEach(line => { line.visible = false })
+        if (photo) nightSky.vectors.setStarTrailArcRad(view.frame?.trail ?? starTrailArcRadRef.current, height, vfov)
         setStageProjection(pano ? 'equirectangular' : 'rectilinear')
         if (pano) applyStageProjection(shot, vfov)
         renderer.setRenderTarget(target)
@@ -4723,6 +4920,8 @@ export function ImmersiveView({
         renderer.setRenderTarget(previous)
         setStageProjection(projection)
         framingMarker.root.visible = visible
+        guides.forEach((line, i) => { line.visible = visibility[i]! })
+        if (photo) nightSky.vectors.setStarTrailArcRad(starTrailArcRadRef.current, renderer.domElement.height)
         target.dispose()
       }
     }
@@ -4803,6 +5002,7 @@ export function ImmersiveView({
       stripSessionRef.current?.dispose()
       stripSessionRef.current = null
       nightSky.dispose()
+      skyFocusOverlay.dispose()
       framingMarker.dispose()
       targetSkyMarker.dispose()
       stopLandscape()
@@ -5050,6 +5250,7 @@ export function ImmersiveView({
         timelapsePreviewApiRef.current.pause()
       },
       getTimelapseStatus: () => ({ ...timelapsePreviewApiRef.current.status }),
+      getCameraXZ: () => apiRef.current?.cameraXZ(),
       exitTimelapsePreview: () => endTimelapsePreviewRef.current(),
       getLocalHaloDebug: () => ({
         ...localHaloDebugRef.current,
@@ -5181,6 +5382,8 @@ export function ImmersiveView({
       apply(...args)
     }
   const sceneLookProps = {
+    showShutter,
+    onShowShutterChange: setShowShutter,
     aurora: <AuroraSkyControl value={auroraSettings} onChange={setAuroraSettings}
       seek={timelapsePreviewActive ? undefined : onSkyUtcChange}
       lat={observerLat} lon={observerLon} utc={skyUtcMs} {...auroraForecast} />,
@@ -5699,6 +5902,10 @@ export function ImmersiveView({
           frameMode={frameMode}
           panorama={activePanorama}
           timelapse={timelapse}
+          timelapseSite={{
+            lat: observerLat, lon: observerLon, utcMs: skyUtcMs, eyeHeightM,
+            yaw: yawDeg, pitch: pitchDeg,
+          }}
           opticalHFovDeg={optical.h}
           opticalVFovDeg={optical.v}
           framingYawDeg={frameYaw}
@@ -5713,7 +5920,7 @@ export function ImmersiveView({
             applyPanorama(next)
           }}
           onTimelapseChange={setTimelapse}
-          onStartTimelapsePreview={() => {
+          onStartTimelapsePreview={(photo = false) => {
             if (frameMode !== 'dslr') applyFrameMode('dslr')
             // Sensor overlay must follow the camera during preview playback.
             setFramesLocked(false)
@@ -5732,7 +5939,8 @@ export function ImmersiveView({
               look.pitch,
               previewSceneRollRef.current,
             )
-            timelapsePreview.start(timelapse)
+            timelapsePreview.start(timelapse, photo)
+            setPhotoOpen(photo)
           }}
           timelapsePreviewPlaying={timelapsePreviewActive}
           onTimelapseSettingsOpenChange={onTimelapseSettingsOpenChange}
@@ -6012,8 +6220,37 @@ export function ImmersiveView({
         </div>
       </div>
 
+      {active && showShutter && frameMode === 'dslr' && cadrageSaveMode === 'dslr' && !timelapsePreviewActive && (
+        <PhotoShutter width={size.w} height={size.h}
+          focal={focalMm} aperture={photoAperture} pose={photoPoseS} capture={() => {
+          setPhotoSource(undefined)
+          setPhotoTrails(false)
+          setSinglePhoto({ yaw: frameYaw, pitch: framePitch, roll: frameRollDeg })
+        }} />
+      )}
+      {(singlePhoto || (photoOpen && timelapsePreviewActive)) && (
+        <TimelapsePhoto plan={reviewPlan} focal={focalMm}
+          standalone={!!singlePhoto} index={singlePhoto ? 0 : timelapsePreview.status.shotIndex} source={photoSource}
+          onPoseChange={setPhotoPoseS} onApertureChange={setPhotoAperture}
+          crop={cropFactor} trails={photoTrails} onTrailsChange={setPhotoTrails}
+          terrainDepth={(u,v) => terrainDepth.current(u,v)}
+          focused={focusedPhoto} onFocus={setFocusPass} onTracking={setPhotoTracked}
+          skyFrame={{ lat: observerLat, yaw: singlePhoto?.yaw ?? yawDeg, pitch: singlePhoto?.pitch ?? pitchDeg,
+            roll: singlePhoto?.roll ?? savedFrameRollRef.current, stereo: !!singlePhoto && fits,
+            vfov: singlePhoto && fits ? 720 / Math.PI * Math.atan(frameH / size.h * Math.tan(stageVfovDeg * Math.PI / 720)) : optical.v }}
+          npf={npfLimits(reviewPlan, {
+            lat: observerLat, crop: cropFactor, orientation, focalMm,
+            frameRollDeg: singlePhoto?.roll ?? savedFrameRollRef.current,
+          }, singlePhoto ?? { yaw: yawDeg, pitch: pitchDeg }, timelapsePreview.status.shotIndex)}
+          close={() => { photoRequest.current = null; setSinglePhoto(null); setPhotoOpen(false) }} />
+      )}
       {timelapsePreviewActive ? (
         <TimelapsePreviewHud
+          onPhoto={() => { timelapsePreview.pause(); setPhotoOpen(true) }}
+          npf={npfLimits(timelapse, {
+            lat: observerLat, crop: cropFactor, orientation, focalMm,
+            frameRollDeg: savedFrameRollRef.current,
+          }, { yaw: yawDeg, pitch: pitchDeg }, timelapsePreview.status.shotIndex)}
           phase={timelapsePreview.status.phase}
           shotIndex={timelapsePreview.status.shotIndex}
           shotCount={timelapsePreview.status.shotCount}

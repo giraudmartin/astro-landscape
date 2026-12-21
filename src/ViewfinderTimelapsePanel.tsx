@@ -1,13 +1,18 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { npfLimits } from './npf'
+import { useNpfText } from './NpfInputs'
 import type { CelestialObject } from './celestialObjects'
-import { useT } from './i18n'
+import { useLocale, useT } from './i18n'
 import { PlaySequenceIcon } from './psIcons'
+import { TimelapseMotionEditor } from './TimelapseMotionEditor'
+import { downloadTimelapseSheet, timelapseSheet, type TimelapseCamera, type TimelapseSite } from './timelapseSheet'
 import {
   clampTimelapseDurationMin,
   clampTimelapseIntervalS,
   clampTimelapsePlaybackFps,
   clampTimelapsePoseS,
   formatTimelapseVideoSeconds,
+  normalizeTimelapsePlan,
   TIMELAPSE_DURATION_MAX_MIN,
   TIMELAPSE_DURATION_MIN_MIN,
   TIMELAPSE_FPS_MAX,
@@ -19,24 +24,104 @@ import {
   TIMELAPSE_SUPPORTS,
   timelapseRuleOf500PoseS,
   timelapseShotCount,
-  timelapseStarTrailArcRad,
   timelapseVideoSeconds,
   type TimelapsePlan,
   type TimelapseSupport,
 } from './timelapse'
 
 type ViewfinderTimelapsePanelProps = {
+  npfInputs: React.ReactNode
   plan: TimelapsePlan
   onChange: (next: TimelapsePlan) => void
   /** Start sequence preview (owned by ImmersiveView / HUD). */
-  onStartPreview: () => void
+  onStartPreview: (photo?: boolean) => void
   previewPlaying?: boolean
   selectedCelestial: CelestialObject | null
-  /** Focal length for the rule-of-500 trail hint. */
-  focalMm?: number
+  site: TimelapseSite
+  camera: TimelapseCamera
+  cropFactor?: number
   open?: boolean
   onOpenChange?: (open: boolean) => void
   hideToggle?: boolean
+}
+
+function MountSelect({ id, value, disabled, onChange }: {
+  id: string
+  value: TimelapseSupport
+  disabled: boolean
+  onChange: (mode: TimelapseSupport) => void
+}) {
+  const t = useT()
+  const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const label = t('viewfinder.tlapse.supportAria')
+
+  useEffect(() => {
+    if (!expanded) return
+    root.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus()
+    const dismiss = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setExpanded(false)
+    }
+    window.addEventListener('pointerdown', dismiss)
+    return () => window.removeEventListener('pointerdown', dismiss)
+  }, [expanded])
+
+  const close = () => {
+    setExpanded(false)
+    trigger.current?.focus()
+  }
+
+  return (
+    <div className="moon-preview-select-wrap" ref={root}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false)
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && expanded) {
+          event.stopPropagation()
+          close()
+          return
+        }
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (!expanded) return setExpanded(true)
+        const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+        const index = options.indexOf(event.target as HTMLButtonElement)
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
+          : (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
+        options[next]?.focus()
+      }}>
+      <button id={id} ref={trigger} type="button" className="moon-preview-select-trigger"
+        aria-label={label + ' · ' + timelapseSupportLabel(value)}
+        aria-expanded={expanded} aria-haspopup="listbox" disabled={disabled}
+        aria-controls={expanded ? id + '-options' : undefined}
+        onClick={() => setExpanded(!expanded)}>
+        <span>{timelapseSupportLabel(value)}</span>
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5"
+            strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {expanded && (
+        <ul id={id + '-options'} role="listbox" aria-label={label}
+          className="moon-preview-select-menu moon-preview-select-menu--down">
+          {TIMELAPSE_SUPPORTS.map(mode => (
+            <li key={mode} role="none">
+              <button type="button" role="option" tabIndex={-1} aria-selected={value === mode}
+                className={value === mode
+                  ? 'moon-preview-select-option moon-preview-select-option--active'
+                  : 'moon-preview-select-option'}
+                onClick={() => { onChange(mode); close() }}>
+                {timelapseSupportLabel(mode)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
 }
 
 /** − / editable value / + — commit on blur or Enter. */
@@ -125,17 +210,20 @@ function TimelapseNumberStepper({
  * Timelapse planner — settings only. Playback runs in TimelapsePreviewHud.
  */
 export function ViewfinderTimelapsePanel({
+  npfInputs,
   plan,
   onChange,
   onStartPreview,
   previewPlaying = false,
   selectedCelestial,
-  focalMm = 24,
+  site,
+  camera,
+  cropFactor = 1,
   open: openProp,
   onOpenChange,
   hideToggle = false,
 }: ViewfinderTimelapsePanelProps) {
-  const t = useT()
+  const { t, locale } = useLocale()
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = openProp ?? uncontrolledOpen
   const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
@@ -153,6 +241,11 @@ export function ViewfinderTimelapsePanel({
   const shots = timelapseShotCount(durationMin, intervalS)
   const videoS = timelapseVideoSeconds(shots, playbackFps)
   const busy = previewPlaying
+  const { lat, yaw, pitch } = site
+  const { orientation, focalMm, frameRollDeg } = camera
+  const npf = useNpfText(useMemo(() => open ? npfLimits(plan, {
+    lat, crop: cropFactor, orientation, focalMm, frameRollDeg,
+  }, { yaw, pitch }) : null, [open, plan, lat, cropFactor, orientation, focalMm, frameRollDeg, yaw, pitch]))
 
   useEffect(() => {
     if (!open) return
@@ -179,42 +272,25 @@ export function ViewfinderTimelapsePanel({
     }
   }, [open, hideToggle])
 
-  const patch = (partial: Partial<TimelapsePlan>) => {
-    const nextPose = clampTimelapsePoseS(partial.poseS ?? plan.poseS)
-    onChange({
-      poseS: nextPose,
-      intervalS: clampTimelapseIntervalS(
-        partial.intervalS ?? plan.intervalS,
-        nextPose,
-      ),
-      durationMin: clampTimelapseDurationMin(
-        partial.durationMin ?? plan.durationMin,
-      ),
-      playbackFps: clampTimelapsePlaybackFps(
-        partial.playbackFps ?? plan.playbackFps,
-      ),
-      support: partial.support ?? plan.support,
-    })
-  }
-
   if (hideToggle && !open) return null
 
-  const rule500 = timelapseRuleOf500PoseS(focalMm)
-  const trailOn =
-    plan.support === 'fixed' && timelapseStarTrailArcRad(poseS, 'fixed') > 0
-  const trailHint =
-    plan.support === 'fixed'
-      ? poseS > rule500
-        ? t('viewfinder.tlapse.trailHot', {
-            pose: poseS,
-            rule: rule500,
-            focal: Math.round(focalMm),
-          })
-        : t('viewfinder.tlapse.trailWarn', {
-            rule: rule500,
-            focal: Math.round(focalMm),
-          })
-      : t('viewfinder.tlapse.trailEq')
+  const aim = { yaw: Number(site.yaw.toFixed(2)) % 360, pitch: Number(site.pitch.toFixed(2)) }
+  const patch = (partial: Partial<TimelapsePlan>) => {
+    const next = { ...plan, ...partial }
+    if (next.support === 'motorized' && !next.motion) {
+      next.motion = { start: aim, end: aim, railCm: 0, railAz: aim.yaw }
+    }
+    onChange(normalizeTimelapsePlan(next))
+  }
+  const motor = plan.support === 'motorized'
+  const scope = motor ? t('viewfinder.tlapse.wholePath') : t('viewfinder.tlapse.wholeFrame')
+  const invalid = motor && (shots < 2 || intervalS <= poseS)
+  const rule500 = timelapseRuleOf500PoseS(camera.focalMm, cropFactor)
+  const warn = plan.support !== 'equatorial' && poseS > rule500
+  const rule = rule500.toLocaleString(locale, { maximumFractionDigits: 2 })
+  const trailHint = warn ? t('viewfinder.tlapse.trailHot', { pose: poseS, rule })
+    : plan.support === 'equatorial' ? t('viewfinder.tlapse.trailEq')
+    : t('viewfinder.tlapse.trailWarn', { rule })
 
   const eqHint =
     plan.support === 'equatorial'
@@ -297,34 +373,33 @@ export function ViewfinderTimelapsePanel({
         <label className="vf-camera-pop__label" htmlFor={`${panelId}-support`}>
           {t('viewfinder.tlapse.support')}
         </label>
-        <select
-          id={`${panelId}-support`}
-          className="vf-pano-select"
-          aria-label={t('viewfinder.tlapse.supportAria')}
-          disabled={busy}
-          value={plan.support}
-          onChange={(event) =>
-            patch({ support: event.target.value as TimelapseSupport })
-          }
-        >
-          {TIMELAPSE_SUPPORTS.map((mode) => (
-            <option key={mode} value={mode}>
-              {timelapseSupportLabel(mode)}
-            </option>
-          ))}
-        </select>
-        <p className="vf-camera-pop__hint">{eqHint}</p>
-        <p
-          className={
-            trailOn && poseS > rule500
-              ? 'vf-camera-pop__hint vf-tlapse-pop__trail is-hot'
-              : 'vf-camera-pop__hint vf-tlapse-pop__trail'
-          }
-        >
-          {trailHint}
+        <MountSelect id={`${panelId}-support`} disabled={busy} value={plan.support}
+          onChange={support => patch({ support })} />
+        {motor && plan.motion && (
+          <TimelapseMotionEditor motion={plan.motion} aim={aim} change={motion => patch({ motion })} />
+        )}
+        <p className="vf-camera-pop__hint">
+          {motor ? t('viewfinder.tlapse.motorHint', { gap: intervalS - poseS }) : eqHint}
+        </p>
+        {invalid && <p role="alert" className="vf-camera-pop__hint vf-tlapse-pop__trail is-hot">
+          {t('viewfinder.tlapse.motorInvalid')}
+        </p>}
+        <p role={warn ? 'alert' : undefined}
+          className={warn ? 'vf-camera-pop__hint vf-tlapse-pop__trail is-hot' : 'vf-camera-pop__hint'}>
+          {warn && <span aria-hidden="true">⚠︎ </span>}{trailHint}
         </p>
       </div>
 
+      <section className="npf-panel">
+        {npfInputs}
+        {npf && (
+          <div className="npf-output" data-level={npf.level} role="status">
+            <strong>{npf.status}</strong>
+            <span>{npf.limits}</span>
+            <small>{scope}</small>
+          </div>
+        )}
+      </section>
       <div className="vf-pano-pop__summary">
         <span className="vf-camera-pop__big vf-tlapse-pop__count">
           {shots}
@@ -343,7 +418,7 @@ export function ViewfinderTimelapsePanel({
       <button
         type="button"
         className="vf-tlapse-pop__preview"
-        disabled={busy}
+        disabled={busy || invalid}
         onClick={() => {
           onStartPreview()
           setOpen(false)
@@ -355,6 +430,18 @@ export function ViewfinderTimelapsePanel({
           : t('viewfinder.tlapse.preview')}
       </button>
 
+      <button type="button" className="tl-sheet tl-photo-open" disabled={busy || invalid}
+        onClick={() => { onStartPreview(true); setOpen(false) }}>
+        {t('viewfinder.tlapse.previewPhoto')}
+      </button>
+      <button type="button" className="tl-sheet" disabled={busy || invalid}
+        onClick={() => downloadTimelapseSheet(
+          timelapseSheet(plan, site, camera, npf
+            ? [npf.status, npf.limits, scope, trailHint].join('\r\n') : trailHint,
+          selectedCelestial?.name), site.utcMs,
+        )}>
+        {t('viewfinder.tlapse.sheet')}
+      </button>
       <p className="vf-camera-pop__hint vf-tlapse-pop__foot">
         {t('viewfinder.tlapse.foot')}
       </p>

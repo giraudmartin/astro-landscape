@@ -1,16 +1,19 @@
 import { t } from './i18n'
+import { cameraProfile } from './cameraProfiles'
 
 /** Timelapse planner — exposure cadence + mount mode for sequence preview. */
 
-export type TimelapseSupport = 'fixed' | 'equatorial'
+export type TimelapseSupport = 'fixed' | 'equatorial' | 'motorized'
 
 export const TIMELAPSE_SUPPORTS: readonly TimelapseSupport[] = [
   'fixed',
   'equatorial',
+  'motorized',
 ] as const
 
 /** Localized support label (call at render time). */
 export function timelapseSupportLabel(support: TimelapseSupport): string {
+  if (support === 'motorized') return t('viewfinder.tlapse.supportMotor')
   return t(
     support === 'equatorial'
       ? 'viewfinder.tlapse.supportEq'
@@ -18,7 +21,19 @@ export function timelapseSupportLabel(support: TimelapseSupport): string {
   )
 }
 
+export type TimelapseAim = { yaw: number; pitch: number }
+export type TimelapseMotion = {
+  start: TimelapseAim
+  end: TimelapseAim
+  railCm: number
+  railAz: number
+}
+
 export type TimelapsePlan = {
+  cameraModel?: string
+  megapixels: number
+  aperture: number
+  iso: number
   /** Exposure length (seconds) — planning only; interval starts next pose. */
   poseS: number
   /** Seconds between successive exposure starts. */
@@ -28,9 +43,13 @@ export type TimelapsePlan = {
   /** Playback rate for the preview / resulting video (images per second). */
   playbackFps: number
   support: TimelapseSupport
+  motion?: TimelapseMotion
 }
 
 export const DEFAULT_TIMELAPSE_PLAN: TimelapsePlan = {
+  megapixels: 24,
+  aperture: 2.8,
+  iso: 1600,
   poseS: 20,
   intervalS: 25,
   durationMin: 120,
@@ -39,9 +58,9 @@ export const DEFAULT_TIMELAPSE_PLAN: TimelapsePlan = {
 }
 
 export const TIMELAPSE_POSE_MIN_S = 1
-export const TIMELAPSE_POSE_MAX_S = 900
+export const TIMELAPSE_POSE_MAX_S = 6 * 3600
 export const TIMELAPSE_INTERVAL_MIN_S = 1
-export const TIMELAPSE_INTERVAL_MAX_S = 3600
+export const TIMELAPSE_INTERVAL_MAX_S = 24 * 3600
 export const TIMELAPSE_DURATION_MIN_MIN = 1
 export const TIMELAPSE_DURATION_MAX_MIN = 24 * 60
 export const TIMELAPSE_FPS_MIN = 1
@@ -98,6 +117,35 @@ export function clampTimelapsePlaybackFps(value: number): number {
   )
 }
 
+function azimuth(deg: number) {
+  const wrapped = deg % 360
+  return wrapped < 0 ? wrapped + 360 : wrapped
+}
+
+export function timelapsePanDeg({ start, end }: TimelapseMotion) {
+  return azimuth(end.yaw - start.yaw + 180) - 180
+}
+
+function readAim(value: unknown): TimelapseAim | undefined {
+  const aim = value as TimelapseAim | null
+  if (!aim || !Number.isFinite(aim.yaw) || !Number.isFinite(aim.pitch)) return
+  return { yaw: azimuth(aim.yaw), pitch: Math.max(-85, Math.min(85, aim.pitch)) }
+}
+
+export function motionAtShot(motion: TimelapseMotion, index: number, count: number) {
+  const fraction = count < 2 ? 0 : Math.max(0, Math.min(1, index / (count - 1)))
+  const { start, end, railCm, railAz } = motion
+  const pan = timelapsePanDeg(motion)
+  const distance = railCm * fraction / 100
+  const bearing = railAz * Math.PI / 180
+  return {
+    yaw: azimuth(start.yaw + pan * fraction),
+    pitch: start.pitch + (end.pitch - start.pitch) * fraction,
+    east: distance * Math.sin(bearing),
+    north: distance * Math.cos(bearing),
+  }
+}
+
 export function normalizeTimelapsePlan(value: unknown): TimelapsePlan {
   const row =
     value && typeof value === 'object'
@@ -105,12 +153,29 @@ export function normalizeTimelapsePlan(value: unknown): TimelapsePlan {
       : null
   if (!row) return { ...DEFAULT_TIMELAPSE_PLAN }
   const poseS = clampTimelapsePoseS(Number(row.poseS))
+  const raw = row.motion as TimelapseMotion | undefined
+  const start = readAim(raw?.start)
+  const end = readAim(raw?.end)
+  const motion = raw && start && end ? {
+    start, end,
+    railCm: Number.isFinite(raw.railCm) ? Math.min(200, Math.max(0, Math.round(raw.railCm))) : 0,
+    railAz: Number.isFinite(raw.railAz) ? azimuth(raw.railAz) : 0,
+  } : undefined
+  const support = normalizeTimelapseSupport(row.support)
+  const mp = Number(row.megapixels)
+  const model = cameraProfile(row.cameraModel)
+  const aperture = Number(row.aperture)
   return {
+    ...(model && { cameraModel: model.name }),
+    megapixels: model?.megapixels ?? (mp >= 1 && mp <= 500 ? mp : DEFAULT_TIMELAPSE_PLAN.megapixels),
+    aperture: aperture >= 0.5 && aperture <= 64 ? aperture : DEFAULT_TIMELAPSE_PLAN.aperture,
+    iso: clampInt(Number(row.iso), 25, 409600, DEFAULT_TIMELAPSE_PLAN.iso),
     poseS,
     intervalS: clampTimelapseIntervalS(Number(row.intervalS), poseS),
-    durationMin: clampTimelapseDurationMin(Number(row.durationMin)),
+    durationMin: Math.max(Math.ceil(poseS / 60), clampTimelapseDurationMin(Number(row.durationMin))),
     playbackFps: clampTimelapsePlaybackFps(Number(row.playbackFps)),
-    support: normalizeTimelapseSupport(row.support),
+    support: support === 'motorized' && !motion ? 'fixed' : support,
+    ...(motion && { motion }),
   }
 }
 
@@ -192,13 +257,10 @@ export const SIDEREAL_DAY_S = 86_164.0905
 /** Earth rotation rate on the celestial equator (° / s). */
 export const SIDEREAL_DEG_PER_S = 360 / SIDEREAL_DAY_S
 
-/**
- * Rule-of-500 style max pose (s) before trailing becomes obvious on
- * full-frame at the given focal length.
- */
-export function timelapseRuleOf500PoseS(focalMm: number): number {
+/** Approximate threshold in seconds. Round only for display. */
+export function timelapseRuleOf500PoseS(focalMm: number, cropFactor = 1): number {
   const f = Number.isFinite(focalMm) && focalMm > 0 ? focalMm : 24
-  return Math.max(1, Math.round(500 / f))
+  return 500 / (f * cropFactor)
 }
 
 /**
@@ -209,7 +271,8 @@ export function timelapseStarTrailArcRad(
   poseS: number,
   support: TimelapseSupport,
 ): number {
-  if (support !== 'fixed') return 0
-  const pose = clampTimelapsePoseS(poseS)
+  if (support === 'equatorial') return 0
+  // Single-frame checks also support fractional seconds at long focal lengths.
+  const pose = Number.isFinite(poseS) ? Math.max(0, Math.min(TIMELAPSE_POSE_MAX_S, poseS)) : 0
   return (pose * 2 * Math.PI) / SIDEREAL_DAY_S
 }

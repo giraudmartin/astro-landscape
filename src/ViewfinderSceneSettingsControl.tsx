@@ -39,6 +39,8 @@ type ScenePanelId =
   | 'milkyWayNeb'
 
 type ViewfinderSceneSettingsControlProps = {
+  showShutter: boolean
+  onShowShutterChange: (value: boolean) => void
   /** Sky-flat / sans DEM — Qualité, Paysage, and local-halo controls are hidden. */
   flatTerrain?: boolean
   quality: {
@@ -115,6 +117,8 @@ const TOUR_ANCHOR: Partial<Record<ScenePanelId, string>> = {
  * Single Réglages trigger → one floating panel (menu or category), like proto 01.
  */
 export function ViewfinderSceneSettingsControl({
+  showShutter,
+  onShowShutterChange,
   flatTerrain = false,
   quality,
   landscape,
@@ -325,6 +329,13 @@ export function ViewfinderSceneSettingsControl({
                 </button>
               )
             })}
+            <button type="button" className="vf-proj-control__option" role="menuitemcheckbox"
+              aria-checked={showShutter} onClick={() => onShowShutterChange(!showShutter)}>
+              <span className="vf-proj-control__option-copy">
+                <b>{t('viewfinder.tlapse.showShutter')}</b>
+              </span>
+              <span className="shutter-switch" aria-hidden="true" />
+            </button>
           </div>
         ) : null}
 

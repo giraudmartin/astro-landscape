@@ -1,5 +1,6 @@
 import type { ChangeEvent, SyntheticEvent } from 'react'
 import { useT } from './i18n'
+import { useNpfText, type NpfResult } from './NpfInputs'
 import {
   CompactCloseIcon,
   CompactPauseIcon,
@@ -11,12 +12,14 @@ import {
 import type { TimelapsePreviewPhase } from './useTimelapsePreview'
 
 type TimelapsePreviewHudProps = {
+  npf: NpfResult
   phase: TimelapsePreviewPhase
   shotIndex: number
   shotCount: number
   /** 0 / 90 / 180 / 270 — visual render rotation only. */
   renderRollDeg: number
   onPause: () => void
+  onPhoto: () => void
   onResume: () => void
   onStop: () => void
   onReplay: () => void
@@ -58,11 +61,13 @@ function RotateRenderIcon({ size = 18 }: { size?: number }) {
  * Bottom playback capsule — compact strip aligned with capture chrome.
  */
 export function TimelapsePreviewHud({
+  npf,
   phase,
   shotIndex,
   shotCount,
   renderRollDeg,
   onPause,
+  onPhoto,
   onResume,
   onStop,
   onReplay,
@@ -72,6 +77,7 @@ export function TimelapsePreviewHud({
   onRotateRender,
 }: TimelapsePreviewHudProps) {
   const t = useT()
+  const info = useNpfText(npf)
   if (phase === 'idle') return null
 
   const ended = phase === 'ended'
@@ -105,6 +111,15 @@ export function TimelapsePreviewHud({
       role="status"
       aria-live="polite"
     >
+      <div className="npf-hud" aria-live="off">
+        {info && <div className="npf-output" data-level={info.level}>
+          <strong>{info.status}</strong>
+          <span>{info.limits}</span>
+        </div>}
+        <button className="tl-sheet tl-photo-open" type="button" onClick={onPhoto}>
+          {t('viewfinder.tlapse.photo')}
+        </button>
+      </div>
       <div className="tlapse-hud__row">
         <button
           type="button"

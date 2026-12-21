@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   clampTimelapseIntervalS,
   formatTimelapseVideoSeconds,
+  motionAtShot,
   normalizeTimelapsePlan,
   SIDEREAL_DEG_PER_S,
   timelapseCameraRollFromFrameDeg,
@@ -41,6 +42,14 @@ describe('clampTimelapseIntervalS', () => {
 })
 
 describe('normalizeTimelapsePlan', () => {
+  it('allows six hours and keeps the interval and duration long enough', () => {
+    const plan = normalizeTimelapsePlan({ poseS: 21600, intervalS: 25, durationMin: 120 })
+    expect(plan.poseS).toBe(21600)
+    expect(plan.intervalS).toBe(21600)
+    expect(plan.durationMin).toBe(360)
+    expect(timelapseStarTrailArcRad(plan.poseS, 'fixed') * 180 / Math.PI).toBeCloseTo(90.246, 2)
+    expect(timelapseStarTrailArcRad(plan.poseS, 'equatorial')).toBe(0)
+  })
   it('fills defaults for missing / garbage input', () => {
     const plan = normalizeTimelapsePlan({ poseS: 'nope', support: 'wormhole' })
     expect(plan.poseS).toBe(20)
@@ -201,6 +210,32 @@ describe('timelapseFieldRollDeg (EQ field lock)', () => {
   })
 })
 
+describe('motorized head and rail', () => {
+  const motion = {
+    start: { yaw: 350, pitch: -10 }, end: { yaw: 10, pitch: 30 },
+    railCm: 200, railAz: 90,
+  }
+
+  it('crosses north on the short arc and reaches both endpoints', () => {
+    expect(motionAtShot(motion, 0, 5)).toMatchObject({ ...motion.start, east: 0 })
+    expect(motionAtShot(motion, 2, 5)).toMatchObject({ yaw: 0, pitch: 10, east: 1 })
+    expect(motionAtShot(motion, 4, 5)).toMatchObject({ ...motion.end, east: 2 })
+    expect(motionAtShot(motion, 4, 5).north).toBeCloseTo(0)
+    expect(motionAtShot(motion, 0, 1)).toMatchObject(motion.start)
+  })
+
+  it('restores saved motion and limits rail travel to two metres', () => {
+    const saved = normalizeTimelapsePlan({ support: 'motorized', motion })
+    expect(normalizeTimelapsePlan(JSON.parse(JSON.stringify(saved)))).toMatchObject({ support: 'motorized', motion })
+    expect(normalizeTimelapsePlan({ motion: { ...motion, railCm: 300 } }).motion?.railCm).toBe(200)
+    expect(normalizeTimelapsePlan({ support: 'motorized', motion: {} }).support).toBe('fixed')
+  })
+
+  it('holds still during each exposure', () => {
+    expect(timelapseStarTrailArcRad(60, 'motorized')).toBe(timelapseStarTrailArcRad(60, 'fixed'))
+  })
+})
+
 describe('timelapseStarTrailArcRad', () => {
   it('is 0 on equatorial mount', () => {
     expect(timelapseStarTrailArcRad(120, 'equatorial')).toBe(0)
@@ -214,6 +249,8 @@ describe('timelapseStarTrailArcRad', () => {
 
   it('rule of 500 scales with focal length', () => {
     expect(timelapseRuleOf500PoseS(50)).toBe(10)
-    expect(timelapseRuleOf500PoseS(24)).toBe(21)
+    expect(timelapseRuleOf500PoseS(24)).toBeCloseTo(20.8333, 4)
+    expect(timelapseRuleOf500PoseS(50, 1.5)).toBeCloseTo(6.6667, 4)
+    expect(timelapseRuleOf500PoseS(50, 1.6)).toBe(6.25)
   })
 })

@@ -1,0 +1,73 @@
+import type { SensorFormat } from './lensFov'
+
+// Published effective megapixels and approximate active dimensions (mm).
+// Pixel pitch is an estimate, not the manufacturer's total photosite count.
+const rows: [string, SensorFormat, number, number, number, string][] = [
+  ['Canon EOS 5D Mark IV', 'ff', 30.4, 36, 24, 'https://asia.canon/en/support/6200376100'],
+  ['Canon EOS 6D Mark II', 'ff', 26.2, 35.9, 24, 'https://www.usa.canon.com/support/p/eos-6d-mark-ii'],
+  ['Canon EOS 6D', 'ff', 20.2, 35.8, 23.9, 'https://asia.canon/en/support/6200146500'],
+  ['Canon EOS 90D', 'apsc16', 32.5, 22.3, 14.8, 'https://asia.canon/en/support/6200636100'],
+  ['Canon EOS R', 'ff', 30.3, 36, 24, 'https://www.usa.canon.com/support/p/eos-r'],
+  ['Canon EOS R5 Mark II', 'ff', 45, 36, 24, 'https://cam.start.canon/en/C017/manual/html/UG-10_Reference_0110.html'],
+  ['Canon EOS R5', 'ff', 45, 36, 24, 'https://cam.start.canon/en/C003/manual/html/UG-09_Reference_0100.html'],
+  ['Canon EOS R6 Mark II', 'ff', 24.2, 36, 24, 'https://cam.start.canon/en/C012/manual/html/UG-10_Reference_0100.html'],
+  ['Canon EOS R6', 'ff', 20.1, 35.9, 23.9, 'https://cam.start.canon/en/C004/manual/html/UG-09_Reference_0100.html'],
+  ['Canon EOS R7', 'apsc16', 32.5, 22.3, 14.8, 'https://cam.start.canon/en/C005/manual/html/UG-10_Reference_0100.html'],
+  ['Canon EOS R8', 'ff', 24.2, 36, 24, 'https://cam.start.canon/en/C013/manual/html/UG-10_Reference_0100.html'],
+  ['Canon EOS R10', 'apsc16', 24.2, 22.3, 14.9, 'https://cam.start.canon/en/C006/manual/html/UG-11_Reference_0090.html'],
+  ['Canon EOS R50', 'apsc16', 24.2, 22.3, 14.9, 'https://cam.start.canon/en/C011/manual/html/UG-11_Reference_0090.html'],
+  ['Canon EOS Ra', 'ff', 30.3, 36, 24, 'https://www.canon.com.au/-/media/images/canon/products/mirrorless-cameras/eos-ra/eos-ra---tech-sheet.ashx#page=3'],
+  ['Canon EOS RP', 'ff', 26.2, 35.9, 24, 'https://www.usa.canon.com/support/p/eos-rp'],
+  ['Fujifilm X-H2', 'apsc15', 40.2, 23.5, 15.7, 'https://www.fujifilm-x.com/global/products/cameras/x-h2/specifications/'],
+  ['Fujifilm X-S20', 'apsc15', 26.1, 23.5, 15.6, 'https://www.fujifilm-x.com/en-gb/products/cameras/x-s20/specifications/'],
+  ['Fujifilm X-T4', 'apsc15', 26.1, 23.5, 15.6, 'https://www.fujifilm-x.com/global/products/cameras/x-t4/'],
+  ['Fujifilm X-T5', 'apsc15', 40.2, 23.5, 15.7, 'https://www.fujifilm-x.com/en-us/products/cameras/x-t5/specifications/'],
+  ['Fujifilm X-T50', 'apsc15', 40.2, 23.5, 15.7, 'https://www.fujifilm-x.com/global/products/cameras/x-t50/specifications/'],
+  ['Nikon D750', 'ff', 24.3, 35.9, 24, 'https://www.nikonusa.com/p/d750/1543/overview'],
+  ['Nikon D780', 'ff', 24.5, 35.9, 23.9, 'https://www.nikonusa.com/p/d780/1618/overview'],
+  ['Nikon D810A', 'ff', 36.3, 35.9, 24, 'https://www.nikonusa.com/p/d810a/1553/overview'],
+  ['Nikon D850', 'ff', 45.7, 35.9, 23.9, 'https://www.nikonusa.com/p/d850/1585/overview'],
+  ['Nikon D5600', 'apsc15', 24.2, 23.5, 15.6, 'https://www.nikonusa.com/p/d5600/1576/overview'],
+  ['Nikon D7500', 'apsc15', 20.9, 23.5, 15.6, 'https://www.nikonusa.com/p/d7500/13560/overview'],
+  ['Nikon Z 5', 'ff', 24.3, 35.9, 23.9, 'https://www.nikonusa.com/p/z-5/1649/overview'],
+  ['Nikon Z 5II', 'ff', 24.5, 35.9, 23.9, 'https://www.nikonusa.com/p/z5ii/2020/overview'],
+  ['Nikon Z 6', 'ff', 24.5, 35.9, 23.9, 'https://www.nikonusa.com/p/z-6/1595/overview'],
+  ['Nikon Z 6II', 'ff', 24.5, 35.9, 23.9, 'https://www.nikonusa.com/p/z-6ii/1659/overview'],
+  ['Nikon Z 6III', 'ff', 24.5, 35.9, 23.9, 'https://www.nikonusa.com/p/z6iii/1896/overview'],
+  ['Nikon Z 7', 'ff', 45.7, 35.9, 23.9, 'https://www.nikonusa.com/p/z-7/1591/overview'],
+  ['Nikon Z 7II', 'ff', 45.7, 35.9, 23.9, 'https://www.nikonusa.com/p/z-7ii/1656/overview'],
+  ['Nikon Z 8', 'ff', 45.7, 35.9, 23.9, 'https://www.nikonusa.com/p/z-8/1695/overview'],
+  ['Nikon Z 9', 'ff', 45.7, 35.9, 23.9, 'https://www.nikonusa.com/p/z-9/1669/overview'],
+  ['Nikon Z 50', 'apsc15', 20.9, 23.5, 15.7, 'https://www.nikonusa.com/p/z-50/1632/overview'],
+  ['Nikon Z 50II', 'apsc15', 20.9, 23.5, 15.7, 'https://www.nikonusa.com/p/z50ii/1784/overview'],
+  ['Nikon Z f', 'ff', 24.5, 35.9, 23.9, 'https://www.nikonusa.com/p/z-f/13617/overview'],
+  ['Nikon Z fc', 'apsc15', 20.9, 23.5, 15.7, 'https://www.nikonusa.com/p/z-fc/13564/overview'],
+  ['Panasonic Lumix S1R II', 'ff', 44.3, 35.8, 23.9, 'https://help.na.panasonic.com/wp-content/uploads/2025/11/DCS1RM2_QuickStartGuide_ENG_US.pdf#page=2'],
+  ['Panasonic Lumix S1R', 'ff', 47.3, 36, 24, 'https://help.na.panasonic.com/answers/features-and-specifications-lumix-s-series-model-dc-s1r/'],
+  ['Panasonic Lumix S5 II', 'ff', 24.2, 35.6, 23.8, 'https://help.na.panasonic.com/answers/specifications-sheet-lumix-s-series-dc-s5m2/'],
+  ['Panasonic Lumix S5', 'ff', 24.2, 35.6, 23.8, 'https://help.na.panasonic.com/answers/features-and-specifications-lumix-s-series-dc-s5/'],
+  ['Pentax K-1 Mark II', 'ff', 36.4, 35.9, 24, 'https://www.ricoh-imaging.co.jp/english/products/k-1-2/spec/'],
+  ['Pentax K-3 Mark III', 'apsc15', 25.73, 23.3, 15.5, 'https://www.ricoh-imaging.co.jp/english/products/k-3-3/spec/'],
+  ['Sony A1', 'ff', 50.1, 35.9, 24, 'https://www.sony.com/electronics/support/e-mount-body-ilce-1-series/ilce-1/specifications'],
+  ['Sony A7 II', 'ff', 24.3, 35.8, 23.9, 'https://www.sony.com/electronics/support/e-mount-body-ilce-7-series/ilce-7m2/specifications'],
+  ['Sony A7 III', 'ff', 24.2, 35.6, 23.8, 'https://www.sony.com/electronics/support/e-mount-body-ilce-7-series/ilce-7m3/specifications'],
+  ['Sony A7 IV', 'ff', 33, 35.9, 23.9, 'https://www.sony.com/electronics/support/e-mount-body-ilce-7m4-series/ilce-7m4/specifications'],
+  ['Sony A7C II', 'ff', 33, 35.9, 23.9, 'https://www.sony.com/electronics/support/e-mount-body-ilce-7-series/ilce-7cm2/specifications'],
+  ['Sony A7C', 'ff', 24.2, 35.6, 23.8, 'https://www.sony.com/electronics/support/e-mount-body-ilce-7-series/ilce-7c/specifications'],
+  ['Sony A7CR', 'ff', 61, 35.7, 23.8, 'https://www.sony.com/electronics/support/e-mount-body/ilce-7cr/specifications'],
+  ['Sony A7R III', 'ff', 42.4, 35.9, 24, 'https://www.sony.com/electronics/support/e-mount-body-ilce-7-series/ilce-7rm3/specifications'],
+  ['Sony A7R IV', 'ff', 61, 35.7, 23.8, 'https://www.sony.com/electronics/support/e-mount-body-ilce-7-series/ilce-7rm4/specifications'],
+  ['Sony A7R V', 'ff', 61, 35.7, 23.8, 'https://www.sony.com/electronics/support/e-mount-body/ilce-7rm5/specifications'],
+  ['Sony A7S III', 'ff', 12.1, 35.6, 23.8, 'https://www.sony.com/electronics/support/alpha-mirrorless-interchangeable-lens-cameras-ilce-7-series/ilce-7sm3/specifications'],
+  ['Sony A6000', 'apsc15', 24.3, 23.5, 15.6, 'https://www.sony.com/electronics/support/e-mount-body-ilce-6000-series/ilce-6000/specifications'],
+  ['Sony A6400', 'apsc15', 24.2, 23.5, 15.6, 'https://www.sony.com/electronics/support/e-mount-body/ilce-6400/specifications'],
+  ['Sony A6600', 'apsc15', 24.2, 23.5, 15.6, 'https://www.sony.com/electronics/support/e-mount-body-ilce-6600-series/ilce-6600/specifications'],
+  ['Sony A6700', 'apsc15', 26, 23.3, 15.5, 'https://www.sony.com/electronics/support/e-mount-body/ilce-6700/specifications'],
+]
+
+export const cameraProfiles = rows.map(([name, format, megapixels, width, height, source]) =>
+  ({ name, format, megapixels, width, height, source }))
+
+export function cameraProfile(name: unknown) {
+  return typeof name === 'string' ? cameraProfiles.find(camera => camera.name === name) : undefined
+}

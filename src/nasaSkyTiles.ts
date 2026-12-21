@@ -26,11 +26,21 @@ export type NasaSkyTileLayerHandle = {
   root: THREE.Group
   setOpacity: (opacity: number) => void
   setVisible: (visible: boolean) => void
-  update: (camera: THREE.PerspectiveCamera, heightPx?: number) => void
+  update: (camera: THREE.PerspectiveCamera, heightPx?: number, arcRad?: number) => void
   dispose: () => void
 }
 
 type TileKey = string
+
+// Adjacent right-ascension tiles, possibly at a coarser streaming level.
+export type SkyTileNeighbors = ReturnType<typeof tileNeighbors>
+function tileNeighbors(z: number, size: number, texture: THREE.Texture) {
+  return {
+    uMwGrid: { value: new THREE.Vector2(gridForZ(z).cols, size) },
+    uMwLeft: { value: texture }, uMwRight: { value: texture },
+    uMwLeftUv: { value: new THREE.Vector3() }, uMwRightUv: { value: new THREE.Vector3() },
+  }
+}
 
 type ResidentTile = {
   key: TileKey
@@ -38,6 +48,7 @@ type ResidentTile = {
   x: number
   y: number
   mesh: THREE.Mesh
+  neighbors: SkyTileNeighbors
   material: THREE.MeshBasicMaterial
   texture: THREE.Texture
   mask: string
@@ -249,7 +260,7 @@ export function createNasaSkyTileLayer(input: {
   depthTest?: boolean
   /** Bust browser / CDN cache after retile (e.g. `neb-v3`). */
   cacheTag?: string
-  configureMaterial?: (material: THREE.MeshBasicMaterial) => void
+  configureMaterial?: (material: THREE.MeshBasicMaterial, neighbors: SkyTileNeighbors) => void
 }): NasaSkyTileLayerHandle | null {
   const meta = input.manifest.layers[input.layer]
   if (!meta) return null
@@ -340,12 +351,36 @@ export function createNasaSkyTileLayer(input: {
     tile.texture.dispose()
   }
 
+  // Follow longitude across RA zero and fall back to the resident parent.
+  function linkNeighbor(tile: ResidentTile, side: -1 | 1) {
+    const { cols } = gridForZ(tile.z)
+    const x = (tile.x + side + cols) % cols
+    const { uMwLeft, uMwRight, uMwLeftUv, uMwRightUv } = tile.neighbors
+    const map = side < 0 ? uMwLeft : uMwRight
+    const uv = side < 0 ? uMwLeftUv : uMwRightUv
+    for (let z = tile.z; z >= coverZ; z--) {
+      const shift = tile.z - z
+      const neighbor = residents.get(tileKey(z, x >> shift, tile.y >> shift))
+      if (!neighbor) continue
+      const scale = 2 ** shift
+      map.value = neighbor.texture
+      // Tile rows run north to south, texture V runs south to north.
+      uv.value.set(x % scale, scale - 1 - tile.y % scale, 1 / scale)
+      return
+    }
+    // While the cover loads, hold the edge rather than wrapping this tile.
+    map.value = tile.texture
+    uv.value.set(0, 0, 0)
+  }
+
   // A loaded tile owns its rectangle immediately. Cut that rectangle out
   // of every coarser mesh, so transparent layers never overlap. All LODs
   // share edge vertices (same angular step), even across the RA seam.
   const refreshVisibility = () => {
     const active = [...residents.values()].filter(tile => tile.z <= targetZ)
     for (const tile of residents.values()) {
+      linkNeighbor(tile, -1)
+      linkNeighbor(tile, 1)
       if (tile.z > targetZ) {
         tile.mesh.visible = false
         continue
@@ -403,7 +438,8 @@ export function createNasaSkyTileLayer(input: {
             blending: input.blending,
             toneMapped: false,
           })
-          input.configureMaterial?.(material)
+          const neighbors = tileNeighbors(next.z, tileSize, texture)
+          input.configureMaterial?.(material, neighbors)
           const mesh = createTileMesh({
             radius: input.radius,
             z: next.z,
@@ -421,6 +457,7 @@ export function createNasaSkyTileLayer(input: {
             x: next.x,
             y: next.y,
             mesh,
+            neighbors,
             material,
             texture,
             mask: '',
@@ -463,11 +500,15 @@ export function createNasaSkyTileLayer(input: {
         lastFov = 0
       }
     },
-    update: (camera, heightPx = 1080) => {
+    update: (camera, heightPx = 1080, arcRad = 0) => {
       if (disposed || !root.visible) return
       const stereo = camera.userData.stageProjection === 'stereographic'
       const fov = Math.max(0.01, stereo ? camera.userData.stageVfovDeg : camera.getEffectiveFOV())
-      const zoom = chooseTileZoom(fov, heightPx, meta.maxZ, minDisplayZ, tileSize)
+      // The exposure shader can read one adjacent tile on each side.
+      // Keep each half of a multi-hour arc within that angular width.
+      const arcZoom = arcRad > 0 ? Math.floor(Math.log2(2 * Math.PI / arcRad)) : meta.maxZ
+      const zoom = Math.min(Math.max(coverZ, arcZoom),
+        chooseTileZoom(fov, heightPx, meta.maxZ, minDisplayZ, tileSize))
       camera.getWorldQuaternion(world)
       root.getWorldQuaternion(orientation).invert().multiply(world)
       const now = performance.now()

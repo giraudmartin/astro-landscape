@@ -94,14 +94,8 @@ export type QaImmersiveApi = {
   getProjection: () => StageProjection
   /** Live camera look (yaw / pitch / roll). */
   getLook?: () => { yaw: number; pitch: number; roll: number }
-  /** Start timelapse preview (defaults: EQ, short window for QA). */
-  startTimelapsePreview?: (plan?: {
-    support?: 'fixed' | 'equatorial'
-    durationMin?: number
-    intervalS?: number
-    poseS?: number
-    playbackFps?: number
-  }) => void
+  getCameraXZ?: () => { x: number; z: number } | undefined
+  startTimelapsePreview?: (plan?: Partial<import('./timelapse').TimelapsePlan>) => void
   seekTimelapse?: (shotIndex: number) => void
   pauseTimelapse?: () => void
   getTimelapseStatus?: () => {

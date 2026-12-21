@@ -1,4 +1,5 @@
 import { createSkyGrid } from './skyGrid'
+import { SIDEREAL_DAY_S } from './timelapse'
 import { SKY_REFRACTION_GLSL, skyLiftUniform } from './skyRefraction'
 import * as THREE from 'three'
 import {
@@ -129,6 +130,7 @@ export const MOON_CONTRAST_GLSL = /* glsl */ `
 
 export type CelestialVectorLayerHandle = {
   moonContrast: { value: THREE.Vector4 }
+  trailArcRad: { value: number }
   root: THREE.Group
   points: THREE.Points
   updateGrid: ReturnType<typeof createSkyGrid>['update']
@@ -146,12 +148,12 @@ export type CelestialVectorLayerHandle = {
   /** Extra gain so stars punch through residual atmosphere (1 = none). */
   setSkyComp: (comp: number) => void
   /** Drive mag reveal + zoom punch from the viewfinder FOV. */
-  setView: (fovYDeg: number, reveal?: StarRevealOptions & { nakedEye?: boolean }) => void
+  setView: (fovYDeg: number, reveal?: StarRevealOptions & { nakedEye?: boolean; photoCapture?: boolean }) => void
   /**
    * Fixed-tripod star trail: sky arc (rad) swept during the exposure.
    * 0 hides trails; equatorial tracking should pass 0.
    */
-  setStarTrailArcRad: (arcRad: number) => void
+  setStarTrailArcRad: (arcRad: number, drawingHeight?: number, captureFov?: number) => void
   dispose: () => void
 }
 
@@ -220,7 +222,7 @@ export function starDisplayColorFromBv(
   ]
 }
 
-export const STAR_POINT_SIZE_GLSL = /* glsl */ `
+const STAR_PROFILE_GLSL = /* glsl */ `
         // In naked-eye mode, let the bright constellation stars stand out.
         float g = clamp(uGlow, 0.0, 1.0);
         if (uEyeCore > 0.5) {
@@ -232,15 +234,13 @@ export const STAR_POINT_SIZE_GLSL = /* glsl */ `
         float r = aSize * uPixelRatio * uZoomBoost * glowPad;
         // Keep faint pinpoints visible at wide FOV without turning bright stars into discs.
         float eyeSize = (6.2 + 6.0 * aHalo) * min(uPixelRatio, 1.6);
-        gl_PointSize = clamp(max(r, uEyeCore * eyeSize), 2.4, uMaxPointSize);
+        float diameter = clamp(max(r, uEyeCore * eyeSize), 2.4, uMaxPointSize);
         vColor = mix(vColor, vec3(0.94), uEyeCore * (0.8 - 0.45 * aHalo));
 `
 
-export const STAR_FRAGMENT_GLSL = /* glsl */ `
-        if (vBrightness < 0.03) discard;
-        vec2 p = gl_PointCoord * 2.0 - 1.0;
-        float r2 = dot(p, p);
-        if (r2 > 1.0) discard;
+export const STAR_POINT_SIZE_GLSL = STAR_PROFILE_GLSL + 'gl_PointSize = diameter;'
+
+const STAR_ENERGY_GLSL = /* glsl */ `
         // Long soft fade — never a hard disc rim.
         float edge = 1.0 - smoothstep(0.2, 1.0, r2);
         // Tiny hot core (pinprick). Glow must NOT enlarge this into a pâté.
@@ -255,7 +255,33 @@ export const STAR_FRAGMENT_GLSL = /* glsl */ `
         float outer = exp(-r2 * mix(2.0, 0.45, vHalo)) * vHalo * 0.38 * bloomGain;
         float far = exp(-r2 * mix(0.95, 0.18, vHalo)) * vHalo * 0.2 * bloomGain;
         float energy = (coreE + mid + outer + far) * edge;
+`
+
+export const STAR_FRAGMENT_GLSL = /* glsl */ `
+        if (vBrightness < 0.03) discard;
+        vec2 p = gl_PointCoord * 2.0 - 1.0;
+        float r2 = dot(p, p);
+        if (r2 > 1.0) discard;
+        ${STAR_ENERGY_GLSL}
         gl_FragColor = vec4(vColor * energy, energy);
+`
+
+// Near a celestial pole even a long exposure can stay within a single pixel.
+const TRAIL_WEIGHT_GLSL = /* glsl */ `
+  uniform float uPhotoCapture;
+  uniform float uEquatorTrailPx;
+  float trailWeight() {
+    float pixels = uEquatorTrailPx * length(position.xz) / length(position);
+    return smoothstep(0.5, 2.0, pixels);
+  }
+`
+
+// Keep faint cores from falling between pixels in the shutter review.
+// Both the point and the line must start with the same stellar profile.
+const PHOTO_PROFILE_GLSL = /* glsl */ `
+  float lift = uPhotoCapture * smoothstep(1.0, 4.5, aMag);
+  diameter = max(diameter, 9.0 * lift);
+  vBrightness *= 1.0 + 0.65 * lift;
 `
 
 export function starPointGeometry(
@@ -352,11 +378,13 @@ function createHygStarPoints(
       uniform float uPixelRatio;
       uniform float uMaxPointSize;
       ${MOON_CONTRAST_GLSL}
+      ${TRAIL_WEIGHT_GLSL}
       uniform float uMagLimit;
       uniform float uEclipseSky;
       uniform float uZoomBoost;
       uniform float uEyeCore;
       uniform float uGlow;
+      varying float vPointWeight;
       varying vec3 vColor;
       varying float vBrightness;
       varying float vHalo;
@@ -386,8 +414,11 @@ function createHygStarPoints(
           vIsPerspective = float(isPerspectiveMatrix(projectionMatrix));
         #endif
         // Wide sprite only for bloom room (PSF stays soft & dim in the fringe).
-        ${STAR_POINT_SIZE_GLSL}
+        ${STAR_PROFILE_GLSL}
+        ${PHOTO_PROFILE_GLSL}
+        gl_PointSize = diameter;
         if (uEclipseSky > 0.0) vHalo *= reveal;
+        vPointWeight = 1.0 - trailWeight();
       }
     `,
     fragmentShader: /* glsl */ `
@@ -399,6 +430,7 @@ function createHygStarPoints(
       #endif
       uniform float uOpacity;
       uniform float uSkyComp;
+      varying float vPointWeight;
       varying vec3 vColor;
       varying float vBrightness;
       varying float vHalo;
@@ -408,6 +440,7 @@ function createHygStarPoints(
         #endif
         stelDiscardBow();
         ${STAR_FRAGMENT_GLSL}
+        gl_FragColor *= vPointWeight;
       }
     `,
   })
@@ -427,8 +460,8 @@ function createHygStarPoints(
 }
 
 /**
- * Star-trail chords: each star is a line whose endpoints are rotated ±½ arc
- * around the NASA-map NCP (+Y). Vertex shader applies `uTrailArcRad` live.
+ * Each instance draws one time slice of the exposure for the entire catalogue.
+ * The shot timestamp is the midpoint of the rotation around the NCP (+Y).
  */
 function createHygStarTrails(
   catalog: readonly HygBrightStar[],
@@ -441,6 +474,8 @@ function createHygStarTrails(
   const count = catalog.length
   const positions = new Float32Array(count * 2 * 3)
   const ends = new Float32Array(count * 2)
+  const sizes = new Float32Array(count * 2)
+  const halos = new Float32Array(count * 2)
   const brightness = new Float32Array(count * 2)
   const mags = new Float32Array(count * 2)
   const colors = new Float32Array(count * 2 * 3)
@@ -458,6 +493,8 @@ function createHygStarTrails(
       positions[idx * 3 + 1] = dir.y
       positions[idx * 3 + 2] = dir.z
       ends[idx] = e === 0 ? -1 : 1
+      sizes[idx] = celestialStarSizePx(star.mag)
+      halos[idx] = celestialStarHalo(star.mag)
       brightness[idx] = bright
       mags[idx] = star.mag
       colors[idx * 3] = cr
@@ -466,9 +503,12 @@ function createHygStarTrails(
     }
   }
 
-  const geometry = new THREE.BufferGeometry()
+  const geometry = new THREE.InstancedBufferGeometry()
+  geometry.instanceCount = 1
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   geometry.setAttribute('aEnd', new THREE.BufferAttribute(ends, 1))
+  geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1))
+  geometry.setAttribute('aHalo', new THREE.BufferAttribute(halos, 1))
   geometry.setAttribute('aBrightness', new THREE.BufferAttribute(brightness, 1))
   geometry.setAttribute('aMag', new THREE.BufferAttribute(mags, 1))
   geometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 3))
@@ -477,7 +517,9 @@ function createHygStarTrails(
     transparent: true,
     depthWrite: false,
     depthTest: true,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
     fog: false,
     toneMapped: false,
     uniforms: {
@@ -486,6 +528,8 @@ function createHygStarTrails(
       uStelMode: stelModeUniform,
       uOpacity: { value: 1 },
       uTrailArcRad: { value: 0 },
+      uViewport: { value: new THREE.Vector4() },
+      uTrailSegments: { value: 1 },
       uMagLimit: { value: 6.5 },
     },
     vertexShader: /* glsl */ `
@@ -497,27 +541,67 @@ function createHygStarTrails(
         bool isPerspectiveMatrix(mat4 m) { return m[2][3] == -1.0; }
       #endif
       attribute float aEnd;
+      attribute float aSize, aHalo;
+      uniform float uPixelRatio, uZoomBoost, uMaxPointSize, uGlow, uEyeCore, uSkyComp, uOpacity;
+      uniform vec4 uViewport;
       attribute float aBrightness;
       attribute float aMag;
       attribute vec3 aColor;
       uniform float uTrailArcRad;
+      uniform float uTrailSegments;
       ${MOON_CONTRAST_GLSL}
+      ${TRAIL_WEIGHT_GLSL}
       uniform float uMagLimit;
       varying vec3 vColor;
       varying float vBrightness;
+      float sampleEnergy(vec2 offset, float diameter, float vBrightness, float vHalo) {
+        float r2 = 4.0 * dot(offset, offset) / (diameter * diameter);
+        ${STAR_ENERGY_GLSL}
+        return energy;
+      }
       void main() {
-        float reveal = smoothstep(uMagLimit + 0.7, uMagLimit - 0.25, aMag);
+        float reveal = 1.0 - smoothstep(uMagLimit - 0.25, uMagLimit + 0.7, aMag);
         vColor = aColor;
         vBrightness = aBrightness * reveal * moonContrast(0.18 + 0.35 * smoothstep(0.0, 6.0, aMag));
-        if (vBrightness < 0.03 || uTrailArcRad < 1.0e-5) {
+        float weight = trailWeight();
+        if (vBrightness < 0.03 || weight == 0.0 || uTrailArcRad < 1.0e-5) {
           vStelRay = vec3(0.0, 0.0, -1.0);
           vStelSt = vec2(0.0);
           vStelBad = 1.0;
           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
           return;
         }
+        // Match the static sprite at its actual subpixel position. A thin
+        // line otherwise turns even an undersampled faint core into a bright streak.
+        float vHalo;
+        ${STAR_PROFILE_GLSL}
+        ${PHOTO_PROFILE_GLSL}
+        vec4 center = stelProject(apparentSkyPosition(modelViewMatrix * vec4(position, 1.0)));
+        vec2 pixel = uViewport.xy + (0.5 + 0.5 * center.xy / center.w) * uViewport.zw;
+        vec2 d = abs(fract(pixel) - 0.5);
+        float peak = sampleEnergy(d, diameter, vBrightness, vHalo);
+        float flux = peak
+          + sampleEnergy(vec2(1.0-d.x, d.y), diameter, vBrightness, vHalo)
+          + sampleEnergy(vec2(d.x, 1.0-d.y), diameter, vBrightness, vHalo)
+          + sampleEnergy(1.0-d, diameter, vBrightness, vHalo);
+        // Once the sprite spans more than the four central samples, integrate
+        // concentric rings, with finer spacing near the sharp core.
+        if (diameter > 6.0) {
+          float integral = 0.0;
+          float radius = diameter * 0.5;
+          float inner = 0.0;
+          for (int i = 1; i <= 12; ++i) {
+            float t = float(i) / 12.0;
+            float outer = radius * t * t;
+            float energy = sampleEnergy(vec2(0.5*(inner+outer), 0.0), diameter, vBrightness, vHalo);
+            integral += energy * 3.14159265 * (outer*outer - inner*inner);
+            inner = outer;
+          }
+          flux = max(flux, integral);
+        }
         // Rotate around NASA-map NCP (+Y): equatorial stars trail the most.
-        float a = aEnd * uTrailArcRad * 0.5;
+        float t = (float(gl_InstanceID) + 0.5 * (aEnd + 1.0)) / uTrailSegments;
+        float a = (t - 0.5) * uTrailArcRad;
         float c = cos(a);
         float s = sin(a);
         vec3 p = vec3(
@@ -527,6 +611,20 @@ function createHygStarTrails(
         );
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = stelProject(apparentSkyPosition(mv));
+        float lengthPx = uEquatorTrailPx * length(position.xz) / length(position);
+        if (uTrailSegments == 1.0 && center.w > 0.0 && gl_Position.w > 0.0) {
+          lengthPx = length((gl_Position.xy/gl_Position.w - center.xy/center.w) * uViewport.zw);
+        }
+        // Once the star has crossed a pixel its contribution there is fixed.
+        // Normalize by travel per minute, not the length of the entire arc.
+        float minutes = uTrailArcRad / ${2 * Math.PI * 60 / SIDEREAL_DAY_S};
+        float exposure = flux * max(1.0, minutes) / max(1.0, lengthPx);
+        // Roll off bright overlaps by catalogue magnitude for long previews.
+        // Preserve the short-exposure profile and the original core peak.
+        float ceiling = min(0.9, pow(10.0, -0.2 * (aMag - 2.0)));
+        float display = ceiling * (1.0 - exp(-exposure / ceiling));
+        float intensity = mix(exposure, display, smoothstep(1.0, 5.0, minutes));
+        vBrightness = weight * min(peak, intensity);
         #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
           vFragDepth = 1.0 + gl_Position.w;
           vIsPerspective = float(isPerspectiveMatrix(projectionMatrix));
@@ -540,7 +638,6 @@ function createHygStarTrails(
         varying float vFragDepth;
         varying float vIsPerspective;
       #endif
-      uniform float uOpacity;
       varying vec3 vColor;
       varying float vBrightness;
       void main() {
@@ -548,16 +645,14 @@ function createHygStarTrails(
           gl_FragDepth = vIsPerspective == 0.0 ? gl_FragCoord.z : log2(vFragDepth) * logDepthBufFC * 0.5;
         #endif
         stelDiscardBow();
-        if (vBrightness < 0.03) discard;
-        // Soft trail energy — brighter stars leave a denser streak.
-        float energy = vBrightness * uOpacity * 0.55;
-        gl_FragColor = vec4(vColor * energy, energy);
+        gl_FragColor = vec4(vColor * vBrightness, vBrightness);
       }
     `,
   })
 
   const lines = new THREE.LineSegments(geometry, material)
   lines.name = 'hygCelestialStarTrails'
+  lines.onBeforeRender = renderer => { renderer.getCurrentViewport(material.uniforms.uViewport.value) }
   lines.frustumCulled = false
   lines.visible = false
   lines.renderOrder = -4
@@ -649,6 +744,11 @@ export function createCelestialVectorLayers(
 
   const starMat = stars.points.material as THREE.ShaderMaterial
   const trailMat = trails.material
+  for (const key of ['uPixelRatio', 'uZoomBoost', 'uMaxPointSize', 'uGlow', 'uEyeCore', 'uSkyComp']) {
+    trailMat.uniforms[key] = starMat.uniforms[key]
+  }
+  starMat.uniforms.uEquatorTrailPx = trailMat.uniforms.uEquatorTrailPx = { value: 0 }
+  starMat.uniforms.uPhotoCapture = trailMat.uniforms.uPhotoCapture = { value: 0 }
   const moonContrast = starMat.uniforms.uMoonContrast
   trailMat.uniforms.uMoonContrast = moonContrast
   const figureMat = figures.lines.material as THREE.LineBasicMaterial
@@ -662,10 +762,8 @@ export function createCelestialVectorLayers(
   let viewFovDeg = 40
 
   const applyStarOpacity = () => {
-    const trailing = starsWanted && trailArcRad > 1e-5
     const gain = layerOpacity * starBrightness
-    // Soften pinpricks so the streak reads as the exposure, not a double image.
-    starMat.uniforms.uOpacity.value = trailing ? gain * 0.35 : gain
+    starMat.uniforms.uOpacity.value = gain
     trailMat.uniforms.uOpacity.value = gain
     starMat.uniforms.uSkyComp.value = skyComp
     const glowScale = starGlowMulForFov(viewFovDeg)
@@ -683,6 +781,7 @@ export function createCelestialVectorLayers(
   return {
     root,
     moonContrast,
+    trailArcRad: trailMat.uniforms.uTrailArcRad,
     points: stars.points,
     figures: figures.lines,
     grid: grid.lines,
@@ -729,14 +828,25 @@ export function createCelestialVectorLayers(
       const mag = starMagLimitForFov(viewFovDeg, reveal)
       starMat.uniforms.uMagLimit.value = mag
       starMat.uniforms.uEyeCore.value = reveal?.nakedEye ? 1 : 0
+      starMat.uniforms.uPhotoCapture.value = reveal?.photoCapture ? 1 : 0
       starMat.uniforms.uZoomBoost.value = starZoomBoostForFov(viewFovDeg)
       trailMat.uniforms.uMagLimit.value = mag
       // Glow mul depends on FOV — refresh uGlow without waiting for slider.
       applyStarOpacity()
     },
-    setStarTrailArcRad: (arcRad) => {
+    setStarTrailArcRad: (arcRad, drawingHeight = 768, captureFov) => {
       trailArcRad =
         Number.isFinite(arcRad) && arcRad > 0 ? Math.min(arcRad, Math.PI) : 0
+      const pxPerRad = captureFov
+        ? drawingHeight / (2 * Math.tan(captureFov * DEG / 2))
+        : drawingHeight / (Math.max(0.01, viewFovDeg) * DEG)
+      starMat.uniforms.uEquatorTrailPx.value = trailArcRad * pxPerRad
+      // Bound the chord error (radius × angle² / 8) to about ¼ pixel.
+      // Zoom only changes the sampling density, never the swept angle.
+      const segments = Math.max(1, Math.ceil(trailArcRad * Math.sqrt(pxPerRad / 2)))
+      const geometry = trails.lines.geometry as THREE.InstancedBufferGeometry
+      geometry.instanceCount = segments
+      trailMat.uniforms.uTrailSegments.value = segments
       syncTrailVisibility()
     },
     dispose: () => {

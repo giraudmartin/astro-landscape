@@ -93,8 +93,8 @@ export function isFocalLengthPreset(focalMm: number): boolean {
   return (FOCAL_LENGTH_PRESETS_MM as readonly number[]).includes(focalMm)
 }
 
-const FULL_FRAME_SENSOR_WIDTH_MM = 36
-const FULL_FRAME_SENSOR_HEIGHT_MM = 24
+export const FULL_FRAME_SENSOR_WIDTH_MM = 36
+export const FULL_FRAME_SENSOR_HEIGHT_MM = 24
 
 export const FULL_FRAME_LANDSCAPE_ASPECT =
   FULL_FRAME_SENSOR_WIDTH_MM / FULL_FRAME_SENSOR_HEIGHT_MM

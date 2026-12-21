@@ -17,6 +17,7 @@ import { useT } from './i18n'
 import { CameraLensIcon, ChevronDownIcon } from './psIcons'
 
 type ViewfinderCameraPanelProps = {
+  npfInputs: React.ReactNode
   focalMm: number
   orientation: ViewfinderOrientation
   frameRollDeg: number
@@ -37,6 +38,7 @@ type ViewfinderCameraPanelProps = {
  * (« Appareil photo »), dock toggle kept for non-capsule hosts.
  */
 export function ViewfinderCameraPanel({
+  npfInputs,
   focalMm,
   orientation,
   frameRollDeg,
@@ -384,6 +386,7 @@ export function ViewfinderCameraPanel({
         {orientationBlock}
       </div>
 
+      {npfInputs}
       {rotationBlock}
 
       <p className="vf-camera-pop__hint">

@@ -336,6 +336,7 @@ function buildStyle(): StyleSpecification {
         layout: { visibility: 'none' },
         paint: {
           'raster-opacity': PL_MAP_OVERLAY_OPACITY_DEFAULT,
+          'raster-opacity-transition': { duration: 0, delay: 0 },
           // Soft in — avoid tile-by-tile pops after the first reveal.
           'raster-fade-duration': PL_MAP_OVERLAY_FADE_MS,
           // Nearest avoids hairline seams from linear filter across tile edges.
@@ -877,12 +878,10 @@ export function MapCanvas({
           // Hillshade paint is reset by basemap — restore playhead night/day.
           applyPlMapOverlay(map, {
             enabled: plHeatmapEnabledRef.current,
-            opacity: plHeatmapRevealedRef.current
-              ? plHeatmapOpacityRef.current
-              : 0,
+            opacity: plHeatmapOpacityRef.current,
           })
           applyPlayheadSkyRef.current()
-          // Basemap wipe mid-reveal — wait for tiles again before fading in.
+          // Basemap wipe mid-reveal — resume tracking the new source.
           if (
             plHeatmapEnabledRef.current &&
             !plHeatmapRevealedRef.current
@@ -892,9 +891,6 @@ export function MapCanvas({
         })
     }
 
-    const paintOpacityForCurrentReveal = (opacity: number) =>
-      plHeatmapRevealedRef.current ? opacity : 0
-
     const setPlHeatmap = (enabled: boolean, opacity: number) => {
       // Opacity-only when the overlay is truly showing. Never skip full apply if
       // layout visibility was wiped (basemap reload) while WeakMap still says on.
@@ -903,7 +899,7 @@ export function MapCanvas({
           if (
             map.getLayoutProperty(PL_MAP_OVERLAY_LAYER_ID, 'visibility') ===
               'visible' &&
-            setPlMapOverlayOpacity(map, paintOpacityForCurrentReveal(opacity))
+            setPlMapOverlayOpacity(map, opacity)
           ) {
             return
           }
@@ -914,7 +910,7 @@ export function MapCanvas({
       void waitForStyleLoaded(map).then(() => {
         applyPlMapOverlay(map, {
           enabled: plHeatmapEnabledRef.current,
-          opacity: paintOpacityForCurrentReveal(plHeatmapOpacityRef.current),
+          opacity: plHeatmapOpacityRef.current,
         })
         applyPlayheadSkyRef.current()
       })
@@ -1109,13 +1105,13 @@ export function MapCanvas({
       removeCelestialBodyMarkers(map)
       // Terminator + light before first paint settle — don't wait for a user pan.
       applyPlayheadSkyRef.current()
-      // Prefetch PL tiles at opacity 0 in parallel with basemap glyphs — cuts the
+      // Show incoming PL tiles in parallel with basemap glyphs — cuts the
       // long gap after map settle without touching the immersive terrain loader.
       if (
         plHeatmapEnabledRef.current &&
         map.getZoom() >= PL_HEATMAP_MIN_ZOOM
       ) {
-        applyPlMapOverlay(map, { enabled: true, opacity: 0 })
+        applyPlMapOverlay(map, { enabled: true, opacity: plHeatmapOpacityRef.current })
       }
       setBasemapMode(basemapModeRef.current)
       // Don't restore PL at globe zoom — would flash the opacity bar then auto-close.
@@ -1126,7 +1122,7 @@ export function MapCanvas({
         onPlHeatmapEnabledChangeRef.current(false)
         setPlHeatmap(false, plHeatmapOpacityRef.current)
       } else if (plHeatmapEnabledRef.current) {
-        // Hold opacity 0 + spinner until PL source tiles are in.
+        // Keep the spinner until PL source tiles are in.
         beginPlHeatmapRevealRef.current()
       } else {
         setPlHeatmap(false, plHeatmapOpacityRef.current)
@@ -1427,8 +1423,7 @@ export function MapCanvas({
   }, [basemapMode])
 
   /**
-   * PL enable: opacity 0 + small control spinner until the PL source itself is
-   * loaded (not basemap idle — that fired ~30s early at launch). Fade in then.
+   * Track PL loading independently from the progressive tile fade.
    * Runs in parallel with map/basemap work; never extends immersive terrain loader.
    */
   useEffect(() => {
@@ -1489,8 +1484,8 @@ export function MapCanvas({
       clearWait(map)
       void waitForStyleLoaded(map).then(() => {
         if (cancelled || seq !== plRevealSeqRef.current) return
-        // Start / keep fetching at opacity 0 (may already be prefetching).
-        applyPlMapOverlay(map, { enabled: true, opacity: 0 })
+        // Show each tile as it arrives, independently of the spinner.
+        applyPlMapOverlay(map, { enabled: true, opacity: plHeatmapOpacityRef.current })
         sourceHandler = (e) => {
           if (e.sourceId !== PL_MAP_OVERLAY_SOURCE_ID) return
           if (e.isSourceLoaded) tryFinish(map)
@@ -1536,17 +1531,8 @@ export function MapCanvas({
   const paintPlHeatmapOpacity = useCallback((next: number) => {
     const map = mapRef.current
     if (!map || !plHeatmapEnabledRef.current) return
-    // Still waiting on first tiles — keep opacity 0 until reveal.
-    if (!plHeatmapRevealedRef.current) return
-    try {
-      const visible =
-        map.getLayoutProperty(PL_MAP_OVERLAY_LAYER_ID, 'visibility') ===
-        'visible'
-      if (visible && setPlMapOverlayOpacity(map, next)) return
-    } catch {
-      // style mid-reload
-    }
-    // Layer missing/hidden (e.g. after basemap swap) — full apply restores it.
+    if (setPlMapOverlayOpacity(map, next)) return
+    // Layer missing (e.g. after basemap swap) — full apply restores it.
     if (map.isStyleLoaded()) {
       applyPlMapOverlay(map, { enabled: true, opacity: next })
     }

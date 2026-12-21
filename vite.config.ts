@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
@@ -13,9 +13,12 @@ const tzfPkg = JSON.parse(
   readFileSync(resolve(rootDir, 'node_modules/tzf-wasm/package.json'), 'utf8'),
 ) as { version: string }
 
+const plIndex = resolve(rootDir, 'public/pl-tiles/index.json')
+
 // Photo Sightline uses 5173–5175 (web) and 3000 (api) — keep clear of those.
 export default defineConfig({
   define: {
+    __PL_TILE_INDEX__: existsSync(plIndex) ? readFileSync(plIndex, 'utf8') : 'null',
     __APP_VERSION__: JSON.stringify(rootPkg.version),
     __TZF_WASM_VERSION__: JSON.stringify(tzfPkg.version),
   },

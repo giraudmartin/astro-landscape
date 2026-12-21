@@ -35,10 +35,7 @@ export const PL_MAP_OVERLAY_ATTRIBUTION =
 /** Default opacity — basemap stays readable underneath. */
 export const PL_MAP_OVERLAY_OPACITY_DEFAULT = 0.82
 
-/**
- * Soft tile fade so PL does not pop tile-by-tile once the layer is revealed.
- * First reveal still waits for idle (opacity 0 → target) — see MapCanvas.
- */
+/** Fade new tiles in as they arrive. */
 export const PL_MAP_OVERLAY_FADE_MS = 320
 
 /**
@@ -76,7 +73,7 @@ export function getPlHeatmapEnabledForMap(
 
 export function clampPlHeatmapOpacity(value: number): number {
   if (!Number.isFinite(value)) return PL_MAP_OVERLAY_OPACITY_DEFAULT
-  return Math.min(1, Math.max(0.15, value))
+  return Math.min(1, Math.max(0, value))
 }
 
 /** Keep heatmap under labels when vector basemaps are on. */
@@ -105,7 +102,8 @@ export function setPlMapOverlayOpacity(
   map: MapLibreMap,
   opacity: number,
 ): boolean {
-  if (!map.isStyleLoaded() || !map.getLayer(PL_MAP_OVERLAY_LAYER_ID)) {
+  // isStyleLoaded() also waits for unrelated sources while panning.
+  if (!map.getLayer(PL_MAP_OVERLAY_LAYER_ID)) {
     return false
   }
   try {

@@ -28,6 +28,9 @@ fi
 echo "==> Build (tsc + vite)"
 # Default COG URL is /light-pollution/... (same-origin). Optional override via
 # repo-root .env.production on the server (not in git).
+if [[ -f "$COG_DATA_DIR/$COG_FILE" && "$COG_FILE" == viirs-vnl-2024-500m.cog.tif ]]; then
+  PL_COG_FILE="$COG_DATA_DIR/$COG_FILE" npm run build:pl-tiles
+fi
 npm run build
 
 echo "==> Publish web → ${WEB_DIST_DIR}"

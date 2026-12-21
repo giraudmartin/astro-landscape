@@ -364,6 +364,14 @@ export async function readNativeRasterWindowFromCog(
 ): Promise<NativeRasterWindow | null> {
   const cog = await getCog(url)
   if (!cog) return null
+  return readNativeWindow(cog, bbox, options)
+}
+
+export async function readNativeWindow(
+  cog: Pick<CogHandle, 'image' | 'west' | 'south' | 'east' | 'north' | 'width' | 'height'>,
+  bbox: { west: number; south: number; east: number; north: number },
+  options?: { maxDim?: number },
+): Promise<NativeRasterWindow | null> {
   const dx = (cog.east - cog.west) / cog.width
   const dy = (cog.north - cog.south) / cog.height
   const x0 = Math.max(0, Math.floor((bbox.west - cog.west) / dx))

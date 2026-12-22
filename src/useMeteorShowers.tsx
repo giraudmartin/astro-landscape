@@ -1,6 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { activity, bestNight, peakFor, season, showerAt, showers } from './meteorShowers'
-import { civilDateFromUtc } from './timeZone'
 import { useLocale } from './i18n'
 
 const day = 86400000
@@ -37,22 +36,14 @@ export function useMeteorShowers(utc:number, lat:number, lon:number, enabled:boo
   },[selected,density,frequency,visible,enabled])
   const aim = useRef<((az:number,alt:number)=>void) | null>(null)
   const model = useMemo(() => {
-    if (!enabled) return null
-    const place = {lat,lon}
-    const today = Date.parse(civilDateFromUtc(utc,place))
-    const candidates = (selected ? [selected] : showers).flatMap(s=>{
-      const peak = peakFor(s,utc)
-      const period = season(s,peak)
-      if (utc<period.start || utc>=period.end) return []
-      if (!selected && Math.abs(today-Date.parse(civilDateFromUtc(peak,place)))>3*day) return []
-      return [{ s, peak, score:activity(s,(utc-peak)/day)*period.zhr }]
-    })
-    const best = candidates.sort((a,b)=>b.score-a.score)[0]
-    if (!best) return null
-    const {s,peak} = best
+    if (!enabled || !selected) return null
+    const s = selected
+    const peak = peakFor(s,utc)
+    const period = season(s,peak)
+    if (utc<period.start || utc>=period.end) return null
     const state = showerAt(s,utc,lat,lon)
     const name = locale==='fr' ? s.fr : s.en
-    return { s, state, peak, name, ...season(s,peak) }
+    return { s, state, peak, name, ...period }
   },[utc,lat,lon,locale,enabled,selected])
   const settings = useMemo(()=>model?.state.active && visible
     ? {...model.state,name:model.name,density,frequency} : null,[model,visible,density,frequency])
@@ -64,7 +55,7 @@ export type MeteorControl = ReturnType<typeof useMeteorShowers>
 export function MeteorLegend({ control }: { control:MeteorControl }) {
   const { locale,t } = useLocale()
   const fr = locale==='fr'
-  const { model,utc,lat,lon,seek,aim,selected,select,visible,setVisible,density,setDensity,frequency,setFrequency } = control
+  const { model,utc,lat,lon,seek,aim,visible,setVisible,density,setDensity,frequency,setFrequency } = control
   const [open,setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -95,7 +86,6 @@ export function MeteorLegend({ control }: { control:MeteorControl }) {
   const mode = density ? 'Photo '+density : frequency>1 ? '×'+frequency : ''
   const known = year===2026 || year===2027
   function go(time:number) {
-    if (!selected && time!==utc) select(s)
     const pos = showerAt(s,time,lat,lon)
     seek(time)
     if (pos.altitudeDeg>0) aim.current?.(pos.azimuthDeg,pos.altitudeDeg)
@@ -114,10 +104,6 @@ export function MeteorLegend({ control }: { control:MeteorControl }) {
       <div className="eclipse-heading">{fr?'Pluies d’étoiles filantes':'Meteor showers'}
         <button type="button" aria-label={t('timeline.eclipse.close')} onClick={close}>×</button>
       </div>
-      <label className="meteor-row">
-        {fr?'Afficher toute la période':'Show throughout the season'}
-        <span className="vf-weather-panel__switch"><input type="checkbox" checked={!!selected} onChange={e=>select(e.target.checked?s:undefined)}/></span>
-      </label>
       <div className="meteor-row"><strong>{name} · {year}</strong><span>{date(start)} – {date(end-day)}</span></div>
       <div className="meteor-period">
         {Array.from({length:total},(_,i)=>{

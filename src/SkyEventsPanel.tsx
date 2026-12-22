@@ -16,7 +16,7 @@ const categories = {
 const normalize = (s:string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 
 export function SkyEventsPanel({control,onChoose}:{control:MeteorControl,onChoose:()=>void}) {
-  const {utc,lat,lon,select,selected,aim,seek,setVisible} = control
+  const {utc,lat,lon,select,selected,aim,seek,visible,setVisible} = control
   const {locale,t} = useLocale()
   const fr = locale==='fr'
   const [year,setYear] = useState(new Date(utc).getUTCFullYear())
@@ -64,18 +64,17 @@ export function SkyEventsPanel({control,onChoose}:{control:MeteorControl,onChoos
       <h3 aria-live="polite">{year}</h3>
       <button className="framings-cal__nav-btn" aria-label={fr?'Année suivante':'Next year'} disabled={year>=2100} onClick={()=>setYear(year+1)}>›</button>
       </div>
-      {selected && <button className="library-toggle" onClick={()=>select(undefined)}>{fr?'Revenir en auto':'Return to auto'}</button>}
     </div>
     <div className="framings-panel__scroll sky-events" key={year+query}>
       {!matches.length && <p className="celestial-search__hint">{t('common.searchNoResultsDot')}</p>}
       {[current,upcoming,next,past].map((group,i)=>group.length ? <section key={i} className="framings-night">
-        <header className="framings-night__header"><h3>{(fr?['En cours','À venir','Pluies de '+(year+1),'Passés']:['Active','Upcoming','Showers in '+(year+1),'Past'])[i]}</h3><small>{group.length}</small></header>
+        <header className="framings-night__header"><h3>{(fr?['En cours','À venir','Pluies de '+(year+1),'Passés']:['In progress','Upcoming','Showers in '+(year+1),'Past'])[i]}</h3><small>{group.length}</small></header>
         {group.map(e=>{
           const s = e.shower && season(e.shower,e.peak)
           const type = categories[e.kind][fr?0:1]
           const detail = s ? date(s.start+43200000)+' – '+date(s.end-43200000)
             : (e.kind==='supermoon'?' < 360 000 km · ':e.kind==='conjunction'?type+' · ':'')+date(e.time)+' · '+civilClockFromUtc(e.time,place).slice(0,5)+' · '+Math.round(e.altitude)+'°'
-          const active = e.shower && selected === e.shower && inSeason(e,utc)
+          const active = visible && !!e.shower && selected === e.shower && inSeason(e,utc)
           return <div key={e.kind+e.peak} className={active ? 'framings-item sky-event is-active' : 'framings-item sky-event'}>
             <div className="framings-item__details">
               <strong className="framings-item__name">{label(e)}</strong>
@@ -85,7 +84,10 @@ export function SkyEventsPanel({control,onChoose}:{control:MeteorControl,onChoos
               {s && <small className="framings-item__planning">{e.altitude<=0 ? (fr?'Non visible ici au pic':'Not visible here at peak') : (fr?'Nuit du pic · ':'Peak night · ')+date(e.time)+' · '+Math.round(e.altitude)+'°'}</small>}
             </div>
             <div className="library-row-actions sky-actions">
-              {i===0 && <button className="library-toggle" data-active={active} onClick={()=>visit(e,true)}>{fr?'Activer':'Enable'}</button>}
+              {i===0 && e.shower && <button className="library-toggle" data-active={active}
+                onClick={()=>active ? select(undefined) : visit(e,true)}>
+                {active ? (fr?'Désactiver':'Disable') : (fr?'Activer':'Enable')}
+              </button>}
               <button className="library-toggle" disabled={e.altitude<=0} onClick={()=>visit(e)}>{s?(fr?'Voir le pic':'View peak'):(fr?'Voir':'View')}</button>
             </div>
           </div>

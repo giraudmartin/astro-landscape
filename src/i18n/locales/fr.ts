@@ -1280,7 +1280,6 @@ export const fr = {
       previewPhoto: 'Vérifier la première image',
       shutter: 'Vérifier le cadrage',
       shutterHint: 'Cliquer pour vérifier le cadrage ou faire glisser le déclencheur',
-      showShutter: 'Afficher le déclencheur en mode Photo',
       photo: 'Photo',
       review: 'Vérification du cadrage',
       autoTerrain: 'Distance estimée automatiquement sur le relief du cadre. Les petits objets peuvent manquer.',

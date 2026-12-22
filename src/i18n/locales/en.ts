@@ -1270,7 +1270,6 @@ export const en = {
       previewPhoto: 'Check first frame',
       shutter: 'Check framing',
       shutterHint: 'Click to check framing or drag to reposition the shutter',
-      showShutter: 'Show shutter in Photo mode',
       photo: 'Photo',
       review: 'Framing check',
       autoTerrain: 'Estimated automatically from terrain in the frame. Small objects may be missing.',

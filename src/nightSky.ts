@@ -527,7 +527,7 @@ export function createNightSky(opts?: {
       }
       vectorLayers.setOpacity(layerOpacity)
       vectorLayers.setStarBrightness(starBrightness * lpStarMul)
-      vectorLayers.setStarGlow(starGlow * (0.55 + 0.45 * lpStarMul))
+      vectorLayers.setStarGlow(photoCapture ? 0 : starGlow * (0.55 + 0.45 * lpStarMul))
       // Punch through Rayleigh without depending on night-crush hacks.
       // Urban wash: less skyComp so stars don't look like deep-sky pinpricks.
       vectorLayers.setSkyComp((1.6 + atmoAmt * 0.5) * (0.65 + 0.35 * lpStarMul))

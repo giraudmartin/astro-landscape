@@ -699,7 +699,6 @@ export function ImmersiveView({
     crop?: { w: number; h: number; angle: number }
   }
   const savedImmersive = useMemo(() => loadAppSettings().immersive, [])
-  const [showShutter, setShowShutter] = useState(savedImmersive.showShutter)
   const [singlePhoto, setSinglePhoto] = useState<{ yaw: number; pitch: number; roll: number } | null>(null)
   const [focusPass, setFocusPass] = useState<FocusPass | null>(null)
   const [focusedPhoto, setFocusedPhoto] = useState<HTMLCanvasElement | null>(null)
@@ -707,6 +706,8 @@ export function ImmersiveView({
   const reviewLock = useRef<{ utc:number; now:number; camera:THREE.PerspectiveCamera; cleanTrail?:number } | null>(null)
   const [photoTracked, setPhotoTracked] = useState(savedImmersive.timelapse.support === 'equatorial')
   const [photoTrails, setPhotoTrails] = useState(false)
+  const [photoPoseChosen, setPhotoPoseChosen] = useState(savedImmersive.photoPoseChosen)
+  const [photoApertureChosen, setPhotoApertureChosen] = useState(savedImmersive.photoApertureChosen)
   const [photoPoseS, setPhotoPoseS] = useState(savedImmersive.photoPoseS)
   const [photoAperture, setPhotoAperture] = useState(savedImmersive.photoAperture)
   const renderThumbRef = useRef<((view: FramingViewSnapshot | PhotoLens) => HTMLCanvasElement | null) | null>(null)
@@ -1298,7 +1299,8 @@ export function ImmersiveView({
         frameRollDeg,
         sensorFormat,
         frameMode: requestedFrameMode,
-        showShutter,
+        photoPoseChosen,
+        photoApertureChosen,
         photoPoseS,
         photoAperture,
         panorama,
@@ -1354,7 +1356,8 @@ export function ImmersiveView({
     frameRollDeg,
     sensorFormat,
     requestedFrameMode,
-    showShutter,
+    photoPoseChosen,
+    photoApertureChosen,
     photoPoseS,
     photoAperture,
     panorama,
@@ -5429,8 +5432,6 @@ export function ImmersiveView({
       apply(...args)
     }
   const sceneLookProps = {
-    showShutter,
-    onShowShutterChange: setShowShutter,
     aurora: <AuroraSkyControl value={auroraSettings} onChange={setAuroraSettings}
       seek={timelapsePreviewActive ? undefined : onSkyUtcChange}
       lat={observerLat} lon={observerLon} utc={skyUtcMs} {...auroraForecast} />,
@@ -6276,18 +6277,28 @@ export function ImmersiveView({
         </div>
       </div>
 
-      {active && showShutter && frameMode === 'dslr' && cadrageSaveMode === 'dslr' && !timelapsePreviewActive && (
+      {active && frameMode === 'dslr' && cadrageSaveMode === 'dslr' && !timelapsePreviewActive && (
         <PhotoShutter width={size.w} height={size.h}
-          focal={focalMm} aperture={photoAperture} pose={photoPoseS} capture={() => {
-          setPhotoSource(undefined)
-          setPhotoTrails(false)
-          setSinglePhoto({ yaw: frameYaw, pitch: framePitch, roll: frameRollDeg })
-        }} />
+          focal={focalMm}
+          aperture={photoApertureChosen ? photoAperture : undefined}
+          pose={photoPoseChosen ? photoPoseS : undefined}
+          capture={() => {
+            setPhotoSource(undefined)
+            setPhotoTrails(false)
+            setSinglePhoto({ yaw: frameYaw, pitch: framePitch, roll: frameRollDeg })
+          }} />
       )}
       {(singlePhoto || (photoOpen && timelapsePreviewActive)) && (
         <TimelapsePhoto plan={reviewPlan} focal={focalMm}
           standalone={!!singlePhoto} index={singlePhoto ? 0 : timelapsePreview.status.shotIndex} source={photoSource}
-          onPoseChange={setPhotoPoseS} onApertureChange={setPhotoAperture}
+          onPoseChange={value => {
+            setPhotoPoseS(value)
+            setPhotoPoseChosen(true)
+          }}
+          onApertureChange={value => {
+            setPhotoAperture(value)
+            setPhotoApertureChosen(true)
+          }}
           crop={cropFactor} trails={photoTrails} onTrailsChange={setPhotoTrails}
           terrainDepth={(u,v) => terrainDepth.current(u,v)}
           focused={focusedPhoto} onFocus={setFocusPass} onTracking={setPhotoTracked}

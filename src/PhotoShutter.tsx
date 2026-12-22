@@ -13,8 +13,8 @@ function readPosition(key: string) {
 
 type BarProps = {
   focal: number
-  aperture: number
-  pose: number
+  aperture?: number
+  pose?: number
   capture: () => void
 }
 
@@ -26,7 +26,9 @@ export function PhotoShutter({ width, height, ...props }: BarProps & { width: nu
 function ShutterButton({ format, focal, aperture, pose, capture }: BarProps & { format: string }) {
   const { t, locale } = useLocale()
   const number = (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 3 })
-  const values = [number(focal) + ' mm', 'f/' + number(aperture), number(pose) + ' s']
+  const values = [number(focal) + ' mm']
+  if (aperture !== undefined) values.push('f/' + number(aperture))
+  if (pose !== undefined) values.push(number(pose) + ' s')
   const key = 'astro-landscape.shutter.v1.' + format
   const [position, setPosition] = useState(() => readPosition(key))
   const drag = useRef<{ id: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
@@ -94,9 +96,13 @@ function ShutterButton({ format, focal, aperture, pose, capture }: BarProps & { 
           const step = event.shiftKey ? 10 : 1
           move(button, rect.left - parent.left + delta[0] * step, rect.top - parent.top + delta[1] * step, true)
         }}>
-        <span className="photo-shutter__grip" aria-hidden="true" />
         <span className="photo-shutter__readout">
-          {values.map(value => <span key={value}>{value}</span>)}
+          <span className="photo-shutter__label">
+            {format === 'portrait' ? t('viewfinder.tlapse.shutter') : t('immersive.toolbar.framing')}
+          </span>
+          <span className="photo-shutter__values">
+            {values.map(value => <span key={value}>{value}</span>)}
+          </span>
         </span>
         <span className="photo-shutter__release">
           <span className="photo-shutter__led" />

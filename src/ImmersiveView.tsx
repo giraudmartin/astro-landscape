@@ -4199,15 +4199,17 @@ export function ImmersiveView({
       })
     }
 
-    const cloudFrame = (weather: ReturnType<typeof weatherAt> | null, deltaSec: number) =>
-      weather && weatherWantsVolumePass(weather)
+    let cloudTimeSec = 0
+    const cloudFrame = (weather: ReturnType<typeof weatherAt>) =>
+      weather.enabled && weatherWantsVolumePass(weather)
         ? {
             weather,
             skyLight: latestSkyLight,
             sunDirection: latestSunDir,
             moonDirection: cloudMoonDirection,
             moonStrength: cloudMoonStrength,
-            deltaSec: weather.animateClouds ? deltaSec : 0,
+            cloudTimeSec,
+            auroraLight: aurora.cloudLight(renderer),
             reference: localHaloSourceRef.current === 'reference',
             skyLp: clampLightPollutionAmount(
               skyTogglesRef.current.lightPollutionAmount,
@@ -4303,7 +4305,8 @@ export function ImmersiveView({
       stripSessionRef.current?.refreshTime()
       invalidate()
     }
-    const prepareWater = (view: THREE.PerspectiveCamera, direct: boolean, width?: number, height?: number) => {
+    const prepareWater = (view: THREE.PerspectiveCamera, direct: boolean,
+      clouds: ReturnType<typeof cloudFrame>, width?: number, height?: number) => {
       if (flatTerrain) return false
       if (!water && !waterLoading && waterRef.current.enabled) {
         waterLoading = true
@@ -4322,7 +4325,7 @@ export function ImmersiveView({
         latestSunDir, cloudMoonDirection, cloudMoonStrength, direct,
         [sky.mesh, sky.zodiacalMesh, aurora.mesh, nightSky.root], framingMarker.root,
         cam => renderImmersiveLightPollution(sky, renderer, cam),
-        localHaloField, localHaloTuning(), localHaloTerrainFrame(), waterRef.current, width, height)
+        localHaloField, localHaloTuning(), localHaloTerrainFrame(), waterRef.current, clouds, width, height)
     }
     const tick = () => {
       if (disposed) return
@@ -4566,7 +4569,7 @@ export function ImmersiveView({
             nightSky,
             initialUtc: captureUtc,
             paths: [...skyBodies.paths, ...nightSky.horizonLines, nightSky.vectors.grid],
-            prepareScene: (slice, width, height) => prepareWater(slice, true, width, height),
+            prepareScene: (slice, width, height) => prepareWater(slice, true, cloudFrame(weatherAt(latestSkyUtc)), width, height),
             renderVolume: (sliceCamera, width, height) => {
               const weather = weatherAt(latestSkyUtc)
               const tuning = localHaloTuning()
@@ -4575,7 +4578,7 @@ export function ImmersiveView({
               renderer.render(scene, sliceCamera)
               renderImmersiveLightPollution(sky, renderer, sliceCamera)
               localHaloPass.end(renderer, sliceCamera, localHaloTerrainFrame(), tuning,
-                cloudFrame(weather.enabled ? weather : null, 0))
+                cloudFrame(weather))
               return true
             },
             renderOverlay: sliceCamera => renderImmersiveLightPollution(sky, renderer, sliceCamera),
@@ -4680,7 +4683,13 @@ export function ImmersiveView({
       const pass = photoRequest.current?.focus
       if (pass) skyFocusOverlay.show(pass)
       if (pass) for (const mat of landscapeMats) updateTerrainFocus(mat, pass)
-      const waterAnimating = prepareWater(camera, !useCubemap) || auroraAnimating
+      // Advance once per view, even when the mirror reuses its previous texture.
+      const clouds = useCubemap ? null : cloudFrame(weatherLive)
+      if (clouds?.weather.animateClouds) {
+        cloudTimeSec += Math.max(0, weatherDt) * clouds.weather.wind
+        clouds.cloudTimeSec = cloudTimeSec
+      }
+      const waterAnimating = prepareWater(camera, !useCubemap, clouds) || auroraAnimating
       if (useCubemap) {
         stereoPass.setAtlasPreview(atlasOn)
         const stage = Number(camera.userData.stageVfovDeg) || stageFov
@@ -4694,17 +4703,9 @@ export function ImmersiveView({
       } else {
         stereoPass.setAtlasPreview(false)
         const haloTuning = localHaloTuning()
-        const cloudsForPass = !useCubemap && weatherLive.enabled
-          ? weatherLive
-          : null
-        const volumeActive = localHaloPass.isActive(haloTuning, cloudsForPass)
+        const volumeActive = localHaloPass.isActive(haloTuning, clouds?.weather)
         localHaloDebugRef.current.active = volumeActive
-        cloudsAnimating =
-          volumeActive &&
-          cloudsForPass != null &&
-          cloudsForPass.animateClouds &&
-          cloudsForPass.wind > 0 &&
-          weatherWantsVolumePass(cloudsForPass)
+        cloudsAnimating = !!clouds?.weather.animateClouds && clouds.weather.wind > 0
         if (volumeActive) {
           localHaloPass.begin(renderer)
           renderer.render(scene, camera)
@@ -4715,7 +4716,7 @@ export function ImmersiveView({
             camera,
             localHaloTerrainFrame(),
             haloTuning,
-            cloudFrame(cloudsForPass, weatherDt),
+            clouds,
           )
           renderDiagLiveRef.current.stats.passes = 1 + volumePasses
           renderDiagLiveRef.current.stats.path = weatherWantsVolumePass(
@@ -4949,7 +4950,7 @@ export function ImmersiveView({
         setStageProjection(pano ? 'equirectangular' : 'rectilinear')
         if (pano) applyStageProjection(shot, vfov)
         renderer.setRenderTarget(target)
-        prepareWater(shot, true, width, height)
+        prepareWater(shot, true, null, width, height)
         renderer.render(scene, shot)
         renderImmersiveLightPollution(sky, renderer, shot)
         const pixels = new Uint8Array(width * height * 4)

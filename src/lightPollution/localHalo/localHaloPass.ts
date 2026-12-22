@@ -81,8 +81,9 @@ export type LocalHaloCloudFrame = {
   moonStrength: number
   sunDirection: THREE.Vector3
   skyLight: THREE.Color
-  /** Seconds to advance cloud wind (0 when animation frozen). */
-  deltaSec: number
+  /** Wind-adjusted animation time shared by the sky and its reflection. */
+  cloudTimeSec: number
+  auroraLight: THREE.Texture | null
   /** Integrate inside the prototype box when comparing Chamonix. */
   reference: boolean
   /** Regional sky contribution before twilight attenuation. */
@@ -157,6 +158,8 @@ uniform float uReference;
 uniform float uCloudOn;
 #endif
 uniform float uCloudTime;
+uniform sampler2D uAuroraLight;
+uniform bool uHasAurora;
 
 uniform vec3 uSkyLight, uSunDir, uMoonDir;
 uniform float uMoonStrength;
@@ -420,6 +423,16 @@ float holeFilledDepth(ivec2 px) {
   return depth;
 }
 
+// Sorted intersections with a curved cloud boundary (curve > 0).
+// Near the zenith sqrt(d) almost equals slope. Use the product of the
+// roots to recover the small one without subtracting nearly equal floats.
+vec2 slabRoots(float curve, float slope, float height, float d) {
+  float q = -0.5 * (slope + (slope < 0.0 ? -sqrt(d) : sqrt(d)));
+  if (q == 0.0) return vec2(0.0);
+  vec2 roots = vec2(q / curve, height / q);
+  return roots.x <= roots.y ? roots : roots.yx;
+}
+
 void main() {
   ivec2 depthSize = textureSize(uDepth, 0);
 #ifdef WRITE_VOLUME
@@ -432,6 +445,16 @@ void main() {
   float w = exp2(depth * uLog2Far) - 1.0;
   float dist = uStelMode < 1.5 ? w : w / max(-nView.z, 1e-4);
   vec3 rd = normalize(uCamRot * nView);
+  vec3 auroraLight = vec3(0.);
+  if (uHasAurora && rd.y > 0.) {
+    // Same equal-area projection as immersiveAurora. Blur the local arc and
+    // add wider spill so adjacent clouds catch light beyond its silhouette.
+    vec2 uv = .5 + .5 * rd.xz / sqrt(1. + rd.y);
+    vec3 localArc = textureLod(uAuroraLight, uv, 2.5).rgb;
+    vec3 diffuseArc = textureLod(uAuroraLight, uv, 4.5).rgb;
+    // Soft response to preserve coloured spill from narrow, dim curtains.
+    auroraLight = .48 * localArc + .24 * diffuseArc;
+  }
   vec3 endPoint = uEye + rd * dist;
 
   vec3 glow = vec3(0.0);
@@ -497,12 +520,12 @@ void main() {
       } else {
         float d = slope * slope - 4.0 * curve * top;
         if (d >= 0.0) {
-          float root = sqrt(d);
-          vec2 r = vec2(max(0.0, (-slope - root) / (2.0 * curve)), min(farM, (-slope + root) / (2.0 * curve)));
+          vec2 r = slabRoots(curve, slope, top, d);
+          r = clamp(r, 0.0, farM);
           if (r.y > r.x) {
             float lowerD = d - 4.0 * curve * layer.y;
             if (lowerD > 0.0) {
-              vec2 gap = (-slope + vec2(-1.0, 1.0) * sqrt(lowerD)) / (2.0 * curve);
+              vec2 gap = slabRoots(curve, slope, top + layer.y, lowerD);
               if (r.x >= gap.x) {
                 r.x = max(r.x, gap.y);
                 if (r.y > r.x) ranges[nRanges++] = r;
@@ -685,7 +708,8 @@ void main() {
           cloudIll = diffuseCloudLight(p);
         float cityAmt = cloudIll * uPower * uHaloAir + uSkyLp * 1.25 * under;
         vec3 city = uTint * cityAmt * 0.9 * mix(0.12, 1.0, occ.y);
-        cloudColour = ambient + city;
+        // Light arrives from above. Dense columns shield the cloud base.
+        cloudColour = ambient + city + auroraLight * sqrt(occ.x) * selfShade;
       }
       float extinction = air + cloudExt;
       float opacity = 1.0 - exp(-extinction * strideKm);
@@ -856,7 +880,6 @@ export function createLocalHaloPass(): LocalHaloPass {
   let rawTex: THREE.DataTexture | null = null
   let groundTex: THREE.DataTexture | null = null
   let current: LocalHaloField | null = null
-  let cloudTimeSec = 0
   let packedWeather: ViewfinderWeather | undefined
 
   const uniforms = {
@@ -893,6 +916,8 @@ export function createLocalHaloPass(): LocalHaloPass {
     uReference: { value: 0 },
     uCloudOn: { value: 0 },
     uCloudTime: { value: 0 },
+    uAuroraLight: { value: null as THREE.Texture | null },
+    uHasAurora: { value: false },
     uMoonStrength: { value: 0 },
     uMoonDir: { value: new THREE.Vector3(0, 1, 0) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -1142,10 +1167,11 @@ export function createLocalHaloPass(): LocalHaloPass {
     uniforms.uGroundAlpha.value = t.groundAlpha
 
     uniforms.uCloudOn.value = cloudsOn ? 1 : 0
+    uniforms.uAuroraLight.value = clouds?.auroraLight ?? null
+    uniforms.uHasAurora.value = !!clouds?.auroraLight
     uniforms.uCloudSteps.value = cloudsOn ? STEPS_CLOUDS : STEPS_HALO
     if (clouds) {
-      cloudTimeSec += Math.max(0, Math.min(0.1, clouds.deltaSec)) * clouds.weather.wind
-      uniforms.uCloudTime.value = cloudTimeSec
+      uniforms.uCloudTime.value = clouds.cloudTimeSec
       uniforms.uMoonStrength.value = clouds.moonStrength
       uniforms.uMoonDir.value.copy(clouds.moonDirection)
       uniforms.uSunDir.value.copy(clouds.sunDirection)

@@ -29,23 +29,35 @@ export function createAurora(sky: AstroSkyDome) {
     uniforms:u, vertexShader:sky.zodiacalMaterial.vertexShader,
     side:T.BackSide, transparent:true, depthWrite:false, toneMapped:false,
     blending:T.AdditiveBlending,
-    fragmentShader: STEL_FRAGMENT_GLSL + curtains + `
+    fragmentShader: `
+      #ifndef CLOUD_LIGHT
+      ${STEL_FRAGMENT_GLSL}
+      #endif
+      ${curtains}
       varying vec3 vDir;
       uniform vec3 axis;
       uniform float gain, uLpBortle, uLightPollution, uLpIntensity, uEyeAdaptation;
       uniform sampler2D uLpProfile;
-      #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
+      #if defined(USE_LOGARITHMIC_DEPTH_BUFFER) && !defined(CLOUD_LIGHT)
         uniform float logDepthBufFC;
         varying float vFragDepth;
         varying float vIsPerspective;
       #endif
       void main(){
+        #ifdef CLOUD_LIGHT
+        // Equal-area hemisphere. Black outside the horizon keeps mipmaps clean.
+        vec2 disk=vDir.xy;
+        float y=1.-dot(disk,disk);
+        if(y<=0.) { gl_FragColor=vec4(0.); return; }
+        vec3 r=vec3(disk.x*sqrt(1.+y),y,disk.y*sqrt(1.+y));
+        #else
         stelDiscardBow();
         #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
           gl_FragDepth = vIsPerspective == 0.0 ? gl_FragCoord.z : log2(vFragDepth)*logDepthBufFC*.5;
         #endif
         vec3 r=normalize(vDir);
         if(r.y<=0.) discard;
+        #endif
         vec3 ray=vec3(dot(r.xz,axis.yx),r.y,axis.z*dot(r.xz,vec2(axis.x,-axis.y)));
         // Use the same directional city-light profile as the sky dome.
         float az=fract(atan(r.x,-r.z)/6.2831853+1.);
@@ -63,7 +75,12 @@ export function createAurora(sky: AstroSkyDome) {
           vec3 perceived=mix(vec3(light),eye,chroma);
           photo=mix(photo,perceived,uEyeAdaptation);
         }
+        #ifdef CLOUD_LIGHT
+        // Keep faint arc colours above the 8-bit map's quantisation floor.
         gl_FragColor=vec4(photo,1.);
+        #else
+        gl_FragColor=vec4(photo,1.);
+        #endif
       }`,
   })
   // Only the ray direction is interpolated. The curtains themselves are
@@ -74,6 +91,18 @@ export function createAurora(sky: AstroSkyDome) {
   mesh.visible = false
   mesh.renderOrder = sky.zodiacalMesh.renderOrder+0.01
   mesh.name = 'auroralCurtains'
+  // One small sky map per aurora update, shared by mirror and main view.
+  const lightMap = new T.WebGLRenderTarget(128,128,{
+    depthBuffer:false, generateMipmaps:true, minFilter:T.LinearMipmapLinearFilter,
+  })
+  const lightQuad = new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+    uniforms:u, defines:{CLOUD_LIGHT:1}, depthTest:false, depthWrite:false,
+    toneMapped:false, fragmentShader:material.fragmentShader,
+    vertexShader:'varying vec3 vDir; void main(){vDir=position; gl_Position=vec4(position,1.);}',
+  }))
+  lightQuad.frustumCulled = false
+  const lightCamera = new T.OrthographicCamera()
+  let lightDirty = true
   const preview = previewClock()
   let cached: { lat:number; lon:number; utc:number; position:ReturnType<typeof magneticSite> } | undefined
   let previous: AuroraField | undefined
@@ -84,6 +113,20 @@ export function createAurora(sky: AstroSkyDome) {
   let uploaded: AuroraField | undefined
   return {
     mesh,
+    cloudLight(renderer:T.WebGLRenderer) {
+      if (!mesh.visible) return null
+      if (lightDirty) {
+        const saved = renderer.getRenderTarget()
+        try {
+          renderer.setRenderTarget(lightMap)
+          renderer.render(lightQuad,lightCamera)
+          lightDirty = false
+        } finally {
+          renderer.setRenderTarget(saved)
+        }
+      }
+      return lightMap.texture
+    },
     update(settings:AuroraSettings, field:AuroraField | undefined, site:{lat:number;lon:number}, utc:number,
       sun:number, now:number, still:boolean) {
       const wasVisible = mesh.visible
@@ -166,8 +209,12 @@ export function createAurora(sky: AstroSkyDome) {
       u.phase.value = phaseOrigin + seconds*speed
       u.drift.value = motion.drift - 1.4*expansion
       u.pulse.value = a.forecast ? motion.pulse : energy
+      lightDirty = true
       return !still
     },
-    dispose() { geometry.dispose(); texture.dispose(); material.dispose() },
+    dispose() {
+      lightQuad.geometry.dispose(); lightQuad.material.dispose(); lightMap.dispose()
+      geometry.dispose(); texture.dispose(); material.dispose()
+    },
   }
 }

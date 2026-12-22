@@ -7,7 +7,7 @@ import { EARTH_RADIUS_M } from './globeConstants'
 import { bayExposure } from './bayExposure'
 import {
   createLocalHaloPass, type LocalHaloPass, type LocalHaloField,
-  type LocalHaloTuning, type LocalHaloTerrainFrame,
+  type LocalHaloTuning, type LocalHaloTerrainFrame, type LocalHaloCloudFrame,
 } from './lightPollution/localHalo/localHaloPass'
 
 // Four adjacent tiles around the closest Mercator grid intersection.
@@ -279,7 +279,8 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
       origin:{lat:number;lon:number},active:LocalTerrainHandle|null|undefined,
       sun:T.Vector3,moon:T.Vector3,strength:number,direct:boolean,
       sky:T.Object3D[],marker:T.Object3D,overlay:(cam:T.PerspectiveCamera)=>void,
-      localField:LocalHaloField|null,tuning:LocalHaloTuning,ground:LocalHaloTerrainFrame, settings:WaterSettings, width?:number, height?:number) {
+      localField:LocalHaloField|null,tuning:LocalHaloTuning,ground:LocalHaloTerrainFrame,
+      settings:WaterSettings, clouds:LocalHaloCloudFrame|null, width?:number, height?:number) {
       const now=performance.now()
       const controls=lab?.read(now,renderer.info.memory.textures)
       const variant=controls?.variant ?? (settings.enabled ? 4 : 0)
@@ -439,17 +440,17 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
         })
         try{
           for(const obj of hidden) obj.visible=false
+          if(localField || clouds) halo??=createLocalHaloPass()
           if(field!==localField){
             field=localField
-            if(field) halo??=createLocalHaloPass()
             halo?.setField(field)
           }
-          const volume=halo?.isActive(tuning)
+          const volume=halo?.isActive(tuning,clouds?.weather)
           if(volume) halo!.begin(renderer,mirror.width,mirror.height)
           else renderer.setRenderTarget(mirror)
           renderer.render(scene,cam)
           overlay(cam)
-          if(volume) halo!.end(renderer,cam,ground,{...tuning,groundView:false},null,false,mirror)
+          if(volume) halo!.end(renderer,cam,ground,{...tuning,groundView:false},clouds,false,mirror)
         }finally{
           for(const obj of hidden) obj.visible=true
           renderer.setRenderTarget(saved)

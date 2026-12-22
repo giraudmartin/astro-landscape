@@ -1,8 +1,32 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import type { WebGLRenderer } from 'three'
 import { createAurora, type AuroraField } from './immersiveAurora'
 import { defaultAurora } from './auroraSettings'
 import { createAstroSkyDome } from './skyDome'
 import { size } from './ovation'
+
+it('shares auroral light between water and sky and drops it when disabled', () => {
+  const aurora = createAurora(createAstroSkyDome())
+  const render = vi.fn()
+  const setRenderTarget = vi.fn()
+  const saved = {}
+  const renderer = {render, setRenderTarget, getRenderTarget: () => saved} as unknown as WebGLRenderer
+  const update = (enabled:boolean, now:number) => aurora.update(
+    {...defaultAurora, enabled}, undefined, {lat:65,lon:18}, Date.UTC(2026,11,11), -20, now, false)
+  update(true, 0)
+  const mirror = aurora.cloudLight(renderer)
+  expect(mirror).toBeTruthy()
+  expect(aurora.cloudLight(renderer)).toBe(mirror)
+  expect(render).toHaveBeenCalledTimes(1)
+  expect(setRenderTarget).toHaveBeenLastCalledWith(saved)
+  update(true, 100)
+  aurora.cloudLight(renderer)
+  expect(render).toHaveBeenCalledTimes(2)
+  update(false, 200)
+  expect(aurora.cloudLight(renderer)).toBeNull()
+  expect(render).toHaveBeenCalledTimes(2)
+  aurora.dispose()
+})
 
 it('skips idle frames and disposes only resources owned by the aurora', () => {
   const sky = createAstroSkyDome()

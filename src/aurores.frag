@@ -36,7 +36,11 @@ void main(){
   }
   vec2 p=vec2(az,ray.y);
   vec3 sky=mix(vec3(.018,.035,.092),vec3(.16,.24,.34),exp(-p.y*9.));
-  sky+=curtains(ray)*clarity;
+  #ifdef METEOR
+    sky=night(ray)+meteor(ray)*clarity;
+  #else
+    sky+=curtains(ray)*clarity;
+  #endif
   vec2 starUV=ray.xz/(1.+ray.y);
   sky+=(stars(starUV,155.)*.56+stars(starUV,86.)*.85)*clarity*smoothstep(.04,.25,p.y);
   sky=mix(sky,vec3(.22,.26,.34), (1.-clarity)*smoothstep(.25,.68,fbm(starUV*8.+time*.009)));

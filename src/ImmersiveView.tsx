@@ -150,6 +150,8 @@ import {
 import type { PanoStripView } from './panoStripView'
 import type { ConstellationAltAz } from './constellationHtmlLabels'
 import { createCelestialTargetSkyMarker } from './celestialTargetSkyMarker'
+import { createMeteorLayer } from './meteorLayer'
+import type { MeteorControl } from './useMeteorShowers'
 import { createLandscapeOverlay } from './landscapeOverlay'
 import { watchBuildings } from './BuildingToggle'
 import { createDecorativeBuildings } from './decorativeBuildings'
@@ -359,6 +361,9 @@ function emptyMoveHeld(): Record<MoveDir, boolean> {
 }
 
 type ImmersiveViewProps = {
+  meteorControl: MeteorControl
+  celestialSearchOpen: boolean
+  setCelestialSearchOpen: (open:boolean)=>void
   lat: number
   lon: number
   groundElevationM: number
@@ -473,6 +478,8 @@ function prefersReducedMotion(): boolean {
 }
 
 export function ImmersiveView({
+  meteorControl,
+  celestialSearchOpen, setCelestialSearchOpen,
   lat,
   lon,
   groundElevationM,
@@ -828,7 +835,16 @@ export function ImmersiveView({
   })
   const skyUtcLiveRef = useRef(skyUtcMs)
   skyUtcLiveRef.current = skyUtcMs
-  const [celestialSearchOpen, setCelestialSearchOpen] = useState(false)
+  const [startWithEvents] = useState(()=>new URLSearchParams(location.search).get('explore')==='events')
+  const openedEvents = useRef(false)
+  useEffect(()=>{
+    if (!startWithEvents || openedEvents.current || !active || loaderVisible) return
+    openedEvents.current = true
+    setCelestialSearchOpen(true)
+    const url = new URL(location.href)
+    url.searchParams.delete('explore')
+    history.replaceState(history.state,'',url)
+  },[active,loaderVisible,startWithEvents,setCelestialSearchOpen])
   const [targetMinimized, setTargetMinimized] = useState(false)
   const landmark = useSyncExternalStore(subscribeLandscapeTarget, getLandscapeTarget)
   const restoreTarget = targetMinimized && selectedCelestial != null
@@ -1246,7 +1262,7 @@ export function ImmersiveView({
         onCloseCelestialSearch,
       )
     }
-  }, [active])
+  }, [active, setCelestialSearchOpen])
 
   const skyTogglesRef = useRef({
     nakedEye,
@@ -1694,6 +1710,17 @@ export function ImmersiveView({
     onRailChange: (east, north) => apiRef.current?.setRail(east, north),
   })
   const timelapsePreviewActive = timelapsePreview.status.active
+  const {settings:meteorState, aim:meteorAim} = meteorControl
+  const meteorLayer = useRef<ReturnType<typeof createMeteorLayer> | null>(null)
+  const meteorSettings = useRef(meteorState)
+  useLayoutEffect(() => {
+    meteorSettings.current = active && !timelapsePreviewActive ? meteorState : null
+    meteorLayer.current?.set(meteorSettings.current)
+  }, [active, timelapsePreviewActive, meteorState])
+  useLayoutEffect(() => {
+    meteorAim.current = (az,alt) => apiRef.current?.setLook(az,alt,0)
+    return () => { meteorAim.current = null }
+  }, [meteorAim])
   // Starting playback can switch the framing mode to DSLR.
   const starTrailArcRadRef = useRef(0)
   starTrailArcRadRef.current = timelapsePreviewActive
@@ -1964,6 +1991,12 @@ export function ImmersiveView({
     const invalidate = (settleMs = RENDER_SETTLE_MS) => {
       renderUntil = Math.max(renderUntil, performance.now() + settleMs)
       wakeLoop()
+    }
+    const meteors = createMeteorLayer(host, () => wakeLoop())
+    meteorLayer.current = meteors
+    meteors.set(meteorSettings.current)
+    const renderMeteors = () => {
+      if (!photoRequest.current) meteors.render(renderer,camera,Number(camera.userData.stageVfovDeg) || stageFov)
     }
     const gl = renderer.getContext() as WebGL2RenderingContext
     const pendingVolumeFrames: WebGLSync[] = []
@@ -4189,6 +4222,16 @@ export function ImmersiveView({
       utc: number,
       stripView: PanoStripView | null,
     ) => {
+      if (stripView) meteors.view(camera, stageFov, stripView, dir => {
+        const az = Math.atan2(dir.x,-dir.z)*180/Math.PI
+        if (stripHorizon && Math.asin(dir.y)*180/Math.PI <= horizonAltitudeAt(stripHorizon,az)+.1) return true
+        if (!groundYAt) return false
+        const origin = camera.position
+        for (let d=2; d<(stripHorizon ? 120 : 40000); d*=1.1) {
+          if (groundYAt(origin.x+dir.x*d, -origin.z-dir.z*d)>origin.y+dir.y*d) return true
+        }
+        return false
+      })
       const selected = selectedCelestialRef.current
       targetSkyMarker.setTarget(selected)
       targetSkyMarker.setLocked(Boolean(selected && targetLockedRef.current))
@@ -4546,7 +4589,7 @@ export function ImmersiveView({
         }
         const session = stripSessionRef.current
         session.review = reviewView.current
-        if (skyToggles.showConstellations && activeTerrain?.ready && !flatTerrain) {
+        if ((skyToggles.showConstellations || meteorSettings.current) && activeTerrain?.ready && !flatTerrain) {
           const request = horizonProfile()
           if (request !== stripHorizonRequest) {
             stripHorizon = null
@@ -4642,6 +4685,7 @@ export function ImmersiveView({
         stereoPass.setAtlasPreview(atlasOn)
         const stage = Number(camera.userData.stageVfovDeg) || stageFov
         stereoPass.render(renderer, scene, camera, stage)
+        renderMeteors()
         renderImmersiveLightPollution(sky, renderer, camera)
         renderDiagLiveRef.current.stats.passes = 8
         renderDiagLiveRef.current.stats.path = atlasOn
@@ -4664,6 +4708,7 @@ export function ImmersiveView({
         if (volumeActive) {
           localHaloPass.begin(renderer)
           renderer.render(scene, camera)
+          renderMeteors()
           renderImmersiveLightPollution(sky, renderer, camera)
           const volumePasses = localHaloPass.end(
             renderer,
@@ -4682,6 +4727,7 @@ export function ImmersiveView({
           if (submitted) pendingVolumeFrames.push(submitted)
         } else {
           renderer.render(scene, camera)
+          renderMeteors()
           renderImmersiveLightPollution(sky, renderer, camera)
           renderDiagLiveRef.current.stats.passes = 2
           renderDiagLiveRef.current.stats.path = 'direct'
@@ -5005,6 +5051,8 @@ export function ImmersiveView({
       skyFocusOverlay.dispose()
       framingMarker.dispose()
       targetSkyMarker.dispose()
+      meteors.dispose()
+      meteorLayer.current = null
       stopLandscape()
       landscape.dispose()
       skyBodies.dispose()
@@ -5985,6 +6033,15 @@ export function ImmersiveView({
             </svg>
           </button>
           <CelestialSearchPanel
+            railWidthPx={railWidthPx}
+            onRailWidthChange={onRailWidthChange}
+            startWithEvents={startWithEvents}
+            meteors={meteorControl}
+            onEvent={()=>{
+              unlockTargetFollowRef.current()
+              if (lookAnimRef.current!==null) cancelAnimationFrame(lookAnimRef.current)
+              onSelectCelestial(null)
+            }}
             open={celestialSearchOpen}
             onOpenChange={setCelestialSearchOpen}
             selectedId={selectedCelestial?.id ?? null}

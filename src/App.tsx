@@ -38,6 +38,7 @@ import { SkyBrightnessPanel } from './SkyBrightnessPanel'
 import { SpotSaveCard } from './SpotSaveCard'
 import { PlMapOverlayLegend } from './PlMapOverlayLegend'
 import { TimelineDock } from './TimelineDock'
+import { useMeteorShowers } from './useMeteorShowers'
 import {
   MAP_DOCK_DESKTOP_MQ,
   OPERATE_PHONE_MQ,
@@ -336,6 +337,14 @@ export default function App() {
     catch { return true }
   })
   const [framingsOpen, setFramingsOpen] = useState(false)
+  const [skySearchOpen, setSkySearchOpen] = useState(false)
+  const toggleSkySearch = useCallback((open:boolean)=>{
+    if (open) {
+      setMySpotsOpen(false)
+      setFramingsOpen(false)
+    }
+    setSkySearchOpen(open)
+  },[])
   const [alignmentMode, setAlignmentMode] = useState<import('./AlignmentFinder').AlignmentMode>(null)
   const [pickingGround, setPickingGround] = useState(false)
   const [alignmentMap, setAlignmentMap] = useState<import('maplibre-gl').Map | null>(null)
@@ -703,7 +712,7 @@ export default function App() {
   useEffect(() => {
     const root = document.documentElement
     // Short laptops use the phone layout, but still have room beside the map.
-    const railOpen = (mySpotsOpen || framingsOpen || alignmentOpen) && !isPhone
+    const railOpen = (mySpotsOpen || framingsOpen || alignmentOpen || skySearchOpen) && !isPhone
     root.style.setProperty(
       '--map-rail-width',
       railOpen ? `${mapRailWidthPx}px` : wideLandscape && alignmentMode === 'spot' ? '340px' : '0px',
@@ -711,7 +720,7 @@ export default function App() {
     return () => {
       root.style.setProperty('--map-rail-width', '0px')
     }
-  }, [mySpotsOpen, framingsOpen, alignmentOpen, isPhone, mapRailWidthPx, wideLandscape, alignmentMode])
+  }, [mySpotsOpen, framingsOpen, alignmentOpen, skySearchOpen, isPhone, mapRailWidthPx, wideLandscape, alignmentMode])
 
   const onMapRailWidthChange = useCallback((widthPx: number) => {
     setMapRailWidthPx(widthPx)
@@ -1694,6 +1703,7 @@ export default function App() {
   // restoring it on exit fought the map chrome.
   useEffect(() => {
     setMySpotsOpen(false)
+    if (!immersive) setSkySearchOpen(false)
     setFramingsOpen(false)
     switchAlignment(null)
     setFramingsEditor(null)
@@ -1735,6 +1745,7 @@ export default function App() {
     !immersiveMovePadOpen
   const weatherLocation = spot
     ? { lat: spot.lat, lon: spot.lon }
+  const meteors = useMeteorShowers(playheadUtcMs,observer.lat,timelineLon,immersive,onPlayheadChange)
     : null
 
   return (
@@ -1949,6 +1960,9 @@ export default function App() {
           <ImmersiveView
             active={immersive}
             selectedShot={activeCapture}
+            meteorControl={meteors}
+            celestialSearchOpen={immersive && skySearchOpen}
+            setCelestialSearchOpen={toggleSkySearch}
             tripodShots={showTripods ? libraryFramings : null}
             onPickTripodShot={row => leaveFraming(() => restoreFraming(row))}
             onTripodPlaceRequest={onTripodPlaceRequest}
@@ -1981,6 +1995,7 @@ export default function App() {
               if (open) {
                 setMySpotsOpen(false)
                 setFramingsEditor(null)
+                setSkySearchOpen(false)
               }
             }}
             onFramingCanSaveChange={setImmersiveCanSaveFraming}
@@ -2405,6 +2420,7 @@ export default function App() {
         <TimelineDock
           stormKp={immersive ? stormKp : null}
           lat={observer.lat}
+          meteors={immersive ? meteors : undefined}
           lon={timelineLon}
           elevationM={observer.elevationM}
           date={date}

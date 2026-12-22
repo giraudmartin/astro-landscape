@@ -426,8 +426,8 @@ export function AlignmentFinder(props: Props) {
   const { controls, object, landmark, isPhone, skySearchOpen, onSearchSky } = props
   const { mode, change, map, pickingGround, onPickingGround, pollution } = controls
   const spot = mode === 'spot' || mode === 'collapsed'
-  // Keep the reserved rail filled. Only hide sheets that would cover the picker.
-  const visible = !!mode && mode !== 'collapsed' && (controls.docked || (!pickingGround && !skySearchOpen))
+  // The sky picker temporarily takes over this same rail.
+  const visible = !!mode && mode !== 'collapsed' && !skySearchOpen && (controls.docked || !pickingGround)
   const dialog = useRef<HTMLDialogElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [compact, setCompact] = useState(false)

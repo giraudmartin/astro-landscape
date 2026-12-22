@@ -1,5 +1,7 @@
 # À faire
 
+- [ ] **Pluies d’étoiles filantes** — Inclure les traînées sans l’icône du radiant dans les exports photo et panorama. Affiner la cadence avec la Lune, la pollution lumineuse et les profils d’activité observés.
+
 ## Bâtiments 3D
 
 - [ ] Reprendre la vue de la tour vitrée signalée dès que le lien Sphere sera disponible. Vérifier son appui et identifier le bloc beige qui dépasse de la façade. Contrôler aussi les socles répartis sur plusieurs tuiles.

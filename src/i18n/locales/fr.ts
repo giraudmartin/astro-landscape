@@ -921,7 +921,7 @@ export const fr = {
       cardinalS: 'S',
       cardinalW: 'O',
     },
-    searchCelestial: 'Rechercher un objet céleste',
+    searchCelestial: 'Rechercher un objet céleste ou un événement',
     toolCapsuleAria: 'Réglages de scène',
     framings: 'Cadrages',
     exit: 'Quitter la vue trépied',

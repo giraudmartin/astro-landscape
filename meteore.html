@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg">
+<title>Étoile filante · Astro Landscape</title>
+<style>
+body{margin:0;background:#05091a;color:white;font:14px system-ui}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+nav{position:fixed;bottom:5%;left:50%;transform:translateX(-50%);display:flex;gap:8px}
+button{font:inherit;color:inherit;border:1px solid #ffffff40;background:#09142bdd;border-radius:28px;padding:12px 20px;cursor:pointer;white-space:nowrap}
+button:hover,button[aria-pressed=true]{background:#b4f4ed;color:#081526}
+@media(max-width:370px){button{padding-inline:12px}}
+</style>
+<canvas aria-label="Étoile filante au-dessus d’un lac de montagne"></canvas>
+<canvas id="tracks" style="pointer-events:none;mix-blend-mode:screen"></canvas>
+<nav><button id="restart">↻ Rejouer</button><button id="slow" aria-pressed="false">Ralenti ×¼</button><button id="photo" aria-pressed="false">Photo cumulée</button></nav>
+<script type="module" src="/src/meteore.ts"></script>
+</html>

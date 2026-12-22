@@ -913,7 +913,7 @@ export const en = {
       cardinalS: 'S',
       cardinalW: 'W',
     },
-    searchCelestial: 'Search for a celestial object',
+    searchCelestial: 'Search for a celestial object or event',
     toolCapsuleAria: 'Scene settings',
     framings: 'Framings',
     exit: 'Exit tripod view',

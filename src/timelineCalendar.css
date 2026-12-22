@@ -544,6 +544,52 @@ html.map-dock-large .moon-timeline-dock__collapsed {
 .eclipse-legend button:hover, .eclipse-legend button[aria-current],
 .eclipse-legend button[aria-expanded=true] { background: #b94d804d; }
 
+.meteor-legend .eclipse-trigger, .meteor-legend .eclipse-heading {
+  color: #a7f5d6;
+}
+.meteor-legend .eclipse-trigger { background: #56cc9f19; }
+.meteor-legend .eclipse-panel {
+  padding: 6px 15px 10px;
+  background: #131b21fa;
+  font-variant-numeric: tabular-nums;
+}
+.meteor-legend .eclipse-heading { padding: 0; }
+.meteor-row > button {
+  width: 100%;
+  font: inherit;
+  color: white;
+  background: #24323a;
+  border: 1px solid #ffffff24;
+  border-radius: 8px;
+  min-height: 36px;
+  padding: 4px 8px;
+}
+.meteor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 10px 0;
+}
+.meteor-row span, .meteor-legend p { color: #bdc9d0; font-size: 12px; }
+.meteor-legend p { margin: 10px 0 2px; line-height: 1.45; }
+.meteor-legend a, .meteor-row strong { color: #a7f5d6; }
+.meteor-legend button:disabled { opacity: .45; cursor: default; }
+.meteor-options > button { padding: 3px; font-size: 12px; }
+.meteor-legend .meteor-levels button { width: 44px; height: 100%; }
+.meteor-legend button[aria-pressed=true] {
+  color: var(--ui-accent);
+  border-color: #7ddea866;
+  background: #7ddea822;
+}
+.meteor-legend .eclipse-trigger { flex-wrap: wrap; column-gap: 5px; row-gap: 0; }
+.meteor-legend button:hover, .meteor-legend button[aria-expanded=true] { background: #56cc9f33; }
+.meteor-period { display: flex; gap: 2px; height: 44px; }
+.meteor-period button { flex: 1; display: flex; align-items: end; padding: 0; }
+.meteor-period span { width: 100%; background: #69cca8; border-radius: 2px; }
+.meteor-period button:is(:hover,[aria-current]) { background: #ffffff28; }
+.meteor-period button:is(:hover,[aria-current]) span { background: white; }
+
 .moon-timeline-dock__ephemeris {
   display: flex;
   flex-wrap: wrap;

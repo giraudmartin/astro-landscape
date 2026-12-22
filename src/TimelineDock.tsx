@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MoonPhase } from 'astronomy-engine'
 import { EclipseLegend } from './EclipseLegend'
+import { MeteorLegend, type MeteorControl } from './useMeteorShowers'
 import { eclipseForDay, eclipsePhase } from './eclipseTimeline'
 import { moonFractionAt, moonlightStrength } from './dayLight'
 import { loadAppSettings, patchAppSettings } from './appSettings'
@@ -61,6 +62,7 @@ type TimelineDockProps = {
   /** PL Bortle legend is docking in this slot — slide the timeline away. */
   coveredByLegend?: boolean
   stormKp?: number | null
+  meteors?: MeteorControl
   /** Immersive / search selection → optional 4th altitude curve. */
   selectedCelestial?: CelestialObject | null
   /**
@@ -99,6 +101,7 @@ export function TimelineDock({
   zoneUnavailable = false,
   coveredByLegend = false,
   stormKp,
+  meteors,
   selectedCelestial = null,
   forceCompact = false,
   onDateChange,
@@ -572,6 +575,7 @@ export function TimelineDock({
           />
         </div>
 
+        {meteors && <MeteorLegend control={meteors} />}
         {eclipse && (
           <EclipseLegend key={date} day={eclipse} civil={civil} lat={lat} lon={lon}
             elevationM={elevationM} utcMs={playheadUtcMs} onSelect={onPlayheadChange} />

@@ -1,0 +1,33 @@
+.app > .sky-search-rail { z-index: 45; }
+
+.sky-search-rail .sky-search-tabs { flex: 0 0 auto; }
+.sky-search-tabs button { padding-inline: 5px; }
+.sky-search-tabs svg { flex: none; }
+.sky-search-rail .sky-search-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  flex: none;
+}
+.sky-search-form input { width: 100%; }
+.sky-events, .sky-results { overscroll-behavior: contain; }
+.sky-results .sky-object {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-right: 10px;
+}
+.sky-object svg { color: var(--ui-text-muted); }
+.sky-object .framings-item__focal { white-space: normal; overflow-wrap: anywhere; }
+.sky-event .framings-item__details { padding: 12px 8px 12px 12px; }
+.sky-event .framings-item__planning { white-space: normal; line-height: 1.35; }
+.sky-actions { gap: 6px; padding: 6px 2px; }
+.sky-actions button:disabled { opacity: .45; cursor: default; }
+.sky-events .framings-panel__hint { margin-top: 12px; }
+.sky-events a { color: inherit; }
+@container framings (max-width: 270px) {
+  .sky-search-tabs svg { display: none; }
+  .sky-actions button { padding-inline: 6px; }
+}
+@media (pointer: coarse) {
+  .sky-search-form input[type=search] { font-size: 16px; }
+}

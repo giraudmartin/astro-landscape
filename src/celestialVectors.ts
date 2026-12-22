@@ -272,19 +272,29 @@ const STAR_PROFILE_GLSL = /* glsl */ `
         float diameter = clamp(r, 2.4, uMaxPointSize);
         // Blend the two Météore sizes by magnitude, keeping the adjustable photo bloom.
         float bright = 1.0 - smoothstep(2.0, 5.5, aMag);
+        // From 144° to 270°, taper the bright-star footprint without losing faint samples.
+        float wide = 1.0 - smoothstep(${starZoomBoostForFov(270)}, ${starZoomBoostForFov(144)}, uZoomBoost);
+        float compactBright = bright * (1.0 - 0.65 * wide);
         if (uEyeCore > 0.5) {
-          diameter = min(mix(6.0, 12.0, bright) * min(uPixelRatio, 1.6), uMaxPointSize);
+          diameter = min(mix(6.0, 12.0, compactBright) * min(uPixelRatio, 1.6), uMaxPointSize);
           // Restore contrast where the photographic brightness floor flattens faint stars.
           vBrightness *= mix(0.10, 0.74, 1.0 - smoothstep(2.0, 7.2, aMag));
-          vHalo = bright * g;
+          vHalo = compactBright * g;
           vColor = mix(vColor, vec3(0.94), 0.85 - 0.25 * bright);
         } else {
           // Keep faint cores sampled even between pixels at wide angles.
-          float minDiameter = mix(12.0, 18.0, bright) * min(uPixelRatio, 1.6);
+          float minDiameter = mix(12.0, 18.0, compactBright) * min(uPixelRatio, 1.6);
           diameter = min(max(diameter, minDiameter), uMaxPointSize);
           vBrightness *= mix(0.14, 1.0, 1.0 - smoothstep(2.0, 7.2, aMag));
-          vHalo *= bright;
+          vHalo *= compactBright;
         }
+        // Preserve the original point through 87.2°, then taper to the sampling floor.
+        float overview = smoothstep(
+          ${1 / starZoomBoostForFov(87.2)}, ${1 / starZoomBoostForFov(240)},
+          1.0 / max(uZoomBoost, 0.2)
+        );
+        float sampleFloor = uEyeCore > 0.5 ? 5.0 : 10.5;
+        diameter = mix(diameter, min(diameter, max(sampleFloor, diameter * 0.63)), overview);
 `
 
 export const STAR_POINT_SIZE_GLSL = STAR_PROFILE_GLSL + 'gl_PointSize = diameter;'

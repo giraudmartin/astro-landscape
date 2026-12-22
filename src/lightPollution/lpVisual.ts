@@ -42,16 +42,15 @@ export function lightPollutionLiveFactor(
 
 /**
  * Mag cut applied to the FOV star limit (higher = fewer stars).
- * B4 starts gently; B9 removes ~2.2 mag so only the brightest remain.
+ * Visual calibration at the default intensity (0.85), starting from mag 7:
+ * B4 ≈ 6.7, B7 ≈ 5.1, B9 ≈ 3.2. The slider scales the loss linearly.
  */
 export function lightPollutionStarMagPenalty(
   bortleFactor01: number,
   amount: number,
 ): number {
-  const t =
-    Math.min(1, Math.max(0, bortleFactor01)) * clampLightPollutionAmount(amount)
-  // Quadratic: rural barely moves; city kills faint stars hard.
-  return t * t * 2.2
+  const site = Math.min(1, Math.max(0, bortleFactor01))
+  return 4.5 * site ** 2.5 * clampLightPollutionAmount(amount)
 }
 
 /**

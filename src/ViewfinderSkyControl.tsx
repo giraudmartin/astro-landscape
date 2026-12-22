@@ -9,14 +9,13 @@ import {
 import {
   clampStarBrightness,
   clampStarGlow,
-  clampStarMagDepth,
   clampStarZoomSpan,
   STAR_BRIGHTNESS_MAX,
   STAR_BRIGHTNESS_MIN,
   STAR_GLOW_MAX,
   STAR_GLOW_MIN,
-  STAR_MAG_DEPTH_MAX,
-  STAR_MAG_DEPTH_MIN,
+  STAR_MAG_WIDE_DEFAULT,
+  STAR_MAG_TELE_DEFAULT,
   STAR_ZOOM_SPAN_MAX,
   STAR_ZOOM_SPAN_MIN,
 } from './starRevealSettings'
@@ -84,7 +83,8 @@ type ViewfinderSkyControlProps = {
   zodiacalAmount: number
   lightPollutionAmount: number
   localHalo: LocalHaloControls
-  starMagDepth: number
+  starMagLimit: number
+  onStarMagLimitChange: (value: number) => void
   starZoomSpan: number
   starBrightness: number
   starGlow: number
@@ -95,7 +95,6 @@ type ViewfinderSkyControlProps = {
   onZodiacalAmountChange: (value: number) => void
   onLightPollutionAmountChange: (value: number) => void
   onLocalHaloChange: (patch: Partial<LocalHaloControls>) => void
-  onStarMagDepthChange: (value: number) => void
   onStarZoomSpanChange: (value: number) => void
   onStarBrightnessChange: (value: number) => void
   onStarGlowChange: (value: number) => void
@@ -177,7 +176,6 @@ function SkyPanelBody({
   zodiacalAmount,
   lightPollutionAmount,
   localHalo,
-  starMagDepth,
   starZoomSpan,
   starBrightness,
   starGlow,
@@ -188,7 +186,8 @@ function SkyPanelBody({
   onZodiacalAmountChange,
   onLightPollutionAmountChange,
   onLocalHaloChange,
-  onStarMagDepthChange,
+  starMagLimit,
+  onStarMagLimitChange,
   onStarZoomSpanChange,
   onStarBrightnessChange,
   onStarGlowChange,
@@ -562,6 +561,25 @@ function SkyPanelBody({
       <SkySection title={t('viewfinder.sky.section.stars')}>
         <label className="vf-landscape-menu__field">
           <span className="vf-landscape-menu__label">
+            <span>{t('viewfinder.sky.starMagLimit')}</span>
+            <span className="vf-landscape-menu__value">{starMagLimit.toFixed(1)}</span>
+          </span>
+          <input
+            type="range"
+            className="vf-landscape-menu__range"
+            min={STAR_MAG_WIDE_DEFAULT}
+            max={STAR_MAG_TELE_DEFAULT}
+            step={0.1}
+            value={starMagLimit}
+            style={rangeProgressStyle(starMagLimit, STAR_MAG_WIDE_DEFAULT, STAR_MAG_TELE_DEFAULT)}
+            aria-label={t('viewfinder.sky.starMagLimit')}
+            title={t('viewfinder.sky.starMagLimitTip')}
+            onChange={(event) => onStarMagLimitChange(Number(event.target.value))}
+          />
+        </label>
+
+        <label className="vf-landscape-menu__field">
+          <span className="vf-landscape-menu__label">
             <span>{t('viewfinder.sky.starBrightness')}</span>
             <span className="vf-landscape-menu__value">
               {starBrightness.toFixed(2)}
@@ -608,35 +626,6 @@ function SkyPanelBody({
             title={t('viewfinder.sky.starGlowTip')}
             onChange={(event) =>
               onStarGlowChange(clampStarGlow(Number(event.target.value)))
-            }
-          />
-        </label>
-
-        <label className="vf-landscape-menu__field">
-          <span className="vf-landscape-menu__label">
-            <span>{t('viewfinder.sky.starDensity')}</span>
-            <span className="vf-landscape-menu__value">
-              {starMagDepth.toFixed(2)}
-            </span>
-          </span>
-          <input
-            type="range"
-            className="vf-landscape-menu__range"
-            min={STAR_MAG_DEPTH_MIN}
-            max={STAR_MAG_DEPTH_MAX}
-            step={0.05}
-            value={starMagDepth}
-            style={rangeProgressStyle(
-              starMagDepth,
-              STAR_MAG_DEPTH_MIN,
-              STAR_MAG_DEPTH_MAX,
-            )}
-            aria-label={t('viewfinder.sky.starDensityAria')}
-            title={t('viewfinder.sky.starDensityTip')}
-            onChange={(event) =>
-              onStarMagDepthChange(
-                clampStarMagDepth(Number(event.target.value)),
-              )
             }
           />
         </label>

@@ -1,7 +1,7 @@
 /** Density slider 0…2 → absolute mag depth (primary star-count control). */
 export const STAR_MAG_DEPTH_MIN = 0
 export const STAR_MAG_DEPTH_MAX = 2
-export const STAR_MAG_DEPTH_DEFAULT = 0
+export const STAR_MAG_DEPTH_DEFAULT = STAR_MAG_DEPTH_MAX
 
 /**
  * Multiplier on how much zooming adds stars beyond the density floor.
@@ -17,7 +17,7 @@ export const STAR_MAG_TELE_FOV_DEG = 8
 /** Mag limit at density=0, wide FOV (naked-eye bright set). */
 export const STAR_MAG_WIDE_DEFAULT = 4.0
 /** Mag limit at density=max or full tele reveal (full HYG bright extract). */
-export const STAR_MAG_TELE_DEFAULT = 6.5
+export const STAR_MAG_TELE_DEFAULT = 7
 
 export function clampStarMagDepth(value: number): number {
   if (!Number.isFinite(value)) return STAR_MAG_DEPTH_DEFAULT
@@ -42,14 +42,20 @@ export function clampStarBrightness(value: number): number {
 /** Halo / bloom on bright stars (0 = pinpricks only, 1 = soft max / default). */
 export const STAR_GLOW_MIN = 0
 export const STAR_GLOW_MAX = 1
-export const STAR_GLOW_DEFAULT = 0.35
+export const STAR_GLOW_DEFAULT = 0.65
 
 export function clampStarGlow(value: number): number {
   if (!Number.isFinite(value)) return STAR_GLOW_DEFAULT
   return Math.min(STAR_GLOW_MAX, Math.max(STAR_GLOW_MIN, value))
 }
 
+export function clampStarMagLimit(value: number): number {
+  return Number.isFinite(value) ? Math.min(STAR_MAG_TELE_DEFAULT, Math.max(STAR_MAG_WIDE_DEFAULT, value)) : STAR_MAG_TELE_DEFAULT
+}
+
 export type StarRevealOptions = {
+  nakedEye?: boolean
+  limit?: number
   /** Density 0…2 — primary control of how many stars are shown. */
   depth?: number
   /** How much zooming adds stars above the density floor (1 = default). */
@@ -63,6 +69,26 @@ export type StarRevealOptions = {
 
 /** Brightest stars / planets still visible under heavy urban wash. */
 export const STAR_MAG_LIMIT_FLOOR = 1.8
+
+// Separate screen-density cap for the normal preview. Fade the last 0.6 mag
+// before culling so the catalogue doesn't pop when crossing a zoom threshold.
+export const STAR_WIDE_FADE = 0.6
+export function previewStarCutoff(fov: number, opts?: StarRevealOptions & { photoCapture?: boolean }) {
+  const full = STAR_MAG_TELE_DEFAULT + STAR_WIDE_FADE
+  if (opts?.nakedEye || opts?.photoCapture || fov <= 40) return full
+  const gain = clampStarZoomSpan(opts?.zoomSpan ?? STAR_ZOOM_SPAN_DEFAULT)
+  return Math.max(STAR_MAG_WIDE_DEFAULT, full - 1.05 * gain * Math.log2(fov / 40))
+}
+
+// Visual calibration relative to a dark sky. Moon strength already includes
+// phase, horizon fade, eclipse, atmosphere and twilight. Continue the altitude
+// response above the first 15° and add light in linear units before taking logs.
+export function moonStarBackground(strength: number, up: number, siteLoss: number) {
+  if (!(strength > 0 && up > 0)) return 0
+  const moon = strength * Math.sqrt(Math.min(1, up))
+  const existingSky = 10 ** (Math.max(0, siteLoss) / 1.25)
+  return 12 * moon / existingSky
+}
 
 function mapLinear(
   x: number,
@@ -85,11 +111,16 @@ export function starMagLimitForFov(
   fovYDeg: number,
   opts?: StarRevealOptions,
 ): number {
+  const rawPenalty = opts?.magPenalty ?? 0
+  const penalty = Number.isFinite(rawPenalty) ? Math.max(0, rawPenalty) : 0
+  if (opts?.nakedEye) {
+    return Math.max(STAR_MAG_LIMIT_FLOOR, STAR_MAG_TELE_DEFAULT - penalty)
+  }
   const density = clampStarMagDepth(opts?.depth ?? STAR_MAG_DEPTH_DEFAULT)
   const zoomSpan = clampStarZoomSpan(opts?.zoomSpan ?? STAR_ZOOM_SPAN_DEFAULT)
 
   // Density 0 → wide default; density 2 → full catalog. Always.
-  const densityLimit = mapLinear(
+  const densityLimit = opts?.limit != null ? clampStarMagLimit(opts.limit) : mapLinear(
     density,
     STAR_MAG_DEPTH_MIN,
     STAR_MAG_DEPTH_MAX,
@@ -110,10 +141,6 @@ export function starMagLimitForFov(
   )
   const headroom = STAR_MAG_TELE_DEFAULT - densityLimit
   const limit = densityLimit + headroom * zoomT * zoomSpan
-  const penalty =
-    typeof opts?.magPenalty === 'number' && Number.isFinite(opts.magPenalty)
-      ? Math.max(0, opts.magPenalty)
-      : 0
 
   return Math.min(
     STAR_MAG_TELE_DEFAULT,

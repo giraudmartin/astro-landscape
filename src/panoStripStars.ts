@@ -1,7 +1,7 @@
 import { SKY_LIFT_GLSL } from './skyRefraction'
 import { projectionGLSL, projections } from './panoProjection'
 import * as THREE from 'three'
-import { STAR_FRAGMENT_GLSL, STAR_POINT_SIZE_GLSL } from './celestialVectors'
+import { STAR_FRAGMENT_GLSL, STAR_POINT_SIZE_GLSL, STAR_REVEAL_GLSL } from './celestialVectors'
 import type { NightSkyHandle } from './nightSky'
 import type { PanoStripView } from './panoStripView'
 
@@ -47,6 +47,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
   const starMaterial = starSource.clone()
   starMaterial.uniforms = { ...starSource.uniforms, ...uniforms }
   starMaterial.vertexShader = `${projection}
+    ${STAR_REVEAL_GLSL}
     attribute float aMag, aBrightness, aHalo, aSize;
     attribute vec3 aColor;
     uniform float uMagLimit, uZoomBoost, uGlow, uPixelRatio, uMaxPointSize, uEyeCore;
@@ -57,7 +58,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
       gl_Position = vec4(2.0 * screen(point) / viewport, 0.0, 1.0);
       if (behind(point)) gl_Position = vec4(2.0,2.0,2.0,1.0);
       vColor = aColor;
-      vBrightness = aBrightness * smoothstep(uMagLimit + 0.7, uMagLimit - 0.25, aMag);
+      vBrightness = aBrightness * starReveal(rotation * position, aMag, uMagLimit);
       ${STAR_POINT_SIZE_GLSL}
     }`
   starMaterial.fragmentShader = `
@@ -104,6 +105,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
         #ifdef TRAIL
         attribute float mag;
         uniform float uTrailArcRad, uMagLimit;
+        ${STAR_REVEAL_GLSL}
         vec3 spin(vec3 p, float a) {
           return vec3(p.x*cos(a)+p.z*sin(a), p.y, p.z*cos(a)-p.x*sin(a));
         }
@@ -114,7 +116,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
           #ifdef TRAIL
           a = spin(a, -0.5*uTrailArcRad);
           b = spin(b, 0.5*uTrailArcRad);
-          gain = 1.0 - smoothstep(uMagLimit - 0.25, uMagLimit + 0.7, mag);
+          gain = starReveal(rotation * startDir, mag, uMagLimit);
           #endif
           vec2 first = cylinder(a), last = cylinder(b);
           vec2 delta = screen(last) - screen(first);

@@ -23,7 +23,7 @@ import { createAurora } from './immersiveAurora'
 import { defaultAurora, encodeAurora } from './auroraSettings'
 import { magneticSite } from './ovation'
 import { encodeWater, type WaterSettings, type WaterStatus } from './waterSettings'
-import { loadAppSettings, patchAppSettings } from './appSettings'
+import { DEFAULT_IMMERSIVE_SETTINGS, loadAppSettings, patchAppSettings } from './appSettings'
 import {
   SCENE_MARK_INTERVAL_MS,
   clearSceneActive,
@@ -129,7 +129,6 @@ const LOADER_TIP_ROTATE_MS = 15000
 import {
   clampStarBrightness,
   clampStarGlow,
-  clampStarMagDepth,
   clampStarZoomSpan,
 } from './starRevealSettings'
 import { createNightSky } from './nightSky'
@@ -476,6 +475,21 @@ function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
+
+function localHaloControls(settings: typeof DEFAULT_IMMERSIVE_SETTINGS): LocalHaloControls {
+  return {
+    enabled: settings.localHaloEnabled,
+    intensity: settings.localHaloIntensity,
+    heightKm: settings.localHaloHeightKm,
+    haze: settings.localHaloHaze,
+    tempK: settings.localHaloTempK,
+    // Diagnostic VIIRS-au-sol UI removed — keep off even if an old setting was saved.
+    viirsGround: false,
+    viirsOpacity: settings.localHaloViirsOpacity,
+  }
+}
+
+const NAKED_EYE_HALO = localHaloControls(DEFAULT_IMMERSIVE_SETTINGS)
 
 export function ImmersiveView({
   meteorControl,
@@ -973,11 +987,7 @@ export function ImmersiveView({
     clampGroundNightTint(savedImmersive.groundNightTint),
   )
   groundNightTintRef.current = groundNightTint
-  const [starMagDepth, setStarMagDepth] = useState(() =>
-    clampStarMagDepth(savedImmersive.starMagDepth),
-  )
-  const starMagDepthRef = useRef(clampStarMagDepth(savedImmersive.starMagDepth))
-  starMagDepthRef.current = starMagDepth
+  const [starMagLimit, setStarMagLimit] = useState(savedImmersive.starMagLimit)
   const [starZoomSpan, setStarZoomSpan] = useState(() =>
     clampStarZoomSpan(savedImmersive.starZoomSpan),
   )
@@ -1131,18 +1141,10 @@ export function ImmersiveView({
   const [lightPollutionAmount, setLightPollutionAmount] = useState(() =>
     clampLightPollutionAmount(savedImmersive.lightPollutionAmount),
   )
-  const [localHalo, setLocalHalo] = useState<LocalHaloControls>(() => ({
-    enabled: savedImmersive.localHaloEnabled,
-    intensity: savedImmersive.localHaloIntensity,
-    heightKm: savedImmersive.localHaloHeightKm,
-    haze: savedImmersive.localHaloHaze,
-    tempK: savedImmersive.localHaloTempK,
-    // Diagnostic VIIRS-au-sol UI removed — keep off even if an old setting was saved.
-    viirsGround: false,
-    viirsOpacity: savedImmersive.localHaloViirsOpacity,
-  }))
-  const localHaloRef = useRef(localHalo)
-  localHaloRef.current = localHalo
+  const [localHalo, setLocalHalo] = useState(() => localHaloControls(savedImmersive))
+  const activeHalo = nakedEye ? NAKED_EYE_HALO : localHalo
+  const localHaloRef = useRef(activeHalo)
+  localHaloRef.current = activeHalo
   const patchLocalHalo = useCallback(
     (patch: Partial<LocalHaloControls>) =>
       setLocalHalo((prev) => ({ ...prev, ...patch })),
@@ -1223,7 +1225,7 @@ export function ImmersiveView({
   const weatherSettingsRef = useRef(renderWeather)
   weatherSettingsRef.current = renderWeather
   // The cloud pass also samples the local ground texture for shadowing.
-  const needsHalo = active && (localHalo.enabled || localHalo.viirsGround || renderWeather.enabled)
+  const needsHalo = active && (activeHalo.enabled || activeHalo.viirsGround || renderWeather.enabled)
   const needsHaloRef = useRef(needsHalo)
   needsHaloRef.current = needsHalo
   useEffect(() => {
@@ -1264,40 +1266,26 @@ export function ImmersiveView({
     }
   }, [active, setCelestialSearchOpen])
 
-  const skyTogglesRef = useRef({
+  // Keep the normal sky settings saved while previewing the fixed naked-eye sky.
+  const activeSky = {
     nakedEye,
-    showMilkyWay: savedImmersive.showMilkyWay,
-    milkyWayNebLook: DEFAULT_MILKY_WAY_NEB_LOOK,
-    atmosphereAmount: clampAtmosphereAmount(savedImmersive.atmosphereAmount),
-    moonlightEnabled: savedImmersive.moonlightEnabled,
-    showTrajectories: savedImmersive.showTrajectories,
-    airglowAmount: clampAirglowAmount(savedImmersive.airglowAmount),
-    airglowHue: clampAirglowHue(savedImmersive.airglowHue),
-    airglowWaves: clampAirglowWaves(savedImmersive.airglowWaves),
-    zodiacalAmount: clampZodiacalAmount(savedImmersive.zodiacalAmount),
-    lightPollutionAmount: clampLightPollutionAmount(
-      savedImmersive.lightPollutionAmount,
-    ),
-    showConstellations: savedImmersive.showConstellations,
-    showCelestialGrid: savedImmersive.showCelestialGrid,
-    showAzimuthGrid: savedImmersive.showAzimuthGrid,
-  })
-  skyTogglesRef.current = {
-    nakedEye,
+    starMagLimit,
     showMilkyWay,
     milkyWayNebLook,
-    atmosphereAmount,
-    moonlightEnabled,
-    showTrajectories,
-    airglowAmount,
-    airglowHue,
-    airglowWaves,
-    zodiacalAmount,
-    lightPollutionAmount,
+    atmosphereAmount: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.atmosphereAmount : atmosphereAmount,
+    moonlightEnabled: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.moonlightEnabled : moonlightEnabled,
+    showTrajectories: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.showTrajectories : showTrajectories,
+    airglowAmount: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowAmount : airglowAmount,
+    airglowHue: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowHue : airglowHue,
+    airglowWaves: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowWaves : airglowWaves,
+    zodiacalAmount: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.zodiacalAmount : zodiacalAmount,
+    lightPollutionAmount: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.lightPollutionAmount : lightPollutionAmount,
     showConstellations,
     showCelestialGrid,
     showAzimuthGrid,
   }
+  const skyTogglesRef = useRef(activeSky)
+  skyTogglesRef.current = activeSky
   const lightPollutionBortleFactorRef = useRef(0)
   const lightPollutionMeanRef = useRef(0)
   const lightPollutionPeakIntensityRef = useRef(0)
@@ -1323,7 +1311,7 @@ export function ImmersiveView({
         groundNightContrast,
         groundNightTemperature,
         groundNightTint,
-        starMagDepth,
+        starMagLimit,
         starZoomSpan,
         starBrightness,
         starGlow,
@@ -1376,7 +1364,7 @@ export function ImmersiveView({
     groundNightContrast,
     groundNightTemperature,
     groundNightTint,
-    starMagDepth,
+    starMagLimit,
     starZoomSpan,
     starBrightness,
     starGlow,
@@ -1945,6 +1933,7 @@ export function ImmersiveView({
     const eclipticPoleLocal = new THREE.Vector3()
 
     const nightSky = createNightSky({ labelHost: host, mobile: mobileTerrain })
+    nightSky.vectors.starProfile.value = sky.lightPollutionProfile
     scene.add(nightSky.root)
     const skyFocusOverlay = createSkyFocusOverlay()
     scene.add(skyFocusOverlay.mesh)
@@ -2312,15 +2301,16 @@ export function ImmersiveView({
         skyTogglesRef.current.atmosphereAmount,
       )
       const atmosphereOn = atmosphereAmountLive > 0.04
+      const manualAirglow = !skyTogglesRef.current.nakedEye && airglowUserAdjustedRef.current
       const airglowAmountLive = airglowSceneAmount(
         skyTogglesRef.current.airglowAmount,
         siteBortleRef.current,
-        airglowUserAdjustedRef.current,
+        manualAirglow,
       )
-      const airglowHueLive = airglowUserAdjustedRef.current
+      const airglowHueLive = manualAirglow
         ? clampAirglowHue(skyTogglesRef.current.airglowHue)
         : AIRGLOW_AUTO_HUE
-      const airglowWavesLive = airglowUserAdjustedRef.current
+      const airglowWavesLive = manualAirglow
         ? clampAirglowWaves(skyTogglesRef.current.airglowWaves)
         : AIRGLOW_AUTO_WAVES
       const zodiacalAmountLive = clampZodiacalAmount(
@@ -4479,6 +4469,10 @@ export function ImmersiveView({
       lpMat.uniforms.uLpBortle.value = lpBortle
       lpMat.uniforms.uLpIntensity.value = lightPollutionPeakIntensityRef.current
       lpMat.uniforms.uLpMean.value = lightPollutionMeanRef.current
+      nightSky.vectors.starPollution.set(
+        clampLightPollutionAmount(lpAmt) * lightPollutionPeakIntensityRef.current,
+        lightPollutionMeanRef.current,
+      )
       lpMat.uniforms.uSunAltitude.value = latestSunAltDeg
       let auroraAnimating = false
       const updateCelestialLayers = (utc: number) => {
@@ -4501,7 +4495,7 @@ export function ImmersiveView({
           showCelestialGrid: skyToggles.showCelestialGrid,
           showAzimuthGrid: skyToggles.showAzimuthGrid,
           photoCapture: !!photoRequest.current?.frame,
-          starMagDepth: starMagDepthRef.current,
+          starMagLimit: skyToggles.starMagLimit,
           starZoomSpan: starZoomSpanRef.current,
           starBrightness: starBrightnessRef.current,
           starGlow: starGlowRef.current,
@@ -5098,6 +5092,10 @@ export function ImmersiveView({
     waterSettings,
     localHalo,
     nakedEye,
+    starMagLimit,
+    starBrightness,
+    starGlow,
+    starZoomSpan,
     showMilkyWay,
     milkyWayNebLook,
     renderWeather,
@@ -5405,7 +5403,7 @@ export function ImmersiveView({
   const previewRotQuarter = ((previewRenderRollDeg / 90) % 4 + 4) % 4
   const refiningVisible =
     terrainUnlocked && !terrainReady && !loaderVisible && !sceneFailure
-  const haloPending = !flatTerrain && localHalo.enabled && haloProgress !== null
+  const haloPending = !flatTerrain && activeHalo.enabled && haloProgress !== null
   const showBuildingStatus = buildingsLoading && terrainUnlocked && !loaderVisible && !sceneFailure
   const domeLoading = terrainUnlocked && !loaderVisible && !sceneFailure &&
     (haloPending || (profileLoading && lightPollutionAmount > 0))
@@ -5471,9 +5469,9 @@ export function ImmersiveView({
     sky: {
       atmosphereAmount,
       moonlightEnabled,
-      onMoonlightChange: setMoonlightEnabled,
+      onMoonlightChange: editLook(setMoonlightEnabled),
       showTrajectories,
-      onShowTrajectoriesChange: setShowTrajectories,
+      onShowTrajectoriesChange: editLook(setShowTrajectories),
       airglowAuto: !airglowUserAdjusted,
       onAirglowAutoChange: editLook(setAirglowAuto),
       airglowAmount: airglowShown,
@@ -5481,7 +5479,6 @@ export function ImmersiveView({
       airglowWaves,
       zodiacalAmount,
       lightPollutionAmount,
-      starMagDepth,
       starZoomSpan,
       starBrightness,
       starGlow,
@@ -5490,10 +5487,11 @@ export function ImmersiveView({
       onAirglowHueChange: editLook(setAirglowHue),
       onAirglowWavesChange: editLook(setAirglowWaves),
       onZodiacalAmountChange: editLook(setZodiacalAmount),
-      onLightPollutionAmountChange: setLightPollutionAmount,
+      onLightPollutionAmountChange: editLook(setLightPollutionAmount),
       localHalo,
-      onLocalHaloChange: patchLocalHalo,
-      onStarMagDepthChange: editLook(setStarMagDepth),
+      onLocalHaloChange: editLook(patchLocalHalo),
+      starMagLimit,
+      onStarMagLimitChange: editLook(setStarMagLimit),
       onStarZoomSpanChange: editLook(setStarZoomSpan),
       onStarBrightnessChange: editLook(setStarBrightness),
       onStarGlowChange: editLook(setStarGlow),

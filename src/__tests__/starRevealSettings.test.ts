@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  createCelestialVectorLayers,
   starGlowMulForFov,
   starZoomBoostForFov,
 } from '../celestialVectors'
@@ -41,6 +42,79 @@ describe('starGlowMulForFov', () => {
 })
 
 describe('starMagLimitForFov', () => {
+  it('thins only the normal preview as the field widens', () => {
+    const layers = createCelestialVectorLayers()
+    try {
+      const count = (fov: number, options = {}) => {
+        layers.setView(fov, { limit: 7, ...options })
+        return layers.points.geometry.drawRange.count
+      }
+      const full = count(40)
+      expect(full).toBe(15598)
+      expect(count(72)).toBeLessThan(full)
+      expect(count(112)).toBeLessThan(count(72))
+      expect(count(270)).toBeLessThan(count(112))
+      expect(count(270, { nakedEye: true })).toBe(full)
+      expect(count(270, { photoCapture: true })).toBe(full)
+      expect(count(270, { zoomSpan: 0 })).toBe(full)
+    } finally {
+      layers.dispose()
+    }
+  })
+
+  it.each([true, false])('combines moonlight and urban glow (nakedEye=%s)', nakedEye => {
+    const layers = createCelestialVectorLayers()
+    try {
+      const count = (strength: number, up: number, magPenalty = 0) => {
+        layers.moonContrast.value.set(Math.sqrt(1 - up * up), up, 0, strength)
+        layers.setView(80, { nakedEye, limit: 7, magPenalty })
+        const n = layers.points.geometry.drawRange.count
+        expect(layers.trails.geometry.drawRange.count).toBe(2 * n)
+        return n
+      }
+      const dark = count(0, 1)
+      expect(count(1, -0.5)).toBe(dark)
+      expect(count(1, 0)).toBe(dark)
+      const full = count(1, 1)
+      const quarter = count(0.5 ** 2.5, 1)
+      expect(full).toBeLessThan(quarter)
+      expect(quarter).toBeLessThan(dark)
+      expect(count(1, 0.3)).toBeGreaterThan(full)
+      const city = count(0, 1, 2)
+      const both = count(1, 1, 2)
+      expect(both).toBeLessThan(Math.min(city, full))
+      expect(both / city).toBeGreaterThan(full / dark)
+      expect(count(0, 1)).toBe(dark)
+    } finally {
+      layers.dispose()
+    }
+  })
+
+  it('keeps the eye limit independent of zoom and applies light pollution', () => {
+    expect(starMagLimitForFov(110, { nakedEye: true })).toBe(7)
+    expect(starMagLimitForFov(8, { nakedEye: true, limit: 4, magPenalty: 1 })).toBe(6)
+    expect(starMagLimitForFov(80, { nakedEye: true, limit: 4 })).toBe(7)
+  })
+
+  it('applies the normal cutoff to points and trails without changing Naked Eyes', () => {
+    const layers = createCelestialVectorLayers()
+    try {
+      const geometry = layers.points.geometry
+      const mags = Array.from(geometry.getAttribute('aMag').array)
+      expect(mags.every((m, i) => !i || m >= mags[i - 1])).toBe(true)
+      for (const limit of [7, 6, 6.5, 4]) {
+        layers.setView(80, { limit, zoomSpan: 0 })
+        expect(layers.trails.geometry.drawRange.count).toBe(geometry.drawRange.count * 2)
+        expect(geometry.drawRange.count).toBe(mags.filter(m => m <= limit).length)
+      }
+      expect(mags.length).toBe(15598)
+      layers.setView(80, { nakedEye: true, limit: 4 })
+      expect(geometry.drawRange.count).toBe(15598)
+    } finally {
+      layers.dispose()
+    }
+  })
+
   it('uses density as the primary mag limit at wide FOV', () => {
     expect(starMagLimitForFov(120, { depth: 0 })).toBeCloseTo(
       STAR_MAG_WIDE_DEFAULT,

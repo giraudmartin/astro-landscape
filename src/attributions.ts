@@ -17,7 +17,7 @@ export const APP_ATTRIBUTIONS: readonly AttributionEntry[] = [
     id: 'hyg',
     nameKey: 'settings.attr.hyg',
     credit:
-      'Bright-star catalog from HYG Database v4.1 (Astronexus), mag ≤ 6 extract. Licensed under CC BY-SA 4.0 — share-alike applies to adapted catalog extracts.',
+      'Bright-star catalog from HYG Database v4.1 (Astronexus), mag ≤ 6 with an extension to mag 7 for the immersive sky. Licensed under CC BY-SA 4.0 — share-alike applies to adapted catalog extracts.',
     url: 'https://github.com/astronexus/HYG-Database',
   },
   {

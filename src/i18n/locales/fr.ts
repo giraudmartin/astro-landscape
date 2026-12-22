@@ -1494,10 +1494,8 @@ export const fr = {
       starGlow: 'Glow',
       starGlowAria: 'Glow des étoiles brillantes',
       starGlowTip: 'Halo des grosses étoiles (0 = points secs, 1 = max soft)',
-      starDensity: 'Densité',
-      starDensityAria: 'Densité d’étoiles du ciel nocturne',
-      starDensityTip:
-        'Profondeur magnitude (0 = défaut). Décale grand-angle et zoom ensemble.',
+      starMagLimit: 'Magnitude limite',
+      starMagLimitTip: 'Limite en grand-angle. Le gain au zoom peut révéler des étoiles plus faibles, jusqu’à 7. La pollution lumineuse réduit cette limite.',
       starZoomGain: 'Gain zoom',
       starZoomGainAria: 'Gain d’étoiles au zoom',
       starZoomGainTip:

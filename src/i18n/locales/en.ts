@@ -1482,10 +1482,8 @@ export const en = {
       starGlow: 'Glow',
       starGlowAria: 'Bright star glow',
       starGlowTip: 'Halo around big stars (0 = sharp points, 1 = max soft)',
-      starDensity: 'Density',
-      starDensityAria: 'Night sky star density',
-      starDensityTip:
-        'Magnitude depth (0 = default). Shifts wide-angle and zoom together.',
+      starMagLimit: 'Limiting magnitude',
+      starMagLimitTip: 'Wide-angle limit. Zoom gain can reveal fainter stars up to magnitude 7. Light pollution lowers this limit.',
       starZoomGain: 'Zoom gain',
       starZoomGainAria: 'Star gain when zooming',
       starZoomGainTip:

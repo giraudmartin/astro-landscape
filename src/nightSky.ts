@@ -8,7 +8,7 @@ import {
 } from './constellationHtmlLabels'
 import { createSkyGrid } from './skyGrid'
 import { requestRender } from './renderInvalidation'
-import { STAR_MAG_DEPTH_MAX } from './starRevealSettings'
+import { STAR_GLOW_DEFAULT, STAR_MAG_DEPTH_MAX } from './starRevealSettings'
 import {
   createNasaSkyTileLayer,
   loadNasaSkyTilesManifest,
@@ -140,6 +140,7 @@ export type NightSkyHandle = {
     photoCapture?: boolean
     /** Extra HYG magnitude depth (0 = default FOV curve). */
     starMagDepth?: number
+    starMagLimit?: number
     /** Wide↔tele magnitude-span multiplier (1 = default). */
     starZoomSpan?: number
     /** Star luminance multiplier (1 = default). */
@@ -436,10 +437,11 @@ export function createNightSky(opts?: {
       showCelestialGrid = false,
       showAzimuthGrid = false,
       photoCapture = false,
-      starMagDepth = 0,
+      starMagLimit,
+      starMagDepth = STAR_MAG_DEPTH_MAX,
       starZoomSpan = 1,
       starBrightness = 1,
-      starGlow = 1,
+      starGlow = STAR_GLOW_DEFAULT,
       starTrailArcRad = 0,
       /** Mag cut from local Bortle (0 = dark, ~2.2 = inner city). */
       lightPollutionMagPenalty = 0,
@@ -519,8 +521,6 @@ export function createNightSky(opts?: {
       // Visual preview: fixed limiting magnitude before site and lunar extinction.
       // Zooming changes framing only, independent of the photographic star controls.
       if (nakedEye) {
-        starMagDepth = 1.8
-        starZoomSpan = 0
         starBrightness = 1.45
         starGlow = 0.65
         milkyWayNebLook = EYE_MILKY_WAY
@@ -538,6 +538,7 @@ export function createNightSky(opts?: {
           : camera.fov
       vectorLayers.setView(stageFov, {
         nakedEye,
+        limit: starMagLimit,
         photoCapture,
         depth: photoCapture ? STAR_MAG_DEPTH_MAX : starMagDepth,
         zoomSpan: starZoomSpan,

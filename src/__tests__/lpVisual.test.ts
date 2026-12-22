@@ -22,7 +22,13 @@ describe('lpVisual', () => {
   it('cuts faint stars hard in the city, barely in the desert', () => {
     expect(lightPollutionStarMagPenalty(0, 1)).toBe(0)
     expect(lightPollutionStarMagPenalty(0.375, 1)).toBeLessThan(0.4)
-    expect(lightPollutionStarMagPenalty(1, 1)).toBeCloseTo(2.2)
+    expect(lightPollutionStarMagPenalty(1, 0)).toBe(0)
+    expect(lightPollutionStarMagPenalty(1, 1)).toBeCloseTo(4.5)
+    const limits = Array.from({ length: 9 }, (_, i) =>
+      7 - lightPollutionStarMagPenalty(i / 8, 0.85))
+    expect(limits.every((m, i) => i === 0 || m < limits[i - 1])).toBe(true)
+    expect(limits[6]).toBeCloseTo(5.14, 2)
+    expect(limits[8]).toBeCloseTo(3.175)
   })
 
   it('hides the Milky Way by suburban/urban Bortle', () => {

@@ -36,11 +36,11 @@ import {
 import {
   clampStarBrightness,
   clampStarGlow,
-  clampStarMagDepth,
+  clampStarMagLimit,
+  STAR_MAG_TELE_DEFAULT,
   clampStarZoomSpan,
   STAR_BRIGHTNESS_DEFAULT,
   STAR_GLOW_DEFAULT,
-  STAR_MAG_DEPTH_DEFAULT,
   STAR_ZOOM_SPAN_DEFAULT,
 } from './starRevealSettings'
 import {
@@ -133,11 +133,8 @@ export type ImmersiveSettings = {
   groundNightTemperature: number
   /** Dusk/night ground tint −2…+2 (green ↔ violet). */
   groundNightTint: number
-  /**
-   * Extra HYG magnitude depth (0 = default FOV curve).
-   * Raises wide and tele limits together — denser sky, same zoom proportion.
-   */
-  starMagDepth: number
+  /** Normal-mode wide-field magnitude before zoom and light pollution. */
+  starMagLimit: number
   /**
    * Wide↔tele magnitude-span multiplier (1 = default).
    * 0 = flat limit at every FOV; higher = more stars unlocked when zooming.
@@ -254,7 +251,7 @@ export const DEFAULT_IMMERSIVE_SETTINGS: ImmersiveSettings = {
   groundNightContrast: GROUND_NIGHT_CONTRAST_DEFAULT,
   groundNightTemperature: GROUND_NIGHT_TEMPERATURE_DEFAULT,
   groundNightTint: GROUND_NIGHT_TINT_DEFAULT,
-  starMagDepth: STAR_MAG_DEPTH_DEFAULT,
+  starMagLimit: STAR_MAG_TELE_DEFAULT,
   starZoomSpan: STAR_ZOOM_SPAN_DEFAULT,
   starBrightness: STAR_BRIGHTNESS_DEFAULT,
   starGlow: STAR_GLOW_DEFAULT,
@@ -464,9 +461,9 @@ function normalizeImmersive(value: unknown): ImmersiveSettings {
         row.groundNightTint ?? DEFAULT_IMMERSIVE_SETTINGS.groundNightTint,
       ),
     ),
-    starMagDepth: clampStarMagDepth(
-      Number(row.starMagDepth ?? DEFAULT_IMMERSIVE_SETTINGS.starMagDepth),
-    ),
+    // Keep custom densities from older saves. The old default (0) now starts at 7.
+    starMagLimit: clampStarMagLimit(Number(row.starMagLimit ??
+      (Number(row.starMagDepth) > 0 ? 4 + 1.25 * Number(row.starMagDepth) : STAR_MAG_TELE_DEFAULT))),
     starZoomSpan: clampStarZoomSpan(
       Number(row.starZoomSpan ?? DEFAULT_IMMERSIVE_SETTINGS.starZoomSpan),
     ),

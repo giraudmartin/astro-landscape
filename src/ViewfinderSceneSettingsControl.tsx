@@ -74,7 +74,8 @@ type ViewfinderSceneSettingsControlProps = {
     zodiacalAmount: number
     lightPollutionAmount: number
     localHalo: LocalHaloControls
-    starMagDepth: number
+    starMagLimit: number
+    onStarMagLimitChange: (value: number) => void
     starZoomSpan: number
     starBrightness: number
     starGlow: number
@@ -85,7 +86,6 @@ type ViewfinderSceneSettingsControlProps = {
     onZodiacalAmountChange: (value: number) => void
     onLightPollutionAmountChange: (value: number) => void
     onLocalHaloChange: (patch: Partial<LocalHaloControls>) => void
-    onStarMagDepthChange: (value: number) => void
     onStarZoomSpanChange: (value: number) => void
     onStarBrightnessChange: (value: number) => void
     onStarGlowChange: (value: number) => void

@@ -15,6 +15,7 @@ import {
   HALO_FIELD_SPEC,
   haloReferenceAltitudeKm,
   haloVolumeBounds,
+  softenHaloSources,
   type HaloBounds,
   type HaloFieldInput,
   type HaloGroundGrid,
@@ -166,6 +167,6 @@ export function prepareHalo(dataset: HaloDataset): PreparedHalo {
     sources,
     bounds,
     referenceAltitudeKm: haloReferenceAltitudeKm(sources),
-    input: { sources, ground: dataset.ground, bounds },
+    input: { sources: softenHaloSources(sources), ground: dataset.ground, bounds },
   }
 }

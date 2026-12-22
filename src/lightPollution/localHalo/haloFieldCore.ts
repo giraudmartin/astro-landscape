@@ -215,6 +215,30 @@ export function collectHaloSources(
   return out
 }
 
+/** Scale emission before diffusion so even an isolated halo keeps its 3D profile.
+ * Sources arrive in raster order (north to south, increasing z). */
+export function softenHaloSources(sources: readonly HaloSource[]): HaloSource[] {
+  const radiusKm = 2
+  const denseAreaKm2 = 4
+  let first = 0
+  return sources.map(source => {
+    while (sources[first]!.zKm < source.zKm - radiusKm) first++
+    let area = 0
+    for (let i = first; i < sources.length && area < denseAreaKm2; i++) {
+      const neighbor = sources[i]!
+      const dz = neighbor.zKm - source.zKm
+      if (dz > radiusKm) break
+      const dx = neighbor.xKm - source.xKm
+      const proximity = 1 - (dx * dx + dz * dz) / (radiusKm * radiusKm)
+      // Fade dim pixels in, but a bright pixel counts at most its own area.
+      if (proximity > 0) area += proximity * neighbor.areaKm2 * Math.min(1, neighbor.radiance)
+    }
+    const t = Math.min(1, area / denseAreaKm2)
+    const gain = 0.4 + 0.4 * t * t * (3 - 2 * t)
+    return { ...source, weight: source.weight * gain }
+  })
+}
+
 /**
  * Density reference altitude (km): ground under the strongest emitting pixel,
  * floored to 10 m. Chamonix reference data → 1.03 km (the prototype constant).

@@ -58,8 +58,11 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
       gl_Position = vec4(2.0 * screen(point) / viewport, 0.0, 1.0);
       if (behind(point)) gl_Position = vec4(2.0,2.0,2.0,1.0);
       vColor = aColor;
-      vBrightness = aBrightness * starReveal(rotation * position, aMag, uMagLimit);
+      vec3 direction = rotation * position;
+      float transmission = horizonTransmission(normalize(direction).y, aMag);
+      vBrightness = aBrightness * starReveal(direction, aMag, uMagLimit) * transmission;
       ${STAR_POINT_SIZE_GLSL}
+      vHalo *= transmission;
     }`
   starMaterial.fragmentShader = `
     uniform float uOpacity, uSkyComp;
@@ -116,7 +119,8 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
           #ifdef TRAIL
           a = spin(a, -0.5*uTrailArcRad);
           b = spin(b, 0.5*uTrailArcRad);
-          gain = starReveal(rotation * startDir, mag, uMagLimit);
+          vec3 direction = rotation * startDir;
+          gain = starReveal(direction, mag, uMagLimit) * horizonTransmission(normalize(direction).y, mag);
           #endif
           vec2 first = cylinder(a), last = cylinder(b);
           vec2 delta = screen(last) - screen(first);

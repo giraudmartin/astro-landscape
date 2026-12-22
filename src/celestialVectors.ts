@@ -141,6 +141,11 @@ export const STAR_REVEAL_GLSL = /* glsl */ `
   uniform sampler2D uStarProfile;
   uniform vec2 uStarPollution; // absolute peak × slider, mean of normalized ring
   uniform vec4 uMoonGlare; // local direction and excess light relative to the diffuse sky
+  float horizonTransmission(float up, float magnitude) {
+    float clearSky = smoothstep(0.0, sin(radians(10.0)), up);
+    float faint = smoothstep(2.0, 6.5, magnitude);
+    return mix(0.12, 1.0, clearSky) * mix(1.0, clearSky, faint);
+  }
   float starReveal(vec3 direction, float magnitude, float limit) {
     vec3 ray = normalize(direction);
     float cityLoss = 0.0;
@@ -473,14 +478,14 @@ function createHygStarPoints(
       varying float vHalo;
       void main() {
         float reveal = starReveal(mat3(modelMatrix) * position, aMag, uMagLimit);
-        if (uEyeCore > 0.5 && uEclipseSky <= 0.0) {
+        float transmission = 1.0;
+        if (uEclipseSky <= 0.0) {
           // Local up is sin(elevation), independent of camera tilt and zoom.
           float up = normalize(mat3(modelMatrix) * position).y;
           // Atmospheric extinction hides faint stars first near the horizon.
-          float clearSky = smoothstep(0.0, sin(radians(10.0)), up);
-          float faint = smoothstep(2.0, 6.5, aMag);
-          reveal *= mix(0.12, 1.0, clearSky) * mix(1.0, clearSky, faint);
-          reveal *= 1.0 + 0.45 * smoothstep(0.25, 0.75, up);
+          transmission = horizonTransmission(up, aMag);
+          reveal *= transmission;
+          if (uEyeCore > 0.5) reveal *= 1.0 + 0.45 * smoothstep(0.25, 0.75, up);
         }
         if (uEclipseSky > 0.0) {
           // Bright horizon and short dark adaptation during totality.
@@ -510,6 +515,7 @@ function createHygStarPoints(
         ${PHOTO_PROFILE_GLSL}
         gl_PointSize = diameter;
         if (uEclipseSky > 0.0) vHalo *= reveal;
+        else if (uEyeCore < 0.5) vHalo *= transmission;
         vPointWeight = 1.0 - trailWeight();
       }
     `,
@@ -662,7 +668,9 @@ function createHygStarTrails(
         return energy;
       }
       void main() {
-        float reveal = starReveal(mat3(modelMatrix) * position, aMag, uMagLimit);
+        vec3 direction = mat3(modelMatrix) * position;
+        float transmission = horizonTransmission(normalize(direction).y, aMag);
+        float reveal = starReveal(direction, aMag, uMagLimit) * transmission;
         vColor = aColor;
         vBrightness = aBrightness * reveal * moonContrast(0.18 + 0.35 * smoothstep(0.0, 6.0, aMag));
         float weight = trailWeight();
@@ -677,6 +685,7 @@ function createHygStarTrails(
         // line otherwise turns even an undersampled faint core into a bright streak.
         float vHalo;
         ${STAR_PROFILE_GLSL}
+        vHalo *= transmission;
         ${PHOTO_PROFILE_GLSL}
         vec4 center = stelProject(apparentSkyPosition(modelViewMatrix * vec4(position, 1.0)));
         vec2 pixel = uViewport.xy + (0.5 + 0.5 * center.xy / center.w) * uViewport.zw;

@@ -544,6 +544,9 @@ export function createAstroSkyDome(): AstroSkyDome {
           return;
         }
 
+        // A faint nocturnal haze follows the sea limb and fades out by 10°.
+        float haze = nightAg * (1.0 - smoothstep(0.0, sin(radians(10.0)), aboveHor));
+        mapped += vec3(0.045, 0.052, 0.065) * haze;
         mapped = mix(mapped, mix(mapped, distant, 0.92), below);
         // Partial amount: darken Rayleigh so additive stars read through.
         if (below < 0.5) {

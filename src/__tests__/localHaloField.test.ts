@@ -15,6 +15,7 @@ import {
   haloVolumeBounds,
   halfBitsToFloat,
   packHalfField,
+  softenHaloSources,
   toHalfBits,
   type HaloGroundGrid,
   type HaloProjector,
@@ -62,6 +63,20 @@ const refSources = JSON.parse(
 
 describe('local halo — Chamonix reference sources', () => {
   const sources = collectHaloSources(raster, meta.projector, ground)
+
+  it('softens isolated lights more than equally bright pixels in a town', () => {
+    const lamp = { ...sources[0]!, xKm: 0, zKm: 0, radiance: 100, areaKm2: 0.16, weight: 1.6 }
+    const town = Array.from({ length: 49 }, (_, i) => ({
+      ...lamp, xKm: (i % 7 - 3) * 0.4, zKm: (Math.floor(i / 7) - 3) * 0.4,
+    }))
+    const isolated = { ...lamp, xKm: 5, zKm: -2 }
+    const adjusted = softenHaloSources([isolated, ...town])
+    expect(adjusted[0]!.weight / lamp.weight).toBeCloseTo(0.4, 2)
+    expect(adjusted[25]!.weight / lamp.weight).toBeCloseTo(0.8, 2)
+    expect(adjusted[1]!.weight).toBeGreaterThan(adjusted[0]!.weight)
+    expect(adjusted[1]!.weight).toBeLessThan(adjusted[25]!.weight)
+    expect(isolated.weight).toBe(1.6)
+  })
 
   it('keeps every positive native pixel of the 24 km zone (446)', () => {
     expect(sources.length).toBe(446)

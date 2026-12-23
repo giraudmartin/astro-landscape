@@ -131,10 +131,13 @@ export function TimelineDock({
   const dockRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const dock = dockRef.current
-    if (!phoneDock || !dock) return
+    if (!dock) return
     const root = document.body
     const resize = () => {
       const height = dock.offsetHeight
+      const bottom = parseFloat(getComputedStyle(dock).bottom) || 0
+      root.style.setProperty('--tripod-dock-space', (height + bottom) + 'px')
+      if (!phoneDock) return
       root.classList.toggle('storm-dock-fits', window.innerHeight-height >= 300)
       root.style.setProperty('--storm-dock-space', (height+24)+'px')
     }
@@ -145,6 +148,8 @@ export function TimelineDock({
     return () => {
       observer.disconnect()
       window.removeEventListener('resize',resize)
+      root.style.removeProperty('--tripod-dock-space')
+      if (!phoneDock) return
       root.classList.remove('storm-dock-fits')
       root.style.removeProperty('--storm-dock-space')
     }

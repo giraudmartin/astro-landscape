@@ -89,7 +89,7 @@ const shader = `
 uniform sampler2D hydroMap, mirrorMap;
 uniform vec3 hydroBounds, wSun, wMoon;
 uniform vec4 wParams, wFlags;
-uniform vec2 wWind, wSize, wFlow;
+uniform vec2 wWind, wSize, wFlow, wShutter;
 uniform float wBase, wTime, wSeaMesh, wOcean;
 uniform float wType, wWet, wShelter;
 uniform float wMoonlight, wPlane, wCapture, wAtmosphere;
@@ -121,6 +121,11 @@ float sandNoise(vec2 p) {
 float glint(vec3 ray, vec3 light, float width) {
   vec3 delta = ray-light;
   return smoothstep(0.,0.018,light.y)*exp(-dot(delta,delta)/(width*width));
+}
+// Box-filter a sinusoidal wave over the shutter interval.
+float waveMean(float span) {
+  float h=.5*span;
+  return h<.001 ? 1. : sin(h)/h;
 }
 vec3 water(vec3 base) {
   vec2 uv = hydroBounds.xy + wPoint.xz*hydroBounds.z;
@@ -172,20 +177,26 @@ vec3 water(vec3 base) {
   vec2 crosswind = vec2(-axis.y,axis.x);
   vec2 p = vec2(dot(wPoint.xz,axis),dot(wPoint.xz,crosswind));
   float t = river ? wTime*1.35 : wParams.x;
+  float span = river ? wShutter.y : wShutter.x;
+  float shortWave = waveMean(span*1.63);
   float rough = wParams.y;
   float chop = clamp(wParams.z*16.,0.,1.);
   float phase = .65*sin(p.y*.77+p.x*.13-t*.62)+.48*cos(p.x*.62-p.y*.27-t*.41);
-  vec2 slope = axis*(sin(p.x*1.7+p.y*.35-t*1.63+phase)+.5*sin(p.x*4.-p.y-t*2.5))
-    + crosswind*.48*sin(p.y*2.1+p.x*.9-t+phase);
-  if(wFlags.x>1.5) slope += .32*vec2(sin(dot(p,vec2(12.,3.))-t*4.),cos(dot(p,vec2(4.,-7.))-t*3.))*(1.-smoothstep(20.,160.,dist));
+  vec2 slope = axis*(shortWave*sin(p.x*1.7+p.y*.35-t*1.63+phase)+.5*waveMean(span*2.5)*sin(p.x*4.-p.y-t*2.5))
+    + crosswind*.48*waveMean(span)*sin(p.y*2.1+p.x*.9-t+phase);
+  if(wFlags.x>1.5) slope += .32*waveMean(span*3.5)*vec2(sin(dot(p,vec2(12.,3.))-t*4.),cos(dot(p,vec2(4.,-7.))-t*3.))*(1.-smoothstep(20.,160.,dist));
   slope *= (wParams.z+(river ? .016 : 0.))/(1.+dist*.002);
   if(bay) {
     float exposure=1.-wShelter;
-    slope+=axis*exposure*(.004+wParams.z)*sin(p.x*.65+p.y*.19-t*.6);
+    slope+=axis*exposure*(.004+wParams.z)*waveMean(span*.6)*sin(p.x*.65+p.y*.19-t*.6);
     chop=min(1.,chop*(1.+exposure));
   }
-  if(sea) slope += (.018+wParams.z)*(.7*axis*sin(.25*p.x+.05*p.y-t*.63)
-    +.42*crosswind*cos(.18*p.x-.21*p.y-t*.73))/(1.+dist*.0006);
+  if(sea) slope += (.018+wParams.z)*(.7*axis*waveMean(span*.63)*sin(.25*p.x+.05*p.y-t*.63)
+    +.42*crosswind*waveMean(span*.73)*cos(.18*p.x-.21*p.y-t*.73))/(1.+dist*.0006);
+  // Unresolved wave slopes spread reflected light instead of turning
+  // a long exposure into a perfect mirror.
+  float scatter=sqrt(max(0.,1.-shortWave*shortWave))*
+    ((wParams.z+(river?.016:0.))/(1.+dist*.002)+(sea?.018:0.));
   vec3 n=normalize(vec3(slope.x,1.,slope.y));
   vec3 r=reflect(-v,n);
   float f=.02+.98*pow(1.-clamp(dot(n,v),0.,1.),5.);
@@ -195,8 +206,12 @@ vec3 water(vec3 base) {
   vec3 light=vec3(0.);
   if(wFlags.x>1.5){
     float width=.006+.056*rough;
+    float broadened=sqrt(width*width+4.*scatter*scatter);
+    float gain=width*width/(broadened*broadened);
+    width=broadened;
     light=vec3(1.,.79,.52)*glint(r,wSun,width)*3.+
           vec3(.6,.76,1.)*glint(r,wMoon,width)*wMoonlight*.52;
+    light*=gain;
   }
   bool sceneMirror=wFlags.w>1.5;
   if(wFlags.w>.5 && (!sceneMirror || lake)){
@@ -204,7 +219,7 @@ vec3 water(vec3 base) {
     float blur = lake ? rough*chop : .65;
     vec2 offset = vec2(slope.x,-slope.y)*vec2(.24,.65);
     vec2 q=clamp(st+offset,0.,1.);
-    vec2 d=vec2(.004,.042)*blur;
+    vec2 d=vec2(.004,.042)*blur+vec2(.24,.65)*scatter;
     vec3 reflected=.4*texture2D(mirrorMap,q).rgb
       +.22*(texture2D(mirrorMap,q+d).rgb+texture2D(mirrorMap,q-d).rgb)
       +.08*(texture2D(mirrorMap,q+2.7*d).rgb+texture2D(mirrorMap,q-2.7*d).rgb);
@@ -256,7 +271,7 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
     wSun:{value:new T.Vector3()}, wMoon:{value:new T.Vector3()}, wMoonlight:{value:0},
     wParams:{value:new T.Vector4()},wFlags:{value:new T.Vector4()},wAtmosphere:{value:0},
     wWind:{value:new T.Vector2()},wSize:{value:new T.Vector2()},
-    wBase:{value:0},wFlow:{value:new T.Vector2()},wTime:{value:0},wOcean:{value:0},
+    wBase:{value:0},wFlow:{value:new T.Vector2()},wTime:{value:0},wShutter:{value:new T.Vector2()},wOcean:{value:0},
     wType:{value:0},wWet:{value:0},wShelter:{value:0},
     wPlane:{value:0},wCapture:{value:0},mirrorMap:{value:null as T.Texture|null}
   }
@@ -285,7 +300,7 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
       sun:T.Vector3,moon:T.Vector3,strength:number,direct:boolean,atmosphere:number,
       sky:T.Object3D[],marker:T.Object3D,overlay:(cam:T.PerspectiveCamera)=>void,
       localField:LocalHaloField|null,tuning:LocalHaloTuning,ground:LocalHaloTerrainFrame,
-      settings:WaterSettings, clouds:LocalHaloCloudFrame|null, width?:number, height?:number) {
+      settings:WaterSettings, clouds:LocalHaloCloudFrame|null, width?:number, height?:number, exposureS=0, shotOffsetS=0) {
       const now=performance.now()
       const controls=lab?.read(now,renderer.info.memory.textures)
       const variant=controls?.variant ?? (settings.enabled ? 4 : 0)
@@ -391,13 +406,15 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
       }
       for(const mat of active.materials) patch(mat)
       const a=direction*Math.PI/180
-      const dt=width ? 0 : Math.min(.1,(now-prev)/1000)
+      const dt=width || exposureS>0 ? 0 : Math.min(.1,(now-prev)/1000)
       elapsed+=dt
-      u.wTime.value=elapsed
-      phase+=dt*Math.sqrt(speed+(kind==='Mer' ? .6 : 0))
+      const rate=Math.sqrt(speed+(kind==='Mer' ? .6 : 0))
+      u.wTime.value=elapsed+shotOffsetS
+      u.wShutter.value.set(exposureS*rate,exposureS*1.35)
+      phase+=dt*rate
       prev=now
       u.wWind.value.set(Math.sin(a),-Math.cos(a))
-      u.wParams.value.set(phase,roughness/100,.001+speed*.003,reflection/100)
+      u.wParams.value.set(phase+shotOffsetS*rate,roughness/100,.001+speed*.003,reflection/100)
       u.wFlags.value.set(variant,Number(controls?.lines??false),+raw,0)
       u.wAtmosphere.value=atmosphere
       u.wSun.value.copy(sun);u.wMoon.value.copy(moon);u.wMoonlight.value=strength
@@ -412,7 +429,7 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
         const angleLimit=.24/Math.max(camera.projectionMatrix.elements[0],camera.projectionMatrix.elements[5])
         const closeView=reuse && lastPosition.equals(camera.position) &&
           lastRotation.angleTo(camera.quaternion)<Math.min(.18,angleLimit)
-        if(!width && moving && now-captureAt<(mobile?280:100) && (closeView || lastView.equals(camera.matrixWorld))
+        if(!width && !exposureS && moving && now-captureAt<(mobile?280:100) && (closeView || lastView.equals(camera.matrixWorld))
           && lastProjection.equals(camera.projectionMatrix) && mirror.width===Math.ceil(size.x*scale)
           && mirror.height===Math.ceil(size.y*scale) && lastMode===captureMode){
           u.wFlags.value.w=captureMode
@@ -423,7 +440,7 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
         lastMode=captureMode
         lastPosition.copy(camera.position)
         lastRotation.copy(camera.quaternion)
-        captureAt=width ? -Infinity : now
+        captureAt=width || exposureS ? -Infinity : now
         mirror.setSize(Math.ceil(size.x*scale),Math.ceil(size.y*scale))
         const cam=camera.clone()
         cam.position.y=2*u.wPlane.value-camera.position.y
@@ -463,7 +480,7 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
           u.wCapture.value=0;u.mirrorMap.value=mirror.texture;u.wFlags.value.w=captureMode
         }
       }
-      return (speed>0 || kind==='Mer' || kind==='Rivière')&&!raw
+      return !exposureS && (speed>0 || kind==='Mer' || kind==='Rivière')&&!raw
     },
     detach(handle:LocalTerrainHandle){if(terrain===handle){reset();terrain=undefined}},
     dispose(){controller?.abort();reset();data?.map.dispose();halo?.dispose();mirror.dispose();lab?.dispose()}

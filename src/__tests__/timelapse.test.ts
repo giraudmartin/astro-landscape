@@ -224,6 +224,15 @@ describe('motorized head and rail', () => {
     expect(motionAtShot(motion, 0, 1)).toMatchObject(motion.start)
   })
 
+  it('interpolates signed rise without extending the physical rail', () => {
+    const slope = { ...motion, railRiseCm: 120 }
+    expect(motionAtShot(slope, 2, 5)).toMatchObject({ east: .8, up: .6 })
+    expect(motionAtShot({ ...slope, railRiseCm: -120 }, 4, 5)).toMatchObject({ east: 1.6, up: -1.2 })
+    expect(motionAtShot(motion, 4, 5).up).toBe(0)
+    const vertical = normalizeTimelapsePlan({ motion: { ...slope, railRiseCm: 250 } }).motion!
+    expect(motionAtShot(vertical, 1, 2)).toMatchObject({ east: 0, up: 2 })
+  })
+
   it('restores saved motion and limits rail travel to two metres', () => {
     const saved = normalizeTimelapsePlan({ support: 'motorized', motion })
     expect(normalizeTimelapsePlan(JSON.parse(JSON.stringify(saved)))).toMatchObject({ support: 'motorized', motion })

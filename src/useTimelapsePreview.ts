@@ -71,7 +71,7 @@ type UseTimelapsePreviewArgs = {
   onSkyUtcChange: (utcMs: number) => void
   onLookChange: (yaw: number, pitch: number, rollDeg?: number) => void
   onFrameRollChange: (rollDeg: number) => void
-  onRailChange: (east: number, north: number) => void
+  onRailChange: (east: number, north: number, up: number) => void
 }
 
 const IDLE: TimelapsePreviewStatus = {
@@ -159,7 +159,7 @@ export function useTimelapsePreview({
 
       if (session.support === 'motorized' && session.plan.motion) {
         const shot = motionAtShot(session.plan.motion, index, session.shotCount)
-        onRailChange(shot.east, shot.north)
+        onRailChange(shot.east, shot.north, shot.up)
         onLookChange(shot.yaw, shot.pitch, 0)
         return
       }
@@ -307,7 +307,7 @@ export function useTimelapsePreview({
     setStatus(IDLE)
     onFrameRollChange(0)
     if (session) {
-      onRailChange(0, 0)
+      onRailChange(0, 0, 0)
       onSkyUtcChange(session.startUtcMs)
       onLookChange(session.startLook.yaw, session.startLook.pitch, 0)
     }
@@ -350,19 +350,11 @@ export function useTimelapsePreview({
   )
 
   const start = useCallback(
-    (plan: TimelapsePlan, paused = false) => {
+    (plan: TimelapsePlan) => {
       clearTimer()
-      const session = buildSession(plan)
-      if (paused) {
-        sessionRef.current = session
-        shotIndexRef.current = 0
-        setStatus(previewStatus(session, 'paused', 0))
-        applyShot(session, 0)
-        return
-      }
-      startPlayback(session, 0)
+      startPlayback(buildSession(plan), 0)
     },
-    [applyShot, buildSession, startPlayback],
+    [buildSession, startPlayback],
   )
 
   const replay = useCallback(() => {

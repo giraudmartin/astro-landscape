@@ -38,12 +38,11 @@ export function CaptureInput({ label, value, min, max, prefix, onChange, step }:
   )
 }
 
-export function NpfInputs({ plan, crop, onChange, onFormat, sequence }: {
+export function NpfInputs({ plan, crop, onChange, onFormat }: {
   plan: TimelapsePlan
   crop: number
   onChange: (plan: TimelapsePlan) => void
   onFormat: (format: SensorFormat) => void
-  sequence: boolean
 }) {
   const { t, locale } = useLocale()
   const pitch = pixelPitchUm(plan, crop).toLocaleString(locale, { maximumFractionDigits: 2 })
@@ -57,8 +56,8 @@ export function NpfInputs({ plan, crop, onChange, onFormat, sequence }: {
       {plan.cameraModel && <small className="camera-specs">
         {plan.megapixels.toLocaleString(locale)} MP · ≈ {pitch} µm
       </small>}
-      {(!plan.cameraModel || sequence) && <div className="npf-inputs">
-        {!plan.cameraModel && <label>
+      {!plan.cameraModel && <div className="npf-inputs">
+        <label>
           <span className="vf-camera-pop__label">{t('viewfinder.tlapse.mp')}</span>
           <span className="npf-input">
             <input key={plan.megapixels} type="number" inputMode="decimal" step="any"
@@ -71,22 +70,7 @@ export function NpfInputs({ plan, crop, onChange, onFormat, sequence }: {
               }} />
             <small>≈ {pitch} µm</small>
           </span>
-        </label>}
-        {sequence && <>
-          <CaptureInput label={t('viewfinder.tlapse.aperture')} prefix="f/" min={0.5} max={64}
-            value={plan.aperture} onChange={aperture => onChange({ ...plan, aperture })} />
-          <label>
-            <span className="vf-camera-pop__label">ISO</span>
-            <span className="npf-input">
-              <input key={plan.iso} type="number" inputMode="numeric" min={25} max={409600} step={1}
-                defaultValue={plan.iso} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
-                onBlur={({ currentTarget: input }) => {
-                  if (!input.validity.valid || !input.value) input.value = String(plan.iso)
-                  else if (input.valueAsNumber !== plan.iso) onChange({ ...plan, iso: input.valueAsNumber })
-                }} />
-            </span>
-          </label>
-        </>}
+        </label>
       </div>}
     </>
   )

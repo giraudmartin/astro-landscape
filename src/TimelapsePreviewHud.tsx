@@ -1,25 +1,28 @@
+import { useState } from 'react'
+import { SequenceDialog } from './SequenceDialog'
+import type { RenderSequenceFrame } from './simulationExport'
 import type { ChangeEvent, SyntheticEvent } from 'react'
 import { useT } from './i18n'
-import { useNpfText, type NpfResult } from './NpfInputs'
 import {
   CompactCloseIcon,
   CompactPauseIcon,
   CompactPlayIcon,
   CompactReplayIcon,
   CompactStopIcon,
-  SettingsSlidersIcon,
+  SettingsSlidersIcon, ExpandIcon, SaveIcon,
 } from './psIcons'
 import type { TimelapsePreviewPhase } from './useTimelapsePreview'
 
 type TimelapsePreviewHudProps = {
-  npf: NpfResult
+  renderFrame: RenderSequenceFrame
+  aspect: number
+  fps: number
   phase: TimelapsePreviewPhase
   shotIndex: number
   shotCount: number
   /** 0 / 90 / 180 / 270 — visual render rotation only. */
   renderRollDeg: number
   onPause: () => void
-  onPhoto: () => void
   onResume: () => void
   onStop: () => void
   onReplay: () => void
@@ -61,13 +64,11 @@ function RotateRenderIcon({ size = 18 }: { size?: number }) {
  * Bottom playback capsule — compact strip aligned with capture chrome.
  */
 export function TimelapsePreviewHud({
-  npf,
-  phase,
+  phase, renderFrame, aspect, fps,
   shotIndex,
   shotCount,
   renderRollDeg,
   onPause,
-  onPhoto,
   onResume,
   onStop,
   onReplay,
@@ -77,7 +78,7 @@ export function TimelapsePreviewHud({
   onRotateRender,
 }: TimelapsePreviewHudProps) {
   const t = useT()
-  const info = useNpfText(npf)
+  const [mode, setMode] = useState<'full' | 'export' | null>(null)
   if (phase === 'idle') return null
 
   const ended = phase === 'ended'
@@ -111,15 +112,8 @@ export function TimelapsePreviewHud({
       role="status"
       aria-live="polite"
     >
-      <div className="npf-hud" aria-live="off">
-        {info && <div className="npf-output" data-level={info.level}>
-          <strong>{info.status}</strong>
-          <span>{info.limits}</span>
-        </div>}
-        <button className="tl-sheet tl-photo-open" type="button" onClick={onPhoto}>
-          {t('viewfinder.tlapse.photo')}
-        </button>
-      </div>
+      {mode && <SequenceDialog {...{mode, renderFrame, aspect, fps, phase, shotIndex, shotCount,
+        onSeek, onPause, onResume, onReplay}} close={() => setMode(null)} />}
       <div className="tlapse-hud__row">
         <button
           type="button"
@@ -166,6 +160,11 @@ export function TimelapsePreviewHud({
         </span>
 
         <span className="tlapse-hud__divider" aria-hidden="true" />
+
+        <button type="button" className="tlapse-hud__btn tl-open-full" onClick={() => setMode('full')}
+          aria-label={t('immersive.tlapse.full')} title={t('immersive.tlapse.full')}><ExpandIcon size={18} /></button>
+        <button type="button" className="tlapse-hud__btn tl-open-export" onClick={() => { onPause(); setMode('export') }}
+          aria-label={t('immersive.tlapse.exportVideo')} title={t('immersive.tlapse.exportVideo')}><SaveIcon size={18} /></button>
 
         {!ended ? (
           <button

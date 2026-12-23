@@ -25,7 +25,9 @@ export type TimelapseAim = { yaw: number; pitch: number }
 export type TimelapseMotion = {
   start: TimelapseAim
   end: TimelapseAim
+  /** Total 3D travel and signed vertical component, in centimetres. */
   railCm: number
+  railRiseCm?: number
   railAz: number
 }
 
@@ -33,7 +35,6 @@ export type TimelapsePlan = {
   cameraModel?: string
   megapixels: number
   aperture: number
-  iso: number
   /** Exposure length (seconds) — planning only; interval starts next pose. */
   poseS: number
   /** Seconds between successive exposure starts. */
@@ -49,7 +50,6 @@ export type TimelapsePlan = {
 export const DEFAULT_TIMELAPSE_PLAN: TimelapsePlan = {
   megapixels: 24,
   aperture: 2.8,
-  iso: 1600,
   poseS: 20,
   intervalS: 25,
   durationMin: 120,
@@ -136,11 +136,13 @@ export function motionAtShot(motion: TimelapseMotion, index: number, count: numb
   const fraction = count < 2 ? 0 : Math.max(0, Math.min(1, index / (count - 1)))
   const { start, end, railCm, railAz } = motion
   const pan = timelapsePanDeg(motion)
-  const distance = railCm * fraction / 100
+  const rise = Math.max(-railCm, Math.min(railCm, motion.railRiseCm ?? 0))
+  const distance = Math.sqrt(railCm ** 2 - rise ** 2) * fraction / 100
   const bearing = railAz * Math.PI / 180
   return {
     yaw: azimuth(start.yaw + pan * fraction),
     pitch: start.pitch + (end.pitch - start.pitch) * fraction,
+    up: rise * fraction / 100,
     east: distance * Math.sin(bearing),
     north: distance * Math.cos(bearing),
   }
@@ -156,9 +158,13 @@ export function normalizeTimelapsePlan(value: unknown): TimelapsePlan {
   const raw = row.motion as TimelapseMotion | undefined
   const start = readAim(raw?.start)
   const end = readAim(raw?.end)
+  const railCm = raw && Number.isFinite(raw.railCm) ? Math.min(200, Math.max(0, Math.round(raw.railCm))) : 0
+  const rawRise = raw?.railRiseCm ?? 0
+  const rise = Number.isFinite(rawRise) ? Math.round(rawRise) : 0
   const motion = raw && start && end ? {
     start, end,
-    railCm: Number.isFinite(raw.railCm) ? Math.min(200, Math.max(0, Math.round(raw.railCm))) : 0,
+    railCm,
+    railRiseCm: Math.max(-railCm, Math.min(railCm, rise)),
     railAz: Number.isFinite(raw.railAz) ? azimuth(raw.railAz) : 0,
   } : undefined
   const support = normalizeTimelapseSupport(row.support)
@@ -169,7 +175,6 @@ export function normalizeTimelapsePlan(value: unknown): TimelapsePlan {
     ...(model && { cameraModel: model.name }),
     megapixels: model?.megapixels ?? (mp >= 1 && mp <= 500 ? mp : DEFAULT_TIMELAPSE_PLAN.megapixels),
     aperture: aperture >= 0.5 && aperture <= 64 ? aperture : DEFAULT_TIMELAPSE_PLAN.aperture,
-    iso: clampInt(Number(row.iso), 25, 409600, DEFAULT_TIMELAPSE_PLAN.iso),
     poseS,
     intervalS: clampTimelapseIntervalS(Number(row.intervalS), poseS),
     durationMin: Math.max(Math.ceil(poseS / 60), clampTimelapseDurationMin(Number(row.durationMin))),

@@ -244,6 +244,7 @@ export function createAstroSkyDome(): AstroSkyDome {
       uAirglowHue: { value: 0 },
       uAirglowWaves: { value: 0.55 },
       uAirglowTime: { value: 0 },
+      uAirglowExposure: { value: 0 },
       uGroundColor: {
         value: new THREE.Vector3(GROUND_FILL.r, GROUND_FILL.g, GROUND_FILL.b),
       },
@@ -291,7 +292,7 @@ export function createAstroSkyDome(): AstroSkyDome {
       uniform sampler2D uLpProfile;
       uniform float uLpIntensity;
       uniform float uLightPollution;
-      uniform float uAirglowTime;
+      uniform float uAirglowTime, uAirglowExposure;
       uniform vec3 uGroundColor;
       uniform vec3 uSeaColor;
       varying vec3 vDir;
@@ -485,19 +486,25 @@ export function createAstroSkyDome(): AstroSkyDome {
         if (agAmt > 0.001 && nightAg > 0.001 && elevN > 0.0) {
           vec3 green = agLayer(v, 95.0);
           vec3 red = agLayer(v, 250.0);
-          float t = uAirglowTime;
-          vec2 g = green.xy / 190.0 + vec2(3.2, 1.5) + t * vec2(0.0007, -0.0004);
-          vec2 r = red.xy / 410.0 + vec2(-4.3, 7.1) + t * vec2(-0.0003, 0.0005);
+          int samples = int(clamp(ceil(uAirglowExposure/30.),1.,6.));
+          vec2 variation = vec2(0.);
+          for (int j=0; j<6; ++j) {
+            if (j >= samples) break;
+            float t = uAirglowTime + ((float(j)+.5)/float(samples)-.5)*uAirglowExposure;
+            vec2 g = green.xy / 190.0 + vec2(3.2, 1.5) + t * vec2(0.0007, -0.0004);
+            vec2 r = red.xy / 410.0 + vec2(-4.3, 7.1) + t * vec2(-0.0003, 0.0005);
 
-          // Broad patches modulate narrower, tilted wave fronts.
-          float warp = agNoise(g * 0.68);
-          float folds = agNoise(vec2(g.x + g.y * 0.4, g.y * 3.4 - g.x + warp * 2.8));
-          float ripples = agNoise(vec2(g.x * 1.7, g.y * 7.2 - g.x * 2.3 + folds));
-          float greenField = 0.48 * warp + 0.36 * folds + 0.16 * ripples;
-          float redField = 0.65 * agNoise(r) + 0.35 * agNoise(r * 2.6 + 4.1);
-          vec2 variation = mix(vec2(1.0),
-            0.12 + 1.85 * smoothstep(vec2(0.15), vec2(0.85), vec2(greenField, redField)),
-            uAirglowWaves);
+            // Broad patches modulate narrower, tilted wave fronts.
+            float warp = agNoise(g * 0.68);
+            float folds = agNoise(vec2(g.x + g.y * 0.4, g.y * 3.4 - g.x + warp * 2.8));
+            float ripples = agNoise(vec2(g.x * 1.7, g.y * 7.2 - g.x * 2.3 + folds));
+            float greenField = 0.48 * warp + 0.36 * folds + 0.16 * ripples;
+            float redField = 0.65 * agNoise(r) + 0.35 * agNoise(r * 2.6 + 4.1);
+            variation += mix(vec2(1.0),
+              0.12 + 1.85 * smoothstep(vec2(0.15), vec2(0.85), vec2(greenField, redField)),
+              uAirglowWaves);
+          }
+          variation /= float(samples);
 
           // Extinction softens the limb. Bright foreground veils reduce contrast.
           float transmission = smoothstep(0.0, 0.045, elevN)

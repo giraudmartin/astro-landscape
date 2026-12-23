@@ -1,4 +1,4 @@
-uniform float phase, kp, drift, pulse, distant;
+uniform float phase, phaseSpan, kp, drift, pulse, distant;
 uniform vec3 storm; // enabled, expansion, recovery
 const vec3 edge = vec3(255., 87., 87.) / 255.;
 const vec3 core = vec3(26., 255., 71.) / 255.;
@@ -22,7 +22,7 @@ uniform bool forecast;
 
 vec3 curtains(vec3 ray){
   const float R=6371.;
-  float t=phase, k=kp/9.;
+  float k=kp/9.;
   vec3 sum=vec3(0);
   float start=R*ray.y;
   mat2 rotateMLT=mat2(cos(mlt),-sin(mlt),sin(mlt),cos(mlt));
@@ -30,6 +30,9 @@ vec3 curtains(vec3 ray){
   // Intersect shells from 90 to 330 km. Project each hit onto the
   // same pole-centred equidistant map as the observer marker.
   for(int i=0;i<60;i++){
+    // Stratify the existing altitude samples across the shutter interval.
+    // Avoid a second full ray march for every instant of the exposure.
+    float t=phase + phaseSpan*(fract((float(i)+.5)*.618034)-.5);
     float h=90.+4.*(float(i)+jitter);
     float path=sqrt(start*start+h*(2.*R+h))-start;
     vec2 xy=vec2(path*ray.x,(R+path*ray.y)*cos(latitude)-path*ray.z*sin(latitude));

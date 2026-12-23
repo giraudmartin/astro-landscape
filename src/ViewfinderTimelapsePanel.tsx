@@ -1,3 +1,4 @@
+import type { RailScene } from './railScene'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { npfLimits } from './npf'
 import { useNpfText } from './NpfInputs'
@@ -30,13 +31,15 @@ import {
 } from './timelapse'
 
 type ViewfinderTimelapsePanelProps = {
-  npfInputs: React.ReactNode
   plan: TimelapsePlan
   onChange: (next: TimelapsePlan) => void
   /** Start sequence preview (owned by ImmersiveView / HUD). */
-  onStartPreview: (photo?: boolean) => void
+  onStartPreview: () => void
   previewPlaying?: boolean
   selectedCelestial: CelestialObject | null
+  railScene: RailScene
+  pickAim: (key: 'start' | 'end') => void
+  range?: { label: string, pick: () => void }
   site: TimelapseSite
   camera: TimelapseCamera
   cropFactor?: number
@@ -210,13 +213,15 @@ function TimelapseNumberStepper({
  * Timelapse planner — settings only. Playback runs in TimelapsePreviewHud.
  */
 export function ViewfinderTimelapsePanel({
-  npfInputs,
   plan,
   onChange,
   onStartPreview,
   previewPlaying = false,
   selectedCelestial,
   site,
+  railScene,
+  pickAim,
+  range,
   camera,
   cropFactor = 1,
   open: openProp,
@@ -322,6 +327,11 @@ export function ViewfinderTimelapsePanel({
         </button>
       </header>
 
+      {range && <button type="button" className="tl-range-open" disabled={busy} onClick={range.pick}>
+        <span>{t('viewfinder.tlapse.chooseRange')}</span>
+        <strong>{range.label}</strong>
+      </button>}
+
       <div className="vf-camera-pop__twocol">
         <TimelapseNumberStepper
           label={t('viewfinder.tlapse.pose')}
@@ -376,7 +386,7 @@ export function ViewfinderTimelapsePanel({
         <MountSelect id={`${panelId}-support`} disabled={busy} value={plan.support}
           onChange={support => patch({ support })} />
         {motor && plan.motion && (
-          <TimelapseMotionEditor motion={plan.motion} aim={aim} change={motion => patch({ motion })} />
+          <TimelapseMotionEditor railScene={railScene} motion={plan.motion} pick={pickAim} disabled={busy} change={motion => patch({ motion })} />
         )}
         <p className="vf-camera-pop__hint">
           {motor ? t('viewfinder.tlapse.motorHint', { gap: intervalS - poseS }) : eqHint}
@@ -390,16 +400,6 @@ export function ViewfinderTimelapsePanel({
         </p>
       </div>
 
-      <section className="npf-panel">
-        {npfInputs}
-        {npf && (
-          <div className="npf-output" data-level={npf.level} role="status">
-            <strong>{npf.status}</strong>
-            <span>{npf.limits}</span>
-            <small>{scope}</small>
-          </div>
-        )}
-      </section>
       <div className="vf-pano-pop__summary">
         <span className="vf-camera-pop__big vf-tlapse-pop__count">
           {shots}
@@ -430,10 +430,6 @@ export function ViewfinderTimelapsePanel({
           : t('viewfinder.tlapse.preview')}
       </button>
 
-      <button type="button" className="tl-sheet tl-photo-open" disabled={busy || invalid}
-        onClick={() => { onStartPreview(true); setOpen(false) }}>
-        {t('viewfinder.tlapse.previewPhoto')}
-      </button>
       <button type="button" className="tl-sheet" disabled={busy || invalid}
         onClick={() => downloadTimelapseSheet(
           timelapseSheet(plan, site, camera, npf

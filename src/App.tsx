@@ -1,3 +1,4 @@
+import { TimelineRangeProvider } from './TimelineRangeContext'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { matchesForecast } from './auroraSettings'
 import { track } from './analytics/umami'
@@ -1749,12 +1750,13 @@ export default function App() {
     (!immersive || immersiveTerrainReady) &&
     !timelapsePreviewPlaying &&
     !immersiveMovePadOpen
+  const meteors = useMeteorShowers(playheadUtcMs,observer.lat,timelineLon,immersive,onPlayheadChange)
   const weatherLocation = spot
     ? { lat: spot.lat, lon: spot.lon }
-  const meteors = useMeteorShowers(playheadUtcMs,observer.lat,timelineLon,immersive,onPlayheadChange)
     : null
 
   return (
+    <TimelineRangeProvider>
     <div className="app">
       {/* Keep the map mounted across immersive sessions — remounting it was
           rewriting spot.heightM via DEM and forcing a full Three.js rebuild. */}
@@ -2497,5 +2499,6 @@ export default function App() {
         }
       />
     </div>
+    </TimelineRangeProvider>
   )
 }

@@ -1,0 +1,117 @@
+dialog.rail-editor {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: 0;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+.rail-viewport { position:absolute; inset:0; }
+.rail-editor :is(.rail-capsule, .rail-zoom, .rail-options) {
+  position: absolute;
+  z-index: 1;
+  background: var(--vf-chrome-bg);
+  backdrop-filter: var(--vf-chrome-blur);
+  box-shadow: var(--vf-chrome-inset);
+  border: 1px solid var(--ui-stroke);
+  border-radius: 999px;
+  box-sizing: border-box;
+}
+.rail-capsule, .rail-zoom, .rail-stats, .rail-options label, .rail-options > div {
+  display:flex;
+  align-items:center;
+}
+.rail-capsule {
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  padding: 7px 9px;
+  gap: 3px;
+}
+.rail-editor button {
+  display:grid;
+  place-items:center;
+  padding:0;
+  border:0;
+  background:transparent;
+  color:var(--ui-text-muted);
+  font:inherit;
+  width:40px;
+  height:40px;
+  border-radius:50%;
+  cursor:pointer;
+}
+.rail-editor button:focus-visible { outline:2px solid var(--ui-primary); }
+.rail-editor button:enabled:hover { background:var(--surface-glass); color:var(--ui-text); }
+.rail-editor button:disabled { opacity:.4; cursor:default; }
+.rail-editor button.rail-save { background:var(--ui-accent-active-fill); color:var(--ui-primary); }
+.rail-editor button.rail-save:hover { background:var(--ui-primary-soft); color:var(--ui-primary-hover); }
+.rail-stats {
+  gap:18px;
+  padding:0 16px 0 11px;
+  border-right:1px solid var(--ui-stroke);
+  margin-right:6px;
+  color:var(--ui-text-muted);
+  font-size:10px;
+  text-transform:uppercase;
+  letter-spacing:.06em;
+  font-weight:700;
+}
+.rail-stats strong {display:block; font-size:15px; color:var(--ui-text); font-weight:600; text-transform:none; letter-spacing:normal; white-space:nowrap}
+.rail-stats div:first-child strong {color:var(--ui-primary)}
+.rail-zoom {
+  top:max(12px,env(safe-area-inset-top));
+  right:max(12px,env(safe-area-inset-right));
+  padding:6px;
+}
+.rail-zoom button {font-size:21px;color:var(--ui-text)}
+.rail-zoom button.rail-reset {font-size:12px;width:50px;border-radius:12px;color:var(--ui-primary);font-weight:600}
+.rail-viewport canvas,.rail-scene { position:absolute; inset:0; width:100%; height:100%; }
+.rail-scene {
+  cursor:grab; touch-action:none; user-select:none;
+}
+.rail-scene text { text-anchor:middle; font-size:14px; fill:var(--ui-bg); font-weight:700; pointer-events:none; }
+.rail-scene .rail-forward { font-size:11px; fill:var(--ui-text); paint-order:stroke; stroke:var(--ui-bg); stroke-width:3px; }
+.rail-scene [data-drag=move] { cursor:move; }
+.rail-scene [data-drag=rise] { cursor:ns-resize; }
+
+.rail-editor .rail-options {
+  bottom:max(12px,env(safe-area-inset-bottom));
+  left:50%;
+  transform:translateX(-50%);
+  display:grid;
+  gap:5px;
+  width:min(490px,calc(100% - 24px));
+  border-radius:20px;
+  padding:12px 18px;
+  color:var(--ui-text-muted);
+  font-size:12px;
+}
+.rail-options p {margin:0;text-align:center}
+.rail-options label {color:var(--ui-text);gap:10px;font-size:13px;font-weight:600}
+.rail-options output {min-width:60px;color:var(--ui-primary);text-align:right}
+.rail-options input[type=range] {flex:1;min-width:0;height:26px;accent-color:var(--ui-primary)}
+.rail-options > div {justify-content:space-between;flex-wrap:wrap;gap:4px}
+.rail-clearance[data-negative=true] {color:var(--ui-action-danger-text);font-weight:600}
+.rail-options small {text-align:center;color:var(--ui-primary)}
+@media(max-width:600px) {
+  .rail-capsule {left:50%;transform:translateX(-50%);padding:5px 7px;gap:0}
+  .rail-stats {gap:10px;padding:0 8px; margin-right:4px;font-size:9px}
+  .rail-stats strong {font-size:13px}
+  .rail-zoom {top:calc(max(12px,env(safe-area-inset-top)) + 62px);padding:3px}
+  .rail-editor .rail-options {padding:10px 12px;font-size:11px}
+}
+@media(max-height:520px) {
+  .rail-editor .rail-options {padding:6px 14px;bottom:6px}
+  .rail-options > p,.rail-options small {display:none}
+}

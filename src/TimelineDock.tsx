@@ -1,3 +1,4 @@
+import { useTimelineRange } from './TimelineRangeContext'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MoonPhase } from 'astronomy-engine'
 import { EclipseLegend } from './EclipseLegend'
@@ -112,9 +113,17 @@ export function TimelineDock({
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
   const isPhoneLandscape = useOperatePhoneLandscape()
   const phoneDock = isPhone || isPhoneLandscape
-  const [zoomIndex, setZoomIndex] = useState(
+  const [savedZoom, setSavedZoom] = useState(
     () => loadAppSettings().timeline.zoomIndex,
   )
+  const range = useTimelineRange()
+  const [rangeZoom, setRangeZoom] = useState<number | null>(null)
+  // Fit both endpoints around the fixed playhead without changing the saved zoom.
+  const scale = range ? Math.max(1, Math.ceil(range.initialMinutes / 360)) : 1
+  const fit = TIMELINE_VISIBLE_RADIUS_STEPS_MS.findIndex(ms => ms * scale >= (range?.initialMinutes ?? 0) * 75000)
+  const zoomIndex = range ? rangeZoom ?? fit : savedZoom
+  const setZoomIndex = (index: number) => range ? setRangeZoom(index) : setSavedZoom(index)
+  useEffect(() => { if (!range) setRangeZoom(null) }, [range])
   const [collapsed, setCollapsed] = useState(
     () => loadAppSettings().timeline.collapsed,
   )
@@ -189,8 +198,8 @@ export function TimelineDock({
   }, [calKey])
 
   useEffect(() => {
-    patchAppSettings({ timeline: { zoomIndex, collapsed, advanced } })
-  }, [zoomIndex, collapsed, advanced])
+    patchAppSettings({ timeline: { zoomIndex: savedZoom, collapsed, advanced } })
+  }, [savedZoom, collapsed, advanced])
 
   useEffect(() => {
     const onExpand = () => {
@@ -235,7 +244,7 @@ export function TimelineDock({
   const canZoomIn = zoomIndex > 0
   const canZoomOut = zoomIndex < TIMELINE_VISIBLE_RADIUS_STEPS_MS.length - 1
   const zoomMinutes = Math.round(
-    TIMELINE_VISIBLE_RADIUS_STEPS_MS[zoomIndex]! / 60_000,
+    TIMELINE_VISIBLE_RADIUS_STEPS_MS[zoomIndex]! * scale / 60_000,
   )
 
   const playheadClock = civilClockFromUtc(playheadUtcMs, civil)
@@ -422,8 +431,8 @@ export function TimelineDock({
                 title={t('timeline.zoomWindow', { min: zoomMinutes })}
                 disabled={!canZoomOut}
                 onClick={() =>
-                  setZoomIndex((z) =>
-                    Math.min(z + 1, TIMELINE_VISIBLE_RADIUS_STEPS_MS.length - 1),
+                  setZoomIndex(
+                    Math.min(zoomIndex + 1, TIMELINE_VISIBLE_RADIUS_STEPS_MS.length - 1),
                   )
                 }
               >
@@ -517,7 +526,7 @@ export function TimelineDock({
                 aria-label={t('timeline.zoomIn')}
                 title={t('timeline.zoomWindow', { min: zoomMinutes })}
                 disabled={!canZoomIn}
-                onClick={() => setZoomIndex((z) => Math.max(z - 1, 0))}
+                onClick={() => setZoomIndex(Math.max(zoomIndex - 1, 0))}
               >
                 +
               </button>
@@ -571,6 +580,8 @@ export function TimelineDock({
             playheadUtcMs={playheadUtcMs}
             onScrubbingChange={onScrubbingChange}
             onPlayheadChange={onPlayheadChange}
+            range={range}
+            radiusScale={scale}
             zoomIndex={zoomIndex}
             onZoomIndexChange={setZoomIndex}
             jumpRequest={jumpRequest}

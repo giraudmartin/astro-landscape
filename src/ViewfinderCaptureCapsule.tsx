@@ -1,3 +1,4 @@
+import type { RailScene } from './railScene'
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   SENSOR_FORMAT_SHORT,
@@ -20,8 +21,10 @@ import {
 } from './psIcons'
 import type { CelestialObject } from './celestialObjects'
 import { useT } from './i18n'
+import { MotionPicker, type MotionView } from './TimelapseMotionEditor'
 import type { TimelapsePlan } from './timelapse'
 import type { TimelapseSite } from './timelapseSheet'
+import { TimelapseRangePicker, rangeLabel } from './TimelapseRangePicker'
 import { NpfInputs } from './NpfInputs'
 import { ViewfinderCameraPanel } from './ViewfinderCameraPanel'
 import { ViewfinderPanoramaPanel } from './ViewfinderPanoramaPanel'
@@ -54,6 +57,9 @@ type ViewfinderCaptureCapsuleProps = {
   frameMode: ViewfinderFrameMode
   panorama: PanoramaPlan
   timelapse: TimelapsePlan
+  railScene: RailScene
+  onMotionView: MotionView
+  onSeekTime?: (utc: number) => void
   timelapseSite: TimelapseSite
   opticalHFovDeg: number
   opticalVFovDeg: number
@@ -69,7 +75,7 @@ type ViewfinderCaptureCapsuleProps = {
   onReview: () => void
   onPanoramaChange: (next: PanoramaPlan) => void
   onTimelapseChange: (next: TimelapsePlan) => void
-  onStartTimelapsePreview: (photo?: boolean) => void
+  onStartTimelapsePreview: () => void
   timelapsePreviewPlaying?: boolean
   /** True while the Timelapse settings sheet is open (cadrage save intent). */
   onTimelapseSettingsOpenChange?: (open: boolean) => void
@@ -93,6 +99,9 @@ export function ViewfinderCaptureCapsule({
   panorama,
   timelapse,
   timelapseSite,
+  railScene,
+  onMotionView,
+  onSeekTime,
   opticalHFovDeg,
   opticalVFovDeg,
   framingYawDeg,
@@ -111,6 +120,8 @@ export function ViewfinderCaptureCapsule({
   compact = false,
 }: ViewfinderCaptureCapsuleProps) {
   const t = useT()
+  const [editingAim, setEditingAim] = useState<'start' | 'end' | null>(null)
+  const [rangeOrigin, setRangeOrigin] = useState<number | null>(null)
   const [settingsPanel, setSettingsPanel] = useState<SettingsPanel>(null)
   /** Phone: collapsed LED+focal pill → expanded desktop-like capture bar. */
   const [barExpanded, setBarExpanded] = useState(false)
@@ -254,6 +265,24 @@ export function ViewfinderCaptureCapsule({
       setSettingsPanel(null)
       if (compact) setBarExpanded(true)
     }
+
+  if (editingAim && timelapse.motion) {
+    return <MotionPicker initial={editingAim} motion={timelapse.motion} plan={timelapse}
+      site={timelapseSite} show={onMotionView} seek={onSeekTime}
+      finish={motion => {
+        if (motion) onTimelapseChange({ ...timelapse, motion })
+        setEditingAim(null)
+      }} />
+  }
+
+  if (rangeOrigin !== null && onSeekTime) {
+    return <TimelapseRangePicker site={timelapseSite} plan={timelapse} seek={onSeekTime}
+      finish={(start, durationMin) => {
+        if (durationMin !== undefined) onTimelapseChange({ ...timelapse, durationMin })
+        onSeekTime(start ?? rangeOrigin)
+        setRangeOrigin(null)
+      }} />
+  }
 
   const cameraInputs = {
     plan: timelapse, crop: SENSOR_CROP_FACTOR[sensorFormat],
@@ -420,7 +449,7 @@ export function ViewfinderCaptureCapsule({
       )}
 
       <ViewfinderCameraPanel
-        npfInputs={<NpfInputs {...cameraInputs} sequence={false} />}
+        npfInputs={<NpfInputs {...cameraInputs} />}
         hideToggle
         open={settingsPanel === 'camera'}
         onOpenChange={onPanelOpenChange('camera')}
@@ -462,16 +491,24 @@ export function ViewfinderCaptureCapsule({
       />
 
       <ViewfinderTimelapsePanel
-        npfInputs={<NpfInputs {...cameraInputs} sequence />}
         hideToggle
         open={settingsPanel === 'timelapse'}
         onOpenChange={onPanelOpenChange('timelapse')}
         plan={timelapse}
         onChange={onTimelapseChange}
+        railScene={railScene}
+        pickAim={setEditingAim}
         onStartPreview={onStartTimelapsePreview}
         previewPlaying={timelapsePreviewPlaying}
         selectedCelestial={selectedCelestial}
         cropFactor={SENSOR_CROP_FACTOR[sensorFormat]}
+        range={settingsPanel === 'timelapse' && onSeekTime ? {
+          label: rangeLabel(timelapseSite, timelapse.durationMin),
+          pick: () => {
+            setRangeOrigin(timelapseSite.utcMs)
+            window.dispatchEvent(new Event(EXPAND_TIMELINE_EVENT))
+          },
+        } : undefined}
         site={timelapseSite}
         camera={{ focalMm, sensor: SENSOR_FORMAT_SHORT[sensorFormat], orientation, frameRollDeg }}
       />

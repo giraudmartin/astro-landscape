@@ -1,3 +1,5 @@
+import { TimelineRangeTrack } from './TimelineRangeTrack'
+import type { TimelineRange } from './TimelineRangeContext'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { InfoIcon } from './psIcons'
 import {
@@ -105,6 +107,8 @@ type Mark = {
 }
 
 type DayTimelineProps = {
+  range?: TimelineRange | null
+  radiusScale?: number
   eclipse?: EclipseDay
   stormKp?: number | null
   dayInfo: DayInfo
@@ -146,6 +150,7 @@ function pointerPairDistance(
  * Absolute click-to-position on a centered window causes yoyo jitter.
  */
 export function DayTimeline({
+  range, radiusScale = 1,
   eclipse,
   stormKp,
   dayInfo,
@@ -196,7 +201,7 @@ export function DayTimeline({
   const wheelAccRef = useRef(0)
   const wheelScrubEndRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const radius =
+  const radius = radiusScale *
     TIMELINE_VISIBLE_RADIUS_STEPS_MS[
       Math.max(0, Math.min(zoomIndex, TIMELINE_VISIBLE_RADIUS_STEPS_MS.length - 1))
     ]!
@@ -232,8 +237,11 @@ export function DayTimeline({
     return list
   }, [dayInfo, dayStart, dayEnd])
 
-  const windowStart = playheadUtcMs - radius
-  const windowEnd = playheadUtcMs + radius
+  // Keep the ruler still under the pointer while the sky follows the selected edge.
+  const [dragCenter, setDragCenter] = useState<number | null>(null)
+  const center = range ? dragCenter ?? playheadUtcMs : playheadUtcMs
+  const windowStart = center - radius
+  const windowEnd = center + radius
   const span = Math.max(windowEnd - windowStart, 1)
   const pxPerMs = width / span
 
@@ -539,7 +547,7 @@ export function DayTimeline({
     return CHART_INNER_PAD_PX + t * plotHeight
   }
   const horizonY = yForAlt(0)
-  const playheadX = width * 0.5
+  const playheadX = Math.max(0, Math.min(width, xFor(playheadUtcMs)))
   const altInFrame = (alt: number) =>
     alt >= CHART_ALT_MIN_DEG && alt <= CHART_ALT_MAX_DEG
 
@@ -837,14 +845,16 @@ export function DayTimeline({
             )
           })}
         </div>
-        {stormKp != null && <StormCurve kp={stormKp} start={windowStart} span={span} width={width} />}
+        {stormKp != null && <StormCurve kp={stormKp} start={windowStart} span={span} width={width} utc={playheadUtcMs} />}
         {!advanced ? (
           <>
-            <span className="moon-preview-timeline__caret moon-preview-timeline__caret--top" />
-            <span className="moon-preview-timeline__caret moon-preview-timeline__caret--bottom" />
+            <span style={{ left: playheadX }} className="moon-preview-timeline__caret moon-preview-timeline__caret--top" />
+            <span style={{ left: playheadX }} className="moon-preview-timeline__caret moon-preview-timeline__caret--bottom" />
           </>
         ) : null}
       </div>
+      {range && <TimelineRangeTrack range={range} windowStart={windowStart} span={span} place={place}
+        onPreview={setUtcMs} onDragCenter={setDragCenter} />}
       {advanced ? (
         <ul className="moon-preview-timeline__legend" aria-label={t('timeline.curvesAria')}>
           <li>
@@ -871,7 +881,7 @@ export function DayTimeline({
   )
 }
 
-function StormCurve({kp,start,span,width}:{kp:number;start:number;span:number;width:number}) {
+function StormCurve({kp,start,span,width,utc}:{kp:number;start:number;span:number;width:number;utc:number}) {
   const t = useT()
   const [showInfo, setShowInfo] = useState(false)
   const infoId = useId()
@@ -885,7 +895,8 @@ function StormCurve({kp,start,span,width}:{kp:number;start:number;span:number;wi
       return `${(i*60000*width/span).toFixed(2)},${(26-22*energy).toFixed(2)}`
     }).join(' ')
   },[kp,origin,span,width])
-  const current = substormAt(start+span/2,kp).energy
+  const current = substormAt(utc,kp).energy
+  const x = (utc-start)*width/span
   return <div className="timeline-storm">
     <button type="button" className="timeline-storm__info"
       aria-expanded={showInfo} aria-controls={infoId}
@@ -906,8 +917,8 @@ function StormCurve({kp,start,span,width}:{kp:number;start:number;span:number;wi
         <polygon points={`0,30 ${points} ${width+120000*width/span},30`} fill="currentColor" opacity=".12"/>
         <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
       </g>
-      <path d={`M${width/2} 0v30`} stroke="currentColor" opacity=".55"/>
-      <circle cx={width/2} cy={26-22*current} r="3" fill="white"/>
+      <path d={`M${x} 0v30`} stroke="currentColor" opacity=".55"/>
+      <circle cx={x} cy={26-22*current} r="3" fill="white"/>
     </svg>
   </div>
 }

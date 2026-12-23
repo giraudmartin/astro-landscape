@@ -23,7 +23,7 @@ export function createAurora(sky: AstroSkyDome) {
     uLightPollution:lp.uLightPollution, uLpIntensity:lp.uLpIntensity,
     uStelMode: stelModeUniform, field:{value:texture}, forecast:{value:false},
     latitude:{value:0}, mlt:{value:0}, oval:{value:new T.Vector4()}, tilt:{value:1},
-    drift:{value:0}, pulse:{value:0}, phase:{value:0}, kp:{value:0}, gain:{value:0}, axis:{value:new T.Vector3()},
+    phaseSpan:{value:0}, drift:{value:0}, pulse:{value:0}, phase:{value:0}, kp:{value:0}, gain:{value:0}, axis:{value:new T.Vector3()},
   }
   const material = new T.ShaderMaterial({
     uniforms:u, vertexShader:sky.zodiacalMaterial.vertexShader,
@@ -128,7 +128,7 @@ export function createAurora(sky: AstroSkyDome) {
       return lightMap.texture
     },
     update(settings:AuroraSettings, field:AuroraField | undefined, site:{lat:number;lon:number}, utc:number,
-      sun:number, now:number, still:boolean) {
+      sun:number, now:number, still:boolean, exposureS = 0) {
       const wasVisible = mesh.visible
       mesh.visible = false
       if (!settings.enabled || !settings.forecast || !field) {
@@ -206,6 +206,7 @@ export function createAurora(sky: AstroSkyDome) {
       if (event) u.gain.value *= .87+.08*activity+.58*energy
       const seconds = preview(clockAnchor,now,still)
       const speed = a.forecast ? .16 : .08+.11*activity+.12*energy
+      u.phaseSpan.value = speed * exposureS
       u.phase.value = phaseOrigin + seconds*speed
       u.drift.value = motion.drift - 1.4*expansion
       u.pulse.value = a.forecast ? motion.pulse : energy

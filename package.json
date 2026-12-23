@@ -33,6 +33,7 @@
     "astronomy-engine": "^2.1.19",
     "geotiff": "^3.0.5",
     "maplibre-gl": "^6.16.0",
+    "mediabunny": "^1.66.0",
     "pbf": "^5.1.2",
     "pmtiles": "^4.5.0",
     "postprocessing": "^6.39.6",

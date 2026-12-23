@@ -83,6 +83,7 @@ export type LocalHaloCloudFrame = {
   skyLight: THREE.Color
   /** Wind-adjusted animation time shared by the sky and its reflection. */
   cloudTimeSec: number
+  cloudExposure?: number
   auroraLight: THREE.Texture | null
   /** Integrate inside the prototype box when comparing Chamonix. */
   reference: boolean
@@ -157,7 +158,7 @@ uniform float uReference;
 
 uniform float uCloudOn;
 #endif
-uniform float uCloudTime;
+uniform float uCloudTime, uCloudExposure;
 uniform sampler2D uAuroraLight;
 uniform bool uHasAurora;
 
@@ -243,6 +244,7 @@ float noiseField(vec3 q) {
 }
 
 // Prototype cloudLayer — p in km, y = MSL km. layers = (alt, thick, cover, density).
+float cloudSampleTime;
 float cloudLayer(vec3 p, int k) {
   vec4 layer = uLayers[k];
   float h = (p.y - layer.x) / max(layer.y, 1e-4);
@@ -251,7 +253,7 @@ float cloudLayer(vec3 p, int k) {
   vec3 q = p * vec3(0.023, 0.055, 0.023) + vec3(float(k) * 0.31, float(k) * 0.17, float(k) * 0.43);
   if (k == 1) q *= vec3(1.5, 0.8, 1.5);
   if (k == 2) q *= vec3(0.35, 1.7, 3.2);
-  vec2 wind = vec2(0.00009, 0.000045) * uCloudTime * (1.0 + float(k) * 0.6);
+  vec2 wind = vec2(0.00009, 0.000045) * cloudSampleTime * (1.0 + float(k) * 0.6);
   q.xz += wind;
   if (uReference < 0.5) {
     float rangeKm = length(p.xz - (uEye.xz - uCenter) * 0.001);
@@ -576,6 +578,11 @@ void main() {
       float metres = total * rdScale;
       steps = int(clamp(ceil(metres / 35.0), 40.0, uCloudSteps));
     }
+    // Integrate transmission and scattered light separately. Averaging density
+    // first would darken stars even when a cloud only briefly crosses the ray.
+    int times = uCloudExposure < 1. ? 1 : int(clamp(ceil(uCloudExposure/35.),2.,5.));
+    vec4 integrated = vec4(0.);
+    steps = int(ceil(float(steps)/sqrt(float(times))));
     float stride = total / float(steps);
     // Concentrate samples nearer the camera on long grazing paths (same step count).
     float prog = (uReference < 0.5 && uCloudOn > 0.5)
@@ -596,11 +603,17 @@ void main() {
       ? (uReference < 0.5 ? mix(0.5, ign(vec2(pixel) + 0.5), smoothstep(80.0, 320.0, stride)) : 0.5)
       : hash(vec2(pixel) + 0.5);
     float invSteps = 1.0 / float(steps);
+    for (int sampleIndex=0; sampleIndex<5; ++sampleIndex) {
+      if (sampleIndex>=times) break;
+      float shutter = (float(sampleIndex)+.5)/float(times)-.5;
+      cloudSampleTime = uCloudTime + shutter*uCloudExposure;
+      trans = 1.;
+      glow = vec3(0.);
     int band = 0;
     float offset = 0.0;
     for (int i = 0; i < ${STEPS_CLOUDS}; i++) {
       if (i >= steps || trans < 0.002) break;
-      float u = (float(i) + jitter) * invSteps;
+      float u = (float(i) + fract(jitter + shutter)) * invSteps;
       float t = total * ((1.0 - prog) * u + prog * u * u);
       float strideKm = total * ((1.0 - prog) + 2.0 * prog * u) * invSteps * 0.001 * rdScale;
       while (band < mRanges - 1) {
@@ -719,6 +732,12 @@ void main() {
       trans *= 1.0 - opacity;
 #endif
     }
+#ifndef HALO_ONLY
+      integrated += vec4(glow, trans);
+    }
+    glow = integrated.rgb/float(times);
+    trans = integrated.a/float(times);
+#endif
   }
 
 #endif
@@ -916,6 +935,7 @@ export function createLocalHaloPass(): LocalHaloPass {
     uReference: { value: 0 },
     uCloudOn: { value: 0 },
     uCloudTime: { value: 0 },
+    uCloudExposure: { value: 0 },
     uAuroraLight: { value: null as THREE.Texture | null },
     uHasAurora: { value: false },
     uMoonStrength: { value: 0 },
@@ -1167,6 +1187,7 @@ export function createLocalHaloPass(): LocalHaloPass {
     uniforms.uGroundAlpha.value = t.groundAlpha
 
     uniforms.uCloudOn.value = cloudsOn ? 1 : 0
+    uniforms.uCloudExposure.value = clouds?.cloudExposure ?? 0
     uniforms.uAuroraLight.value = clouds?.auroraLight ?? null
     uniforms.uHasAurora.value = !!clouds?.auroraLight
     uniforms.uCloudSteps.value = cloudsOn ? STEPS_CLOUDS : STEPS_HALO

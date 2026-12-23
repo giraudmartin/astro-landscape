@@ -1,3 +1,4 @@
+import { downloadPhoto } from './simulationExport'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocale } from './i18n'
 import { CaptureInput, useNpfText, type NpfResult } from './NpfInputs'
@@ -9,7 +10,7 @@ import { stackPlan, stackMask, focusPlan, type SkyFrame } from './photoPlanning'
 import { SIDEREAL_DEG_PER_S, TIMELAPSE_POSE_MAX_S, TIMELAPSE_INTERVAL_MAX_S, timelapseRuleOf500PoseS } from './timelapse'
 import type { TimelapsePlan } from './timelapse'
 
-export function TimelapsePhoto({ source, plan, index, focal, close, standalone, npf, onPoseChange, onApertureChange,
+export function TimelapsePhoto({ source, plan, focal, close, npf, onPoseChange, onApertureChange,
   crop, trails, onTrailsChange, skyFrame, onTracking, terrainDepth, onFocus, focused }: {
   terrainDepth: (u: number, v: number) => number
   focused: HTMLCanvasElement | null
@@ -21,10 +22,8 @@ export function TimelapsePhoto({ source, plan, index, focal, close, standalone, 
   skyFrame: SkyFrame
   onPoseChange: (seconds: number) => void
   onApertureChange: (aperture: number) => void
-  standalone: boolean
   source: HTMLCanvasElement | null | undefined
   plan: TimelapsePlan
-  index: number
   focal: number
   npf: NpfResult
   close: () => void
@@ -45,7 +44,7 @@ export function TimelapsePhoto({ source, plan, index, focal, close, standalone, 
   const [count, setCount] = useState(16)
   const [gap, setGap] = useState(2)
   const info = useNpfText(npf)
-  const title = t('viewfinder.tlapse.review') + (standalone ? '' : ' · ' + (index + 1))
+  const title = t('viewfinder.tlapse.review')
   const { poseS, aperture } = plan
   const fmt = (n: number) => n.toLocaleString(locale, { maximumFractionDigits: 3 })
   const duration = (s: number) => (s >= 60 ? Math.floor(s/60) + ' min ' : '') + fmt(s % 60) + ' s'
@@ -98,10 +97,7 @@ export function TimelapsePhoto({ source, plan, index, focal, close, standalone, 
 
   function download() {
     if (!source) return
-    const link = document.createElement('a')
-    link.download = 'Sphere-' + focal + 'mm-' + plan.poseS + 's-' + (index + 1) + '.png'
-    link.href = source.toDataURL('image/png')
-    link.click()
+    downloadPhoto(source, 'Sphere-Simulation-' + focal + 'mm-' + plan.poseS + 's.png')
   }
 
   return (
@@ -113,12 +109,12 @@ export function TimelapsePhoto({ source, plan, index, focal, close, standalone, 
           <strong>{plan.cameraModel || plan.megapixels + ' MP'} · {focal} mm</strong>
           <small>{source && source.width + ' × ' + source.height + ' px'}</small>
         </div>
-        {standalone && <nav>
+        <nav>
           {(['single','focus','stack'] as const).map(id => <button key={id} type="button"
             className="tl-sheet" disabled={!source} aria-pressed={tab === id} onClick={() => selectTab(id)}>
             {t(`viewfinder.tlapse.${id}`)}
           </button>)}
-        </nav>}
+        </nav>
         <div className="review-actions">
           <button type="button" className="tl-photo__action" disabled={!source} onClick={download}
             aria-label={t('viewfinder.tlapse.downloadPhoto')} title={t('viewfinder.tlapse.downloadPhoto')}>
@@ -138,8 +134,7 @@ export function TimelapsePhoto({ source, plan, index, focal, close, standalone, 
           setAperture={changeAperture}
           change={changeFocus} /> : <>
         <section>
-          <h3>{standalone ? t('viewfinder.tlapse.settingsGroup') : title}</h3>
-          {standalone ? <>
+          <h3>{t('viewfinder.tlapse.settingsGroup')}</h3>
             {tab === 'stack' && <div className="focus-options">
               <button type="button" aria-pressed={!tracked} onClick={() => onTracking(false)}>{t('viewfinder.tlapse.shortFixed')}</button>
               <button type="button" aria-pressed={tracked} onClick={() => onTracking(true)}>{t('viewfinder.tlapse.shortEq')}</button>
@@ -157,7 +152,7 @@ export function TimelapsePhoto({ source, plan, index, focal, close, standalone, 
               </>}
             </div>
             {tab === 'stack' && <small>{t('viewfinder.tlapse.effectiveGap', { gap:fmt(Math.round((interval-poseS)*1000)/1000) })}</small>}
-            {tab === 'single' && !tracked && <label className="review-trails">
+            {tab === 'single' && <label className="review-trails">
               <input type="checkbox" checked={trails} onChange={e => onTrailsChange(e.target.checked)} />
               {t('viewfinder.tlapse.trailToggle')}
             </label>}
@@ -174,7 +169,6 @@ export function TimelapsePhoto({ source, plan, index, focal, close, standalone, 
             {tab === 'single' && tracked && <button className="tl-sheet" onClick={() => onTracking(false)}>
               {t('viewfinder.tlapse.shortFixed')}</button>}
             {!stereo && <small>{t('viewfinder.tlapse.fallback')}</small>}
-          </> : <span>f/{fmt(aperture)} · {fmt(poseS)} s · ISO {plan.iso}</span>}
         </section>
           {tab === 'stack' && <>
             <section className="stack-preview">
@@ -223,8 +217,8 @@ export function TimelapsePhoto({ source, plan, index, focal, close, standalone, 
               <div className="review-list review-rules">
                 {([['rule500',limit500],['standardRule',npf.standard],['strictRule',npf.strict]] as const).map(([rule,limit]) => {
                   const seconds = Math.floor(limit * 1000) / 1000
-                  return <button type="button" key={rule} disabled={!standalone || seconds > TIMELAPSE_POSE_MAX_S || seconds < 0.001}
-                    title={standalone ? t('viewfinder.tlapse.applyPose') : undefined}
+                  return <button type="button" key={rule} disabled={seconds > TIMELAPSE_POSE_MAX_S || seconds < 0.001}
+                    title={t('viewfinder.tlapse.applyPose')}
                     aria-pressed={poseS === seconds} onClick={() => onPoseChange(seconds)}>
                     <span>{t(`viewfinder.tlapse.${rule}`)}</span><b>{fmt(seconds)} s</b>
                   </button>

@@ -3,10 +3,10 @@ import { suggestedPose } from '../npf'
 import { normalizeTimelapsePlan } from '../timelapse'
 
 describe('framing preview', () => {
-  it('keeps older plans usable and bounds ISO', () => {
-    expect(normalizeTimelapsePlan({}).iso).toBe(1600)
-    expect(normalizeTimelapsePlan({ iso: 6400 }).iso).toBe(6400)
-    expect(normalizeTimelapsePlan({ iso: -3 }).iso).toBe(25)
+  it('ignores legacy ISO values without changing exposure settings', () => {
+    const plan = normalizeTimelapsePlan({ iso: 6400, aperture: 1.8, poseS: 10 })
+    expect(plan).not.toHaveProperty('iso')
+    expect(plan).toMatchObject({ aperture: 1.8, poseS: 10 })
   })
 
   it('suggests a shutter time no longer than the strict NPF limit', () => {

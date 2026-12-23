@@ -1,5 +1,11 @@
 # À faire
 
+## Vue immersive
+
+- [ ] Permettre de placer et de déplacer des objets 3D dans la scène (personnes, arbres, etc.) pour évaluer l’échelle du paysage et la parallaxe du premier plan lors d’un timelapse sur rail.
+- [ ] Permettre l’import d’un modèle 3D personnel. Envisager un fichier GLB autonome, statique, avec textures intégrées et échelle en mètres. Définir les limites de poids, de triangles et de résolution des textures après des essais sur mobile et ordinateur. Vérifier le fichier à l’import et expliquer comment corriger les éventuels dépassements.
+- [ ] Proposer un bouton « Copier le prompt » pour créer un objet avec une IA 3D. Inclure la description de l’objet, ses dimensions réelles, sa base au niveau du sol et les contraintes de l’importateur. Générer le prompt à partir des mêmes limites que celles utilisées pour valider le fichier.
+
 - [ ] **Pluies d’étoiles filantes** — Inclure les traînées sans l’icône du radiant dans les exports photo et panorama. Affiner la cadence avec la Lune, la pollution lumineuse et les profils d’activité observés.
 
 ## Bâtiments 3D

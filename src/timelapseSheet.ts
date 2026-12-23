@@ -44,7 +44,7 @@ export function timelapseSheet(
     '',
     camera.focalMm + ' mm · ' + camera.sensor + ' · ' + t('common.' + camera.orientation) +
       ' · ' + t('viewfinder.tlapse.roll') + ' ' + camera.frameRollDeg + '°',
-    (plan.cameraModel ? plan.cameraModel + ' · ' : '') + plan.megapixels + ' MP · f/' + plan.aperture + ' · ISO ' + plan.iso,
+    (plan.cameraModel ? plan.cameraModel + ' · ' : '') + plan.megapixels + ' MP · f/' + plan.aperture,
     t('viewfinder.tlapse.height') + ' ' + site.eyeHeightM.toFixed(2) + ' m',
     timelapseSupportLabel(plan.support),
     t('viewfinder.tlapse.start') + '   ' + aim(motion?.start ?? site),
@@ -53,7 +53,8 @@ export function timelapseSheet(
     lines.push(t('viewfinder.tlapse.end') + '   ' + aim(motion.end))
     if (motion.railCm) {
       lines.push(t('viewfinder.tlapse.rail') + '   ' + motion.railCm + ' cm · ' +
-        t('viewfinder.tlapse.az') + ' ' + motion.railAz + '°')
+        t('viewfinder.tlapse.az') + ' ' + motion.railAz + '° · ' + t('viewfinder.tlapse.railRise') + ' ' +
+        ((motion.railRiseCm ?? 0) > 0 ? '+' : '') + (motion.railRiseCm ?? 0) + ' cm')
     }
     lines.push(t('viewfinder.tlapse.steps', {
       pan: (timelapsePanDeg(motion) / (count - 1)).toFixed(4),

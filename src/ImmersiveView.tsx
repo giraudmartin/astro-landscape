@@ -46,7 +46,6 @@ import {
   SENSOR_CROP_FACTOR,
   STAGE_VFOV_DEFAULT_DEG,
   verticalFovDegFromFocalMm,
-  viewfinderFrameSizeForProjection,
   type SensorFormat,
   type ViewfinderFrameMode,
   type ViewfinderOrientation,
@@ -185,7 +184,6 @@ import { TimelapsePreviewHud } from './TimelapsePreviewHud'
 import { TimelapsePhoto } from './TimelapsePhoto'
 import { PhotoShutter } from './PhotoShutter'
 import { createSkyFocusOverlay, updateTerrainFocus, type FocusPass } from './terrainFocus'
-import { landscapeEyeRay } from './landscapeTarget'
 import { npfLimits } from './npf'
 import { useTimelapsePreview } from './useTimelapsePreview'
 import {
@@ -696,7 +694,6 @@ export function ImmersiveView({
   type PhotoLens = Pick<FramingViewSnapshot, 'sensorFormat' | 'focalMm' | 'orientation'> & {
     focus?: FocusPass | null
     frame?: { yaw: number; pitch: number; roll: number; trail: number }
-    crop?: { w: number; h: number; angle: number }
   }
   const savedImmersive = useMemo(() => loadAppSettings().immersive, [])
   const [singlePhoto, setSinglePhoto] = useState<{ yaw: number; pitch: number; roll: number } | null>(null)
@@ -1776,12 +1773,6 @@ export function ImmersiveView({
   }, [timelapsePreviewActive, previewRenderRollDeg])
 
   const timelapsePhase = timelapsePreview.status.phase
-  const reviewAngle = (singlePhoto?.roll ?? frameRollDeg) * Math.PI / 180
-  const { frameW, frameH } = viewfinderFrameSizeForProjection(
-    size.w, size.h, stageVfovDeg, optical.v, orientation, 'stereographic')
-  const fits = !framesLocked && size.w > 0 && size.h > 0 &&
-    Math.abs(frameW * Math.cos(reviewAngle)) + Math.abs(frameH * Math.sin(reviewAngle)) <= size.w + 0.01 &&
-    Math.abs(frameH * Math.cos(reviewAngle)) + Math.abs(frameW * Math.sin(reviewAngle)) <= size.h + 0.01
   useLayoutEffect(() => {
     if (!singlePhoto) return
     return () => {
@@ -1805,7 +1796,7 @@ export function ImmersiveView({
       photoRequest.current = { focalMm, sensorFormat, orientation, focus:focusPass, frame: {
         ...singlePhoto, roll: timelapseCameraRollFromFrameDeg(singlePhoto.roll),
         trail: reviewTrail,
-      }, crop: fits ? { w: frameW / size.w, h: frameH / size.h, angle: reviewAngle } : undefined }
+      } }
       wakeRenderLoopRef.current()
       return () => { photoRequest.current = null }
     }
@@ -1818,7 +1809,7 @@ export function ImmersiveView({
     photoRequest.current = { focalMm, sensorFormat, orientation }
     wakeRenderLoopRef.current()
     return () => { photoRequest.current = null }
-  }, [active, singlePhoto, focusPass, reviewTrail, fits, frameW, frameH, size.w, size.h, reviewAngle,
+  }, [active, singlePhoto, focusPass, reviewTrail,
     photoOpen, timelapsePreviewActive,
     focalMm, sensorFormat, orientation, timelapsePreview.status.shotIndex])
   useEffect(() => {
@@ -4669,14 +4660,6 @@ export function ImmersiveView({
         }
       }
 
-      // Copy the same projected WebGL pass that feeds the viewfinder, before
-      // the browser composites the frame, controls and other DOM overlays.
-      const copy = photoRequest.current?.crop
-      const hidden = copy ? [framingMarker.root, nightSky.vectors.figures, nightSky.vectors.grid,
-        ...nightSky.horizonLines, ...skyBodies.paths].filter(item => item.visible) : []
-      hidden.forEach(item => { item.visible = false })
-      if (copy) nightSky.vectors.setStarTrailArcRad(photoRequest.current?.frame?.trail ?? 0, renderer.domElement.height)
-      // The clean capture is kept separately for export.
       const pass = photoRequest.current?.focus
       if (pass) skyFocusOverlay.show(pass)
       if (pass) for (const mat of landscapeMats) updateTerrainFocus(mat, pass)
@@ -4764,44 +4747,24 @@ export function ImmersiveView({
           const crop = SENSOR_CROP_FACTOR[lens.sensorFormat]
           const halfW = Math.tan(horizontalFovDegFromFocalMm(lens.focalMm, lens.orientation, crop)*rad/2)
           const halfH = Math.tan(verticalFovDegFromFocalMm(lens.focalMm, lens.orientation, crop)*rad/2)
-          const fov = stageFov
           const eye = lock.camera.position
           const ground = groundYAt
-          // Invert the exact crop/roll used by drawImage or the rectilinear shot.
           terrainDepth.current = (u,v) => {
             if (!ground) return 0
             const x = 2*u-1, y = 1-2*v
-            let dir
-            if (copy) {
-              const cos = Math.cos(copy.angle), sin = Math.sin(copy.angle)
-              const aspect = lock.camera.aspect
-              dir = landscapeEyeRay(x*copy.w*cos+y*copy.h*sin/aspect,
-                y*copy.h*cos-x*copy.w*sin*aspect, fov, aspect)?.applyQuaternion(lock.camera.quaternion)
-            } else dir = new THREE.Vector3(x*halfW,y*halfH,-1).normalize().applyEuler(rotation)
-            const hit = dir && pickLandscape(eye, dir, ground, FAR_TERRAIN_RADIUS_M)
+            const dir = new THREE.Vector3(x*halfW,y*halfH,-1).normalize().applyEuler(rotation)
+            const hit = pickLandscape(eye, dir, ground, FAR_TERRAIN_RADIUS_M)
             return hit ? hit.sub(eye).dot(axis) : 0
           }
         }
         try {
-          if (copy) {
-            const screen = renderer.domElement
-            const canvas = document.createElement('canvas')
-            canvas.width = Math.max(1, Math.round(copy.w * screen.width))
-            canvas.height = Math.max(1, Math.round(copy.h * screen.height))
-            const ctx = canvas.getContext('2d')!
-            ctx.translate(canvas.width / 2, canvas.height / 2)
-            ctx.rotate(-copy.angle)
-            ctx.drawImage(screen, -screen.width / 2, -screen.height / 2)
-            publish(canvas)
-          } else publish(renderThumbRef.current?.(lens) ?? null)
+          publish(renderThumbRef.current?.(lens) ?? null)
         } catch (error) {
           console.error('Timelapse photo capture failed', error)
           publish(null)
         } finally {
           skyFocusOverlay.mesh.visible = false
           if (pass) for (const mat of landscapeMats) updateTerrainFocus(mat, null)
-          hidden.forEach(item => { item.visible = true })
-          if (copy) nightSky.vectors.setStarTrailArcRad(starTrailArcRadRef.current, renderer.domElement.height)
         }
         invalidate()
       }
@@ -6303,8 +6266,7 @@ export function ImmersiveView({
           terrainDepth={(u,v) => terrainDepth.current(u,v)}
           focused={focusedPhoto} onFocus={setFocusPass} onTracking={setPhotoTracked}
           skyFrame={{ lat: observerLat, yaw: singlePhoto?.yaw ?? yawDeg, pitch: singlePhoto?.pitch ?? pitchDeg,
-            roll: singlePhoto?.roll ?? savedFrameRollRef.current, stereo: !!singlePhoto && fits,
-            vfov: singlePhoto && fits ? 720 / Math.PI * Math.atan(frameH / size.h * Math.tan(stageVfovDeg * Math.PI / 720)) : optical.v }}
+            roll: singlePhoto?.roll ?? savedFrameRollRef.current, stereo: false, vfov: optical.v }}
           npf={npfLimits(reviewPlan, {
             lat: observerLat, crop: cropFactor, orientation, focalMm,
             frameRollDeg: singlePhoto?.roll ?? savedFrameRollRef.current,

@@ -1,7 +1,7 @@
 import { adjacentRange, rowOffset } from './panoRows'
 import { compositionGrids, gridCount, type ShotGrid } from './panoComposition'
 import {
-  cameraBasis, dot, lookDirection, normalize, opticalOverlapTanPoly, isFinitePt,
+  cameraBasis, scaleAdd, dot, lookDirection, normalize, opticalOverlapTanPoly, isFinitePt,
   clipPolygonToRect, lockLocalVec, lockLocalDir, opticalFrustumEdgeDirs,
   type Vec3, type TanPt, type Pt2, type LockedPanoTile, type LockedPanoOverlap,
 } from './panoOptics'
@@ -58,10 +58,7 @@ type PhotoFrameOverlayProps = {
   opticalHfovDeg?: number
   panorama?: PanoramaPlan | null
   worldLock?: FrameWorldLock | null
-  /**
-   * Screen-space roll (deg) for the unlocked follow frame — used by
-   * equatorial timelapse « Cadre seul » mode. Positive = CCW.
-   */
+  /** Sensor rotation in degrees, clockwise on screen. */
   frameRollDeg?: number
   /** Timelapse preview: hide FOV composition guides while the playback bar is up. */
   hideGrid?: boolean
@@ -154,23 +151,6 @@ function clipEyeNear(poly: EyePt[], minZ = nearClipMinZForStage()): EyePt[] {
   return out
 }
 
-/**
- * Project a direction polygon with near-plane clip (used by the single locked
- * optical frame).
- */
-function projectEyePolyToScreen(
-  dirs: Vec3[],
-  look: { forward: Vec3; right: Vec3; up: Vec3 },
-  stageW: number,
-  stageH: number,
-  stageVfovDeg: number,
-): Pt2[] {
-  const poly = clipEyeNear(dirs.map((d) => dirToEye(d, look)))
-  return poly
-    .map((p) => eyeToScreen(p, stageW, stageH, stageVfovDeg))
-    .filter((p): p is Pt2 => p != null)
-}
-
 /** Soft stage pad (±25 %) keeps SVG/mask stable for edge tiles. */
 function softClipToStage(poly: Pt2[], stageW: number, stageH: number): Pt2[] {
   const mx = stageW * 0.25
@@ -202,91 +182,15 @@ function projectLockTanPoint(
   )
 }
 
-/** Project a lock-local tan-space rectangle (TL→TR→BR→BL). */
-function projectLockTanRect(
-  bases: LockLookBases,
-  left: number,
-  right: number,
-  top: number,
-  bottom: number,
-): Pt2[] {
-  const samples = 8
-  const dirs: Vec3[] = []
-  const edge = (x0: number, y0: number, x1: number, y1: number) => {
-    for (let i = 0; i < samples; i += 1) {
-      const t = i / samples
-      const dir = lockLocalDir(
-        bases.lock,
-        x0 + (x1 - x0) * t,
-        y0 + (y1 - y0) * t,
-      )
-      if (dir) dirs.push(dir)
-    }
-  }
-  edge(left, top, right, top)
-  edge(right, top, right, bottom)
-  edge(right, bottom, left, bottom)
-  edge(left, bottom, left, top)
-  return projectEyePolyToScreen(
-    dirs,
-    bases.look,
-    bases.stageW,
-    bases.stageH,
-    bases.stageVfovDeg,
-  )
-}
-
-/**
- * Project the locked optical rectangle (fixed angular FOV on the landscape)
- * into the current view — including perspective deformation. Edges that cross
- * behind the camera are near-plane clipped so the frame can pass behind
- * without being deleted.
- */
-function projectLockedOpticalQuad(input: {
-  stageW: number
-  stageH: number
-  stageVfovDeg: number
-  opticalVfovDeg: number
-  opticalHfovDeg: number
-  lockYawDeg: number
-  lockPitchDeg: number
-  lookYawDeg: number
-  lookPitchDeg: number
-}): {
-  polygon: Pt2[]
-  center: Pt2 | null
-  midTop: Pt2 | null
-  midBottom: Pt2 | null
-  midLeft: Pt2 | null
-  midRight: Pt2 | null
-} {
-  const bases: LockLookBases = {
-    lock: cameraBasis(input.lockYawDeg, input.lockPitchDeg),
-    look: cameraBasis(input.lookYawDeg, input.lookPitchDeg),
-    stageW: input.stageW,
-    stageH: input.stageH,
-    stageVfovDeg: input.stageVfovDeg,
-  }
-  const tanHalfV = Math.tan(
-    ((Math.max(input.opticalVfovDeg, 0.5) / 2) * Math.PI) / 180,
-  )
-  const tanHalfH = Math.tan(
-    ((Math.max(input.opticalHfovDeg, 0.5) / 2) * Math.PI) / 180,
-  )
-
+function sensorBasis(yaw: number, pitch: number, roll: number) {
+  const basis = cameraBasis(yaw, pitch)
+  if (!roll || !Number.isFinite(roll)) return basis
+  const angle = roll * Math.PI / 180
+  const c = Math.cos(angle), s = Math.sin(angle)
   return {
-    polygon: projectLockTanRect(
-      bases,
-      -tanHalfH,
-      tanHalfH,
-      tanHalfV,
-      -tanHalfV,
-    ),
-    center: projectLockTanPoint(bases, 0, 0),
-    midTop: projectLockTanPoint(bases, 0, tanHalfV),
-    midBottom: projectLockTanPoint(bases, 0, -tanHalfV),
-    midLeft: projectLockTanPoint(bases, -tanHalfH, 0),
-    midRight: projectLockTanPoint(bases, tanHalfH, 0),
+    forward: basis.forward,
+    right: scaleAdd(basis.right, c, basis.up, -s),
+    up: scaleAdd(basis.right, s, basis.up, c),
   }
 }
 
@@ -703,25 +607,23 @@ function projectOpticalOverlapMesh(
  * Keep cells small + edge-sampled so the fill tracks the white stroke curves.
  */
 function projectOpticalFrustumMesh(
-  shotYawDeg: number,
-  shotPitchDeg: number,
+  shot: LockLookBases['lock'],
   tanHalfH: number,
   tanHalfV: number,
   look: { forward: Vec3; right: Vec3; up: Vec3 },
   stageW: number,
   stageH: number,
   stageVfovDeg: number,
-  div = PANO_MESH_DIV,
+  edgeSamplesPerSide = PANO_EDGE_SAMPLES,
 ): Pt2[][] {
-  const shot = cameraBasis(shotYawDeg, shotPitchDeg)
   const projection = getStageProjection()
   const radius = Math.atan(Math.hypot(tanHalfH, tanHalfV))
   // Perspective maps each sensor edge to a line. In stereo a sampled outline
   // is sufficient away from the antipode, where the outline would wrap.
   if (projection === 'rectilinear' || (projection === 'stereographic' &&
     dot(shot.forward, look.forward) > -Math.cos(radius + Math.PI / 6))) {
-    const dirs = opticalFrustumEdgeDirs(shotYawDeg, shotPitchDeg, tanHalfH,
-      tanHalfV, projection === 'rectilinear' ? 1 : PANO_EDGE_SAMPLES)
+    const dirs = opticalCellDirs(shot, -tanHalfH, tanHalfH, -tanHalfV, tanHalfV,
+      projection === 'rectilinear' ? 1 : edgeSamplesPerSide)
     const outline = projectDirsToScreenPoly(dirs, look, stageW, stageH, stageVfovDeg)
     const clipped = softClipToStage(outline, stageW, stageH)
     return clipped.length >= 3 ? [clipped] : []
@@ -729,8 +631,8 @@ function projectOpticalFrustumMesh(
   // Denser under stereo: coarse quads = visible green triangle fans at zenith.
   const meshDiv =
     getStageProjection() === 'stereographic'
-      ? Math.max(div, 14)
-      : Math.max(div, 10)
+      ? Math.max(PANO_MESH_DIV, 14)
+      : Math.max(PANO_MESH_DIV, 10)
   const edgeSamples =
     getStageProjection() === 'stereographic'
       ? Math.max(PANO_MESH_EDGE_SAMPLES, 8)
@@ -1058,9 +960,9 @@ function projectLockedPanorama(input: {
         input.stageVfovDeg,
       )
 
+      const shot = cameraBasis(cyaw, cpitch)
       const cells = projectOpticalFrustumMesh(
-        cyaw,
-        cpitch,
+        shot,
         tanHalfH,
         tanHalfV,
         look,
@@ -1097,7 +999,6 @@ function projectLockedPanorama(input: {
               input.stageVfovDeg,
             )
 
-      const shot = cameraBasis(cyaw, cpitch)
       const badgeDir =
         lockLocalDir(shot, -tanHalfH * 0.72, tanHalfV * 0.72) ?? aim
       const badge =
@@ -1216,7 +1117,7 @@ function projectUvLine(
   return pts
 }
 
-function lockedCompositionGuidePolylines(input: {
+function projectedCompositionGuidePolylines(input: {
   mode: CompositionGuideMode
   orientation: ViewfinderOrientation
   bases: LockLookBases
@@ -1484,20 +1385,25 @@ export function PhotoFrameOverlay({
     )
   }
 
-  const lockedProj =
-    canProjectAngles && locked && !panoOn
-      ? projectLockedOpticalQuad({
-          stageW,
-          stageH,
-          stageVfovDeg,
-          opticalVfovDeg,
-          opticalHfovDeg: derivedHfov,
-          lockYawDeg: worldLock.lockYawDeg,
-          lockPitchDeg: worldLock.lockPitchDeg,
-          lookYawDeg: worldLock.lookYawDeg,
-          lookPitchDeg: worldLock.lookPitchDeg,
-        })
-      : null
+  // Only the aim changes on lock. Project the same sensor rays in both modes.
+  const photoBases: LockLookBases | null = canProjectAngles && !panoOn
+    ? {
+        lock: sensorBasis(framingYawDeg, framingPitchDeg, frameRollDeg),
+        look: cameraBasis(worldLock.lookYawDeg, worldLock.lookPitchDeg),
+        stageW, stageH, stageVfovDeg,
+      }
+    : null
+  const tanHalfH = Math.tan((derivedHfov ?? 0) * Math.PI / 360)
+  const tanHalfV = Math.tan((opticalVfovDeg ?? 0) * Math.PI / 360)
+  // The antipode can lie inside the sensor. A closed SVG outline would then
+  // fill the complement of the shot. Use the same split fill as panorama tiles.
+  const photoCells = photoBases ? projectOpticalFrustumMesh(
+    photoBases.lock, tanHalfH, tanHalfV, photoBases.look, stageW, stageH, photoBases.stageVfovDeg, 32,
+  ) : []
+  const photoStrokes = photoBases ? projectBoundaryStrokes(
+    opticalCellDirs(photoBases.lock, -tanHalfH, tanHalfH, -tanHalfV, tanHalfV, 32),
+    photoBases.look, stageW, stageH, photoBases.stageVfovDeg,
+  ) : []
 
   const projectedPano =
     canProjectAngles && panoOn
@@ -1524,29 +1430,25 @@ export function PhotoFrameOverlay({
         })
       : null
 
-  const lockedPoly =
-    lockedProj && lockedProj.polygon.length >= 3
-      ? lockedProj.polygon
-      : null
   // Keep every tile that still has at least one mesh cell — never drop half-in FOV.
   const panoTiles = (projectedPano?.tiles ?? []).filter(
     (t) => t.cells.length > 0 || t.strokes.length > 0,
   )
   const panoOverlaps = projectedPano?.overlaps ?? []
 
-  const showLockedFrame = !panoOn && lockedPoly != null
+  const showProjectedFrame = photoBases !== null
   const showProjectedPano = panoOn && canProjectAngles
-  const showFollowFrame = !panoOn && !locked
+  const showFallbackFrame = !panoOn && !locked && !photoBases
   // Soft outside matte for Photo / Pano — keep it very light so a wide stage
   // (stage FOV ≫ optical) still reads as landscape, not a black letterbox.
-  const showDim = showProjectedPano || locked || showFollowFrame
+  const showDim = showProjectedPano || !panoOn
 
   const left = (stageW - frameW) / 2
   const top = (stageH - frameH) / 2
   const frameCx = left + frameW / 2
   const frameCy = top + frameH / 2
   const followRoll =
-    showFollowFrame && Number.isFinite(frameRollDeg) && frameRollDeg !== 0
+    showFallbackFrame && Number.isFinite(frameRollDeg) && frameRollDeg !== 0
       ? frameRollDeg
       : 0
   const followRollTransform =
@@ -1560,31 +1462,17 @@ export function PhotoFrameOverlay({
 
   const badgeR = Math.max(5, Math.min(frameW, frameH) * 0.018)
 
-  const quadPoints = lockedPoly ? pointsToSvg(lockedPoly) : ''
+  // A single compound path avoids antialiasing seams between adjacent cells.
+  const photoMask = photoCells.map(cell => `M${pointsToSvg(cell)}Z`).join('')
   const dimAlpha = Math.min(1, Math.max(0, outsideDimOpacity))
   const showGuides =
-    !hideGrid && compositionGuide !== 'off' && (showFollowFrame || showLockedFrame)
+    !hideGrid && compositionGuide !== 'off' && (showFallbackFrame || showProjectedFrame)
 
-  const lockedGuidePolys =
-    showGuides && showLockedFrame && canProjectAngles && locked
-      ? lockedCompositionGuidePolylines({
-          mode: compositionGuide,
-          orientation,
-          bases: {
-            lock: cameraBasis(worldLock!.lockYawDeg, worldLock!.lockPitchDeg),
-            look: cameraBasis(worldLock!.lookYawDeg, worldLock!.lookPitchDeg),
-            stageW,
-            stageH,
-            stageVfovDeg: stageVfovDeg!,
-          },
-          tanHalfH: Math.tan(
-            ((Math.max(derivedHfov!, 0.5) / 2) * Math.PI) / 180,
-          ),
-          tanHalfV: Math.tan(
-            ((Math.max(opticalVfovDeg!, 0.5) / 2) * Math.PI) / 180,
-          ),
-        })
-      : []
+  const guidePolys = showGuides && photoBases
+    ? projectedCompositionGuidePolylines({
+        mode: compositionGuide, orientation, bases: photoBases, tanHalfH, tanHalfV,
+      })
+    : []
 
   return (
     <div className="photo-frame">
@@ -1609,9 +1497,9 @@ export function PhotoFrameOverlay({
                       />
                     )),
                   )
-                : showLockedFrame ? (
-                    <polygon points={quadPoints} fill="black" />
-                  ) : showFollowFrame ? (
+                : showProjectedFrame ? (
+                    <path d={photoMask} fill="black" />
+                  ) : showFallbackFrame ? (
                     <g transform={followRollTransform}>
                       <rect
                         x={left}
@@ -1703,16 +1591,19 @@ export function PhotoFrameOverlay({
             })
           : null}
 
-        {showLockedFrame ? (
+        {showProjectedFrame ? (
           <>
-            <polygon
-              points={quadPoints}
-              fill="none"
-              stroke={accentRgba(0.98)}
-              strokeWidth={2.5}
-              strokeLinejoin="round"
-            />
-            {lockedGuidePolys.map((pts, i) => (
+            {photoStrokes.map((stroke, i) => (
+              <polyline
+                key={i}
+                points={pointsToSvg(stroke)}
+                fill="none"
+                stroke={accentRgba(0.98)}
+                strokeWidth={2.5}
+                strokeLinejoin="round"
+              />
+            ))}
+            {guidePolys.map((pts, i) => (
               <polyline
                 key={`guide-${i}`}
                 points={pointsToSvg(pts)}
@@ -1726,7 +1617,7 @@ export function PhotoFrameOverlay({
           </>
         ) : null}
 
-        {showFollowFrame ? (
+        {showFallbackFrame ? (
           <g transform={followRollTransform}>
             <rect
               x={left}
@@ -1742,7 +1633,7 @@ export function PhotoFrameOverlay({
         ) : null}
       </svg>
 
-      {showGuides && showFollowFrame ? (
+      {showGuides && showFallbackFrame ? (
         <div
           className="photo-frame__guide"
           style={{

@@ -1315,7 +1315,7 @@ export const en = {
       infinity: '∞ Stars', focusAt: 'Focus sequence',
       focusHelp: 'Approximate distances to check on site · circle of confusion',
       focusLimit: 'Foreground too close for this estimate. Check minimum lens focus distance.',
-      fallback: 'Locked or cropped frame · rectilinear projection',
+      fallback: 'Rectilinear projection',
       gesture: 'Scroll or pinch to zoom · double-click to fit · click to hide controls',
       poses: 'Frames', spacing: 'Interval (s)',
       fitPhoto: 'Fit',

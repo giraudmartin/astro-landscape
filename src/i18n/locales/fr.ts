@@ -1325,7 +1325,7 @@ export const fr = {
       infinity: '∞ Étoiles', focusAt: 'Séquence de mise au point',
       focusHelp: 'Distances indicatives à vérifier sur place · cercle de confusion',
       focusLimit: 'Premier plan trop proche pour ce calcul. Vérifier la distance minimale de l’objectif.',
-      fallback: 'Cadre verrouillé ou hors écran · projection rectilinéaire',
+      fallback: 'Projection rectilinéaire',
       gesture: 'Molette ou pincement pour zoomer · double-clic pour ajuster · clic pour masquer les commandes',
       poses: 'Vues', spacing: 'Intervalle (s)',
       fitPhoto: 'Ajuster',

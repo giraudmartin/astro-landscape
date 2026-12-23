@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { InfoIcon } from './psIcons'
 import {
   civilClockFromUtc,
   civilDateFromUtc,
@@ -895,7 +896,7 @@ function StormCurve({kp,start,span,width}:{kp:number;start:number;span:number;wi
         e.stopPropagation()
         if (e.key==='Escape') setShowInfo(false)
       }}>
-      {t('timeline.simulatedAurora')} <span aria-hidden="true">ⓘ</span>
+      {t('timeline.simulatedAurora')} <InfoIcon size={12} />
     </button>
     <span id={infoId} className="timeline-storm__note" hidden={!showInfo}>
       {t('timeline.simulatedAuroraHelp')}

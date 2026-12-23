@@ -1164,7 +1164,6 @@ html.map-dock-large .moon-timeline-dock__collapsed {
   color: inherit;
   font: inherit;
 }
-.timeline-storm__info span { font-size: 14px }
 .timeline-storm__info:focus-visible { outline-offset: -2px }
 .timeline-storm__note {
   position: absolute;

@@ -173,7 +173,9 @@ const LIGHT_POLLUTION_GLSL = /* glsl */ `
     float hh = max(h, 7.0);
     float elevFall = exp(-elevDeg / hh);
     elevFall *= 1.0 - smoothstep(h * 1.2, h * 3.4, elevDeg);
-    float limb = smoothstep(0.0, 0.08, elevN) * pow(clamp(1.0 - elevN, 0.0, 1.0), 0.95);
+    // Keep some scattered city light in the lowest few degrees of haze.
+    float limb = mix(0.18, 1.0, smoothstep(0.0, 0.08, elevN))
+      * (1.0 - below) * pow(clamp(1.0 - elevN, 0.0, 1.0), 0.95);
 
     float glow = dir * elevFall * limb;
     float wash = uLpMean * 0.12 * elevFall * limb * mix(0.3, 0.85, lpClass);
@@ -546,8 +548,11 @@ export function createAstroSkyDome(): AstroSkyDome {
 
         // A faint nocturnal haze follows the sea limb and fades out by 10°.
         float haze = nightAg * (1.0 - smoothstep(0.0, sin(radians(10.0)), aboveHor));
-        mapped += vec3(0.045, 0.052, 0.065) * haze;
         mapped = mix(mapped, mix(mapped, distant, 0.92), below);
+        // A denser layer at grazing angles bridges the sky and distant water.
+        float lowMist = exp(-aboveHor * 28.0);
+        mapped += (vec3(0.045, 0.052, 0.065) + vec3(0.065, 0.083, 0.10) * lowMist)
+          * haze * (1.0 - below);
         // Partial amount: darken Rayleigh so additive stars read through.
         if (below < 0.5) {
           mapped *= atmo;

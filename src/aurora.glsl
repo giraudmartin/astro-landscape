@@ -91,5 +91,7 @@ vec3 curtains(vec3 ray){
   }
   float airMass=1./(.035+ray.y)-1.;
   float transmission=exp(-.105*max(0.,airMass))/max(1.,.64+.92*ray.y);
-  return sum*(forecast ? .19 : .12+.09*k)*smoothstep(0.,.055,ray.y)*transmission;
+  // Retain a little diffuse colour after extinction close to the horizon.
+  float limb=mix(.32,1.,smoothstep(0.,.055,ray.y));
+  return sum*(forecast ? .19 : .12+.09*k)*limb*transmission;
 }

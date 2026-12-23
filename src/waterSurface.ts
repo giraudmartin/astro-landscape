@@ -92,7 +92,7 @@ uniform vec4 wParams, wFlags;
 uniform vec2 wWind, wSize, wFlow;
 uniform float wBase, wTime, wSeaMesh, wOcean;
 uniform float wType, wWet, wShelter;
-uniform float wMoonlight, wPlane, wCapture;
+uniform float wMoonlight, wPlane, wCapture, wAtmosphere;
 varying vec3 wPoint;
 uniform mat3 wMirrorRotation;
 uniform vec2 wMirrorProjection;
@@ -214,7 +214,12 @@ vec3 water(vec3 base) {
   vec3 tint=sea?vec3(.007,.045,.077):river?vec3(.037,.068,.052):vec3(.009,.072,.088);
   vec3 body=tint*(.018+day+.09*wMoonlight);
   f*=lake ? (1.-.46*chop)*(bay ? .74+.26*wShelter : 1.) : .55;
-  return mix(base,body*(1.-f)+wParams.w*(f*sky+light),weight);
+  vec3 water=body*(1.-f)+wParams.w*(f*sky+light);
+  // Linear light. Leave nearby ripples and steep downward views clear.
+  float mist=wAtmosphere*smoothstep(.17,.31,-wSun.y)
+    *smoothstep(25.,220.,dist)*(1.-smoothstep(0.,.10,abs(v.y)));
+  water+=vec3(.003,.005,.008)*mist;
+  return mix(base,water,weight);
 }
 `
 
@@ -249,7 +254,7 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
     wMirrorRotation:{value:new T.Matrix3()},wMirrorProjection:{value:new T.Vector2()},
     hydroMap:{value:null as T.Texture|null}, hydroBounds:{value:new T.Vector3()},
     wSun:{value:new T.Vector3()}, wMoon:{value:new T.Vector3()}, wMoonlight:{value:0},
-    wParams:{value:new T.Vector4()},wFlags:{value:new T.Vector4()},
+    wParams:{value:new T.Vector4()},wFlags:{value:new T.Vector4()},wAtmosphere:{value:0},
     wWind:{value:new T.Vector2()},wSize:{value:new T.Vector2()},
     wBase:{value:0},wFlow:{value:new T.Vector2()},wTime:{value:0},wOcean:{value:0},
     wType:{value:0},wWet:{value:0},wShelter:{value:0},
@@ -277,7 +282,7 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
   return {
     frame(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.PerspectiveCamera,
       origin:{lat:number;lon:number},active:LocalTerrainHandle|null|undefined,
-      sun:T.Vector3,moon:T.Vector3,strength:number,direct:boolean,
+      sun:T.Vector3,moon:T.Vector3,strength:number,direct:boolean,atmosphere:number,
       sky:T.Object3D[],marker:T.Object3D,overlay:(cam:T.PerspectiveCamera)=>void,
       localField:LocalHaloField|null,tuning:LocalHaloTuning,ground:LocalHaloTerrainFrame,
       settings:WaterSettings, clouds:LocalHaloCloudFrame|null, width?:number, height?:number) {
@@ -394,6 +399,7 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
       u.wWind.value.set(Math.sin(a),-Math.cos(a))
       u.wParams.value.set(phase,roughness/100,.001+speed*.003,reflection/100)
       u.wFlags.value.set(variant,Number(controls?.lines??false),+raw,0)
+      u.wAtmosphere.value=atmosphere
       u.wSun.value.copy(sun);u.wMoon.value.copy(moon);u.wMoonlight.value=strength
       if(variant>=2&&direct&&!raw){
         const size=width && height ? u.wSize.value.set(width,height) : renderer.getDrawingBufferSize(u.wSize.value)

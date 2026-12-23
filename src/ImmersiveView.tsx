@@ -4306,7 +4306,7 @@ export function ImmersiveView({
         }).catch(() => { if (!disposed) setWaterStatus('unavailable') })
       }
       return water?.frame(renderer, scene, view, origin, activeTerrain,
-        latestSunDir, cloudMoonDirection, cloudMoonStrength, direct,
+        latestSunDir, cloudMoonDirection, cloudMoonStrength, direct, sky.material.uniforms.uAtmosphere.value,
         [sky.mesh, sky.zodiacalMesh, aurora.mesh, nightSky.root], framingMarker.root,
         cam => renderImmersiveLightPollution(sky, renderer, cam),
         localHaloField, localHaloTuning(), localHaloTerrainFrame(), waterRef.current, clouds, width, height)

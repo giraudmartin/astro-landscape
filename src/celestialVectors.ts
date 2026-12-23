@@ -19,6 +19,8 @@ import {
   clampStarBrightness,
   clampStarGlow,
   moonStarBackground,
+  DARK_SKY_CUTOFF,
+  TWILIGHT_FADE,
   STAR_GLOW_DEFAULT,
   previewStarCutoff,
   STAR_WIDE_FADE,
@@ -138,6 +140,10 @@ export const MOON_CONTRAST_GLSL = /* glsl */ `
 // in uMagLimit. Only the excess glow in this direction needs a second cut.
 export const STAR_REVEAL_GLSL = /* glsl */ `
   uniform float uPreviewCutoff;
+  uniform float uTwilightCutoff;
+  float twilightGain(float magnitude) {
+    return smoothstep(0.0, ${TWILIGHT_FADE}, uTwilightCutoff - magnitude);
+  }
   uniform sampler2D uStarProfile;
   uniform vec2 uStarPollution; // absolute peak × slider, mean of normalized ring
   uniform vec4 uMoonGlare; // local direction and excess light relative to the diffuse sky
@@ -169,7 +175,7 @@ export const STAR_REVEAL_GLSL = /* glsl */ `
     }
     float visibility = 1.0 - smoothstep(limit - 0.25, limit + 0.7, magnitude);
     float wideFade = smoothstep(uPreviewCutoff - ${STAR_WIDE_FADE}, uPreviewCutoff, magnitude);
-    return visibility * (1.0 - wideFade);
+    return visibility * (1.0 - wideFade) * twilightGain(magnitude);
   }
 `
 
@@ -322,7 +328,7 @@ const STAR_ENERGY_GLSL = /* glsl */ `
 `
 
 export const STAR_FRAGMENT_GLSL = /* glsl */ `
-        if (vBrightness < 0.03) discard;
+        if (vBrightness <= 0.0) discard;
         vec2 p = gl_PointCoord * 2.0 - 1.0;
         float r2 = dot(p, p);
         if (r2 > 1.0) discard;
@@ -496,7 +502,7 @@ function createHygStarPoints(
         }
         vColor = aColor;
         vBrightness = aBrightness * reveal * moonContrast(0.18 + 0.35 * smoothstep(0.0, 6.0, aMag));
-        if (vBrightness < 0.03) {
+        if (vBrightness <= 0.0) {
           vStelRay = vec3(0.0, 0.0, -1.0);
           vStelSt = vec2(0.0);
           vStelBad = 1.0;
@@ -516,6 +522,7 @@ function createHygStarPoints(
         gl_PointSize = diameter;
         if (uEclipseSky > 0.0) vHalo *= reveal;
         else if (uEyeCore < 0.5) vHalo *= transmission;
+        vHalo *= twilightGain(aMag);
         vPointWeight = 1.0 - trailWeight();
       }
     `,
@@ -674,7 +681,7 @@ function createHygStarTrails(
         vColor = aColor;
         vBrightness = aBrightness * reveal * moonContrast(0.18 + 0.35 * smoothstep(0.0, 6.0, aMag));
         float weight = trailWeight();
-        if (vBrightness < 0.03 || weight == 0.0 || uTrailArcRad < 1.0e-5) {
+        if (vBrightness <= 0.0 || weight == 0.0 || uTrailArcRad < 1.0e-5) {
           vStelRay = vec3(0.0, 0.0, -1.0);
           vStelSt = vec2(0.0);
           vStelBad = 1.0;
@@ -685,7 +692,7 @@ function createHygStarTrails(
         // line otherwise turns even an undersampled faint core into a bright streak.
         float vHalo;
         ${STAR_PROFILE_GLSL}
-        vHalo *= transmission;
+        vHalo *= transmission * twilightGain(aMag);
         ${PHOTO_PROFILE_GLSL}
         vec4 center = stelProject(apparentSkyPosition(modelViewMatrix * vec4(position, 1.0)));
         vec2 pixel = uViewport.xy + (0.5 + 0.5 * center.xy / center.w) * uViewport.zw;
@@ -864,6 +871,7 @@ export function createCelestialVectorLayers(
   trailMat.uniforms.uMoonContrast = moonContrast
   const moonGlare = new THREE.Vector4(0, 1, 0, 0)
   starMat.uniforms.uPreviewCutoff = trailMat.uniforms.uPreviewCutoff = { value: previewStarCutoff(40) }
+  starMat.uniforms.uTwilightCutoff = trailMat.uniforms.uTwilightCutoff = { value: DARK_SKY_CUTOFF }
   starMat.uniforms.uMoonGlare = trailMat.uniforms.uMoonGlare = { value: moonGlare }
   const figureMat = figures.lines.material as THREE.LineBasicMaterial
   const figureBase = figureMat.opacity
@@ -950,7 +958,9 @@ export function createCelestialVectorLayers(
         : reveal)
       const cutoff = previewStarCutoff(viewFovDeg, reveal)
       starMat.uniforms.uPreviewCutoff.value = cutoff
-      const count = visibleStarCount(Math.min(mag, cutoff))
+      const twilight = reveal?.twilightCutoff ?? DARK_SKY_CUTOFF
+      starMat.uniforms.uTwilightCutoff.value = twilight
+      const count = visibleStarCount(Math.min(mag, cutoff, twilight))
       stars.points.geometry.setDrawRange(0, count)
       trails.lines.geometry.setDrawRange(0, count * 2)
       starMat.uniforms.uMagLimit.value = mag

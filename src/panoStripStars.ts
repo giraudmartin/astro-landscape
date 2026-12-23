@@ -62,7 +62,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
       float transmission = horizonTransmission(normalize(direction).y, aMag);
       vBrightness = aBrightness * starReveal(direction, aMag, uMagLimit) * transmission;
       ${STAR_POINT_SIZE_GLSL}
-      vHalo *= transmission;
+      vHalo *= transmission * twilightGain(aMag);
     }`
   starMaterial.fragmentShader = `
     uniform float uOpacity, uSkyComp;

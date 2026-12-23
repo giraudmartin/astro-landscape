@@ -54,6 +54,7 @@ export function clampStarMagLimit(value: number): number {
 }
 
 export type StarRevealOptions = {
+  twilightCutoff?: number
   nakedEye?: boolean
   limit?: number
   /** Density 0…2 — primary control of how many stars are shown. */
@@ -69,6 +70,16 @@ export type StarRevealOptions = {
 
 /** Brightest stars / planets still visible under heavy urban wash. */
 export const STAR_MAG_LIMIT_FLOOR = 1.8
+
+// Visual approximation. First magnitude admitted at zero intensity, then
+// fade each star in over 1.5 mag. Leave the entire catalogue intact at night.
+export const TWILIGHT_FADE = 1.5
+export const DARK_SKY_CUTOFF = STAR_MAG_TELE_DEFAULT + TWILIGHT_FADE
+export function twilightStarCutoff(sunAltitudeDeg: number) {
+  const t = Math.min(1, Math.max(0, -sunAltitudeDeg / 16))
+  // Roughly mag 3 at -6°, mag 7.5 at -12°, flattening at -16°.
+  return -2 + (DARK_SKY_CUTOFF + 2) * t * (1.25 + t * (0.5 - 0.75 * t))
+}
 
 // Separate screen-density cap for the normal preview. Fade the last 0.6 mag
 // before culling so the catalogue doesn't pop when crossing a zoom threshold.

@@ -8,7 +8,7 @@ import {
 } from './constellationHtmlLabels'
 import { createSkyGrid } from './skyGrid'
 import { requestRender } from './renderInvalidation'
-import { STAR_GLOW_DEFAULT, STAR_MAG_DEPTH_MAX } from './starRevealSettings'
+import { STAR_GLOW_DEFAULT, STAR_MAG_DEPTH_MAX, twilightStarCutoff } from './starRevealSettings'
 import {
   createNasaSkyTileLayer,
   loadNasaSkyTilesManifest,
@@ -465,7 +465,7 @@ export function createNightSky(opts?: {
         lastRotation = { utcMs, lat, lon, elevationM }
       }
 
-      // Stars start appearing from civil/nautical twilight (−4° → −16°).
+      // Diffuse sky and constellation overlays have their own night clock.
       const deepNight = THREE.MathUtils.clamp(
         (-sunAltitudeDeg - 4) / 12,
         0,
@@ -507,8 +507,8 @@ export function createNightSky(opts?: {
         contrast.set(moonDirection.x, moonDirection.y, moonDirection.z, moonStrength * atmoAmt * dark)
       }
 
-      // Never let the field collapse to invisible under residual twilight.
-      const layerOpacity = Math.max(deepNight, nightOn ? 0.75 : 0, eclipseSky * 0.46)
+      const starsOn = sunAltitudeDeg < 0
+      const layerOpacity = Math.max(THREE.MathUtils.smoothstep(-sunAltitudeDeg, 0, 10), eclipseSky * 0.46)
       const lpStarMul =
         Number.isFinite(lightPollutionStarBrightMul) &&
         lightPollutionStarBrightMul > 0
@@ -537,6 +537,7 @@ export function createNightSky(opts?: {
           ? (camera.userData.stageVfovDeg as number)
           : camera.fov
       vectorLayers.setView(stageFov, {
+        twilightCutoff: eclipseSky > 0 ? undefined : twilightStarCutoff(sunAltitudeDeg),
         nakedEye,
         limit: starMagLimit,
         photoCapture,
@@ -545,10 +546,10 @@ export function createNightSky(opts?: {
         magPenalty: lightPollutionMagPenalty,
       })
       vectorLayers.setStarTrailArcRad(
-        nightOn ? starTrailArcRad : 0,
+        starsOn ? starTrailArcRad : 0,
         drawingHeight ?? viewSize?.height,
       )
-      vectorLayers.setStarsVisible(nightOn || eclipseSky > 0)
+      vectorLayers.setStarsVisible(starsOn || eclipseSky > 0)
       const constellationsOn = nightOn && showConstellations
       vectorLayers.setConstellationsVisible(constellationsOn)
       vectorLayers.setGridVisible(showCelestialGrid)

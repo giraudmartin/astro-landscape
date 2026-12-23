@@ -48,7 +48,7 @@ try {
     const mesh = new THREE.Mesh(grid, material)
     mesh.frustumCulled = false
     scene.add(mesh)
-    const refine = await createAdaptiveRefine(mesh, 20, () => 0)
+    const refine = await createAdaptiveRefine(mesh, 20)
     const gl = renderer.getContext()
     // Sample the interior only. Subdivision can move the projected edges.
     const pixels = new Uint8Array(32 * 16 * 4)
@@ -98,7 +98,9 @@ try {
     const mesh = new THREE.Mesh(grid, material)
     mesh.frustumCulled = false
     scene.add(mesh)
-    const refine = await createAdaptiveRefine(mesh, 300, () => 0)
+    // Keep the horizon inside the gap between the two pixel probes.
+    const refine = await createAdaptiveRefine(mesh, 300,
+      (x, north) => 0.3 * Math.sin(x / 20) * Math.cos(north / 18))
     const gl = renderer.getContext()
     const pixels = new Uint8Array(900 * 500 * 4)
     const check = (pitch, y, expectGround) => {
@@ -113,10 +115,19 @@ try {
     }
     let holes = 0, stray = 0
     for (let i = 0; i < 32; i++) {
-      camera.position.set(-i * 1.5, 1.7, i * 3.7)
-      refine.adapt(camera.position.x, 1.7, camera.position.z)
+      const x = -i * 1.5, z = i * 3.7
+      const ground = refine.surfaceY(x, -z)
+      if (!Number.isFinite(ground)) throw new Error('Missing ground under tripod')
+      camera.position.set(x, ground + 1.7, z)
+      refine.adapt(x, camera.position.y, z)
+      if (Math.abs(refine.surfaceY(x, -z) - ground) > 0.0001) throw new Error('Ground moved under tripod')
       holes = Math.max(holes, check(-31.3, 10, true))
       stray = Math.max(stray, check(20, 390, false))
+    }
+    const patch = mesh.children.find(child => child.name === 'local-terrain-patch')
+    const positions = patch.geometry.getAttribute('position')
+    if (!positions.array.some((v, i) => i % 3 === 1 && Math.abs(v) > 0.001)) {
+      throw new Error('No relief transition exercised')
     }
     refine.dispose()
     renderer.dispose()

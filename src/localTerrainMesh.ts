@@ -1722,6 +1722,8 @@ export async function refineGridAroundSpot(
 const ADAPT_EXTRA_VERTS = 220_000
 // Pitch-down puts mid-cliff cells on-screen — reach past the old 280 m bubble.
 const ADAPT_REACH_M = 520
+const TRIPOD_STABLE_RADIUS_M = 12
+const DETAIL_FADE_MS = 600
 const ADAPT_COS = Math.cos((1.25 * Math.PI) / 180)
 const ADAPT_CELL_M = 64
 /**
@@ -1740,6 +1742,7 @@ const ADAPT_PATCH_MIN_VERTS = 16_384
 export type AdaptiveRefine = {
   /** True while this eye position still has refinement work queued. */
   adapt: (ex: number, ey: number, ez: number) => boolean
+  surfaceY: (east: number, north: number) => number | undefined
   /** Midpoints added by the last `adapt` call. */
   lastAdded: () => number
   /** Index chunks + patch child meshes added under the host. */
@@ -1748,6 +1751,7 @@ export type AdaptiveRefine = {
 
 const NOOP_REFINE: AdaptiveRefine = {
   adapt: () => false,
+  surfaceY: () => undefined,
   lastAdded: () => 0,
   dispose: () => {},
 }
@@ -1761,7 +1765,7 @@ const NOOP_REFINE: AdaptiveRefine = {
 export async function createAdaptiveRefine(
   host: THREE.Mesh,
   radiusM: number,
-  sampleY: (east: number, north: number) => number,
+  sampleY?: (east: number, north: number) => number,
   cancelled: () => boolean = () => false,
 ): Promise<AdaptiveRefine> {
   const geometry = host.geometry
@@ -2195,16 +2199,50 @@ export async function createAdaptiveRefine(
   const candIds: number[] = []
   const candCos: number[] = []
 
+  // Only new patch vertices move. Protect the entire fan of adjacent faces,
+  // including the opposite corner across the split edge. Subsequent splits
+  // can only shrink this footprint in XZ.
+  const fades: { vertex: number; from: number; to: number; stop2: number; elapsed: number }[] = []
+  let lastFrame = 0
+  const advanceDetail = (ex: number, ez: number, now: number) => {
+    const dt = Math.min(80, now - lastFrame)
+    lastFrame = now
+    let keep = 0
+    let first = Infinity, last = -1
+    for (const fade of fades) {
+      const i = fade.vertex * 3
+      const dx = posBuf[i]! - ex, dz = posBuf[i + 2]! - ez
+      // Commit the current height on a fast approach. Never rewind on retreat.
+      if (dx * dx + dz * dz <= fade.stop2) continue
+      fade.elapsed += dt
+      const t = Math.min(1, fade.elapsed / DETAIL_FADE_MS)
+      const y = fade.from + (fade.to - fade.from) * t * t * (3 - 2 * t)
+      const p = toPatch[fade.vertex]! * 3 + 1
+      patchPos[p] = posBuf[i + 1] = y
+      first = Math.min(first, p)
+      last = Math.max(last, p)
+      if (t < 1) fades[keep++] = fade
+    }
+    fades.length = keep
+    if (last >= 0 && patchMesh) {
+      const attr = patchMesh.geometry.getAttribute('position') as THREE.BufferAttribute
+      attr.addUpdateRange(first, last - first + 1)
+      attr.needsUpdate = true
+    }
+  }
+
   const adapt = (ex: number, ey: number, ez: number) => {
     lastAdded = 0
     const frameStart = performance.now()
+    advanceDetail(ex, ez, frameStart)
     const scanDeadline = frameStart + 0.7
     const splitDeadline = frameStart + 1.8
     const moved =
       !Number.isFinite(lastX) ||
       (ex - lastX) * (ex - lastX) + (ez - lastZ) * (ez - lastZ) > 0.16 ||
       Math.abs(ey - lastY) > 0.35
-    if (!pending && !moved) return false
+    if (!pending && !moved) return fades.length > 0
+    const travelX = ex - lastX, travelZ = ez - lastZ
     if (moved) {
       lastX = ex
       lastY = ey
@@ -2213,7 +2251,7 @@ export async function createAdaptiveRefine(
     }
     if (vertCount >= maxVerts - 16 || triCount >= maxTris - 16) {
       pending = false
-      return false
+      return fades.length > 0
     }
 
     const reach2 = ADAPT_REACH_M * ADAPT_REACH_M
@@ -2244,11 +2282,15 @@ export async function createAdaptiveRefine(
         const row = j * gridN
         for (let i = i0; i <= i1; i += 1) cellIds.push(row + i)
       }
-      // Walking can restart the time-sliced scan every frame. Visit the cells
-      // beneath the observer first, where edges span the largest visual angle.
+      // Look one cell ahead while walking. The foreground pass below still
+      // handles projection-critical edges under the eye before this scan.
+      const travel = Math.hypot(travelX, travelZ)
+      const lead = travel > 0.4 && travel < ADAPT_CELL_M ? 48 / travel : 0
+      const focusX = lead ? ex + travelX * lead : ex
+      const focusZ = lead ? ez + travelZ * lead : ez
       const cellDistance2 = (id: number) => {
-        const dx = gridOrigin + (id % gridN + 0.5) * ADAPT_CELL_M - ex
-        const dz = gridOrigin + (Math.floor(id / gridN) + 0.5) * ADAPT_CELL_M - ez
+        const dx = gridOrigin + (id % gridN + 0.5) * ADAPT_CELL_M - focusX
+        const dz = gridOrigin + (Math.floor(id / gridN) + 0.5) * ADAPT_CELL_M - focusZ
         return dx * dx + dz * dz
       }
       cellIds.sort((a, b) => cellDistance2(a) - cellDistance2(b))
@@ -2330,7 +2372,7 @@ export async function createAdaptiveRefine(
 
     if (candIds.length === 0) {
       pending = cellCursor < cellIds.length
-      return pending
+      return pending || fades.length > 0
     }
 
     const order = candIds.map((_, index) => index)
@@ -2350,23 +2392,8 @@ export async function createAdaptiveRefine(
       const z = posBuf[i * 3 + 2]! + (posBuf[j * 3 + 2]! - posBuf[i * 3 + 2]!) * t
       const y0 = posBuf[i * 3 + 1]!
       const y1 = posBuf[j * 3 + 1]!
-      const yLin = y0 + (y1 - y0) * t
-      const yDem = sampleY(east, -z)
-      const parent = Math.acos(edgeCos(ax, ay, az, bx, by, bz))
-      let y = yLin
-      let lo = 0
-      let hi = 1
-      for (let step = 0; step < 6; step += 1) {
-        const k = (lo + hi) * 0.5
-        const yt = yLin + (yDem - yLin) * k
-        const my = yt - ey
-        const ca = Math.acos(Math.min(1, edgeCos(ax, ay, az, east - ex, my, z - ez)))
-        const cb = Math.acos(Math.min(1, edgeCos(bx, by, bz, east - ex, my, z - ez)))
-        if (ca < parent * 0.72 && cb < parent * 0.72) {
-          y = yt
-          lo = k
-        } else hi = k
-      }
+      // Start on the old surface, even when a finer height is available.
+      const y = y0 + (y1 - y0) * t
       const n = vertCount
       vertCount += 1
       posBuf[n * 3] = east
@@ -2375,9 +2402,9 @@ export async function createAdaptiveRefine(
       uvBuf[n * 2] = uvBuf[i * 2]! + (uvBuf[j * 2]! - uvBuf[i * 2]!) * t
       uvBuf[n * 2 + 1] =
         uvBuf[i * 2 + 1]! + (uvBuf[j * 2 + 1]! - uvBuf[i * 2 + 1]!) * t
-      norBuf[n * 3] = (norBuf[i * 3]! + norBuf[j * 3]!) * 0.5
-      norBuf[n * 3 + 1] = (norBuf[i * 3 + 1]! + norBuf[j * 3 + 1]!) * 0.5
-      norBuf[n * 3 + 2] = (norBuf[i * 3 + 2]! + norBuf[j * 3 + 2]!) * 0.5
+      norBuf[n * 3] = norBuf[i * 3]! + (norBuf[j * 3]! - norBuf[i * 3]!) * t
+      norBuf[n * 3 + 1] = norBuf[i * 3 + 1]! + (norBuf[j * 3 + 1]! - norBuf[i * 3 + 1]!) * t
+      norBuf[n * 3 + 2] = norBuf[i * 3 + 2]! + (norBuf[j * 3 + 2]! - norBuf[i * 3 + 2]!) * t
       added += 1
       return n
     }
@@ -2457,6 +2484,7 @@ export async function createAdaptiveRefine(
       }
       // Commit both sides of the edge within the same frame and budget.
       const m = midpoint(first, second)
+      let neighbor = opposite
       for (const other of buckets[edgeBucket(first, second)]!) {
         if (other === id || !alive[other]) continue
         const offset = other * 3
@@ -2466,6 +2494,7 @@ export async function createAdaptiveRefine(
             third = indexBuf[offset + (k + 2) % 3]!
         }
         if (third < 0) continue
+        neighbor = third
         kill(other)
         emit(second, m, third)
         emit(m, first, third)
@@ -2474,6 +2503,18 @@ export async function createAdaptiveRefine(
       emit(first, m, opposite)
       emit(m, second, opposite)
       kill(id)
+      if (sampleY) {
+        const x = posBuf[m * 3]!, z = posBuf[m * 3 + 2]!
+        const span = (v: number) => Math.hypot(posBuf[v * 3]! - x, posBuf[v * 3 + 2]! - z)
+        const stop = TRIPOD_STABLE_RADIUS_M + Math.max(span(first), span(second), span(opposite), span(neighbor))
+        if ((x - ex) ** 2 + (z - ez) ** 2 > stop * stop) {
+          const from = posBuf[m * 3 + 1]!
+          const to = sampleY(x, -z)
+          if (Number.isFinite(to) && Math.abs(to - from) > 0.001) {
+            fades.push({ vertex: m, from, to, stop2: stop * stop, elapsed: 0 })
+          }
+        }
+      }
     }
 
     let write = 0
@@ -2526,10 +2567,34 @@ export async function createAdaptiveRefine(
     }
     lastAdded = added
     pending = cellCursor < cellIds.length || candIds.length > 0
-    return pending
+    return pending || fades.length > 0
   }
 
-  return { adapt, lastAdded: () => lastAdded, dispose }
+  // Reuse the spatial index for the tripod only. The DEM can differ from
+  // the visible triangle by more than eye height on steep, coarse terrain.
+  const surfaceY = (x: number, north: number) => {
+    const z = -north
+    const col = Math.floor((x - gridOrigin) / ADAPT_CELL_M)
+    const row = Math.floor((z - gridOrigin) / ADAPT_CELL_M)
+    if (col < 0 || col >= gridN || row < 0 || row >= gridN) return
+    for (const id of buckets[row * gridN + col]!) {
+      if (!alive[id]) continue
+      const a = indexBuf[id * 3]! * 3
+      const b = indexBuf[id * 3 + 1]! * 3
+      const c = indexBuf[id * 3 + 2]! * 3
+      const ax = posBuf[a]!, az = posBuf[a + 2]!
+      const bx = posBuf[b]! - ax, bz = posBuf[b + 2]! - az
+      const cx = posBuf[c]! - ax, cz = posBuf[c + 2]! - az
+      const det = bx * cz - bz * cx
+      if (det === 0) continue
+      const u = ((x - ax) * cz - (z - az) * cx) / det
+      const v = ((z - az) * bx - (x - ax) * bz) / det
+      if (u < -1e-7 || v < -1e-7 || u + v > 1 + 1e-7) continue
+      return (1 - u - v) * posBuf[a + 1]! + u * posBuf[b + 1]! + v * posBuf[c + 1]!
+    }
+  }
+
+  return { adapt, surfaceY, lastAdded: () => lastAdded, dispose }
 }
 
 /** Mild exposure lift on far ortho (keeps hue â no blue wash). */
@@ -3598,6 +3663,7 @@ export async function refineTargetTerrain(input: TargetInput) {
   const fine = await targetDem(input)
   signal.throwIfAborted()
   if (!fine || !Number.isFinite(fine(east, north, 0))) return
+  const oldTripodY = terrain.tripodYAt
   const oldY = terrain.groundYAt
   const oldElevation = terrain.groundElevationMslAt
   const oldCached = terrain.cachedElevationMslAt
@@ -3670,6 +3736,7 @@ export async function refineTargetTerrain(input: TargetInput) {
     (surface(e, n) + earthCurvatureDropM(Math.hypot(e, n))) / terrain.verticalExaggeration + terrain.baseElevationM
   // A transient preview is display-only, never an input to alignment or elevation queries.
   if (!input.previewOnly) {
+    terrain.tripodYAt = (e, n) => inside(e, n) ? surface(e, n) : oldTripodY?.(e, n)
     terrain.groundYAt = (e, n) => inside(e, n) ? surface(e, n) : oldY(e, n)
     terrain.groundElevationMslAt = (e, n) => inside(e, n) ? elevation(e, n) : oldElevation(e, n)
     terrain.cachedElevationMslAt = (e, n) => inside(e, n) ? elevation(e, n) : oldCached?.(e, n) ?? NaN
@@ -3677,6 +3744,7 @@ export async function refineTargetTerrain(input: TargetInput) {
   signal.addEventListener('abort', () => {
     if (terrain.targetPreview === signal) terrain.targetPreview = undefined
     if (!input.previewOnly) {
+      terrain.tripodYAt = oldTripodY
       terrain.groundYAt = oldY
       terrain.groundElevationMslAt = oldElevation
       terrain.cachedElevationMslAt = oldCached
@@ -3706,6 +3774,8 @@ export type LocalTerrainHandle = {
    * Used to keep the camera a fixed eye-height above the ground while walking.
    */
   groundYAt: (east: number, north: number) => number
+  /** Height of the rendered mesh under the camera, when available. */
+  tripodYAt?: AdaptiveRefine['surfaceY']
   /** True MSL elevation (m) of the DEM surface at local ENU. */
   groundElevationMslAt: (east: number, north: number) => number
   /** Cached DEM only. Missing coverage must not inherit the tripod height. */
@@ -4446,6 +4516,7 @@ async function buildLocalTerrain(
   }
   detailDisposers.push(refine.dispose)
   adaptFn = refine.adapt
+  handle.tripodYAt = refine.surfaceY
 
   performance.mark('terrain:adaptive')
   const detailMaterials: THREE.MeshBasicMaterial[] = []

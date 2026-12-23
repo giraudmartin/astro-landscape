@@ -2237,7 +2237,7 @@ export function ImmersiveView({
     const snapEyeToGround = (eyeH = eyeHeightRef.current) => {
       const east = camera.position.x
       const north = -camera.position.z
-      const groundY = groundYAt?.(east, north) ?? 0
+      const groundY = activeTerrain?.tripodYAt?.(east, north) ?? groundYAt?.(east, north) ?? 0
       camera.position.y = groundY + eyeH
       eyeGroundElevMsl =
         groundElevMslAt?.(east, north) ?? sceneGroundElevM

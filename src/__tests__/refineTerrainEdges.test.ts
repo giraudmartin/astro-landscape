@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   ADAPT_CHUNK_TRIS,
   ADAPT_STATIC_BEYOND_M,
@@ -403,9 +403,74 @@ const drawnFaces = (host: THREE.Mesh) => {
   return faces
 }
 
+it('preserves a steep ridge and tripod height on a round trip', async () => {
+  const host = planeMesh(40, 4)
+  const pos = host.geometry.getAttribute('position')
+  const height = (x: number, z: number) => 8 - Math.abs(x) + 0.4 * z
+  for (let i = 0; i < pos.count; i++) pos.setY(i, height(pos.getX(i), pos.getZ(i)))
+  const refine = await createAdaptiveRefine(host, 20)
+  expect(refine.surfaceY(25, 0)).toBeUndefined()
+  let added = 0
+  for (const x of [-7, -3, 0, 4, 9, 4, 0, -3, -7]) {
+    const y = height(x, -2)
+    expect(refine.surfaceY(x, 2)).toBeCloseTo(y, 4)
+    refine.adapt(x, y + 1.7, -2)
+    added += refine.lastAdded()
+    expect(refine.surfaceY(x, 2)).toBeCloseTo(y, 4)
+  }
+  expect(added).toBeGreaterThan(0)
+  let error = 0
+  for (const face of drawnFaces(host)) {
+    for (const [x, y, z] of face) error = Math.max(error, Math.abs(y - height(x, z)))
+  }
+  expect(error).toBeLessThan(1e-5)
+  refine.dispose()
+  host.geometry.dispose()
+})
+
+it('blends distant DEM heights but freezes the nearby surface on approach and return', async () => {
+  const host = planeMesh(200, 20)
+  const samples: [number, number][] = []
+  const refine = await createAdaptiveRefine(host, 100, (x, north) => {
+    samples.push([x, north])
+    return 2
+  })
+  let now = 1000
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+  try {
+    const step = (x = 0, north = 0) => {
+      now += 60
+      return refine.adapt(x, 1.7, -north)
+    }
+    for (let i = 0; i < 80 && samples.length === 0; i++) step()
+    expect(samples.length).toBeGreaterThan(0)
+    const [x, north] = samples[0]!
+    const height = () => refine.surfaceY(x, north)!
+    expect(height()).toBeCloseTo(0)
+    for (let i = 0; i < 5; i++) step()
+    expect(height()).toBeCloseTo(1)
+    expect(refine.surfaceY(3, -4)).toBeCloseTo(0)
+    const patch = host.children.find(m => m.name === 'local-terrain-patch') as THREE.Mesh
+    const pos = patch.geometry.getAttribute('position')
+    const vertex = Array.from({ length: pos.count }, (_, i) => i)
+      .find(i => pos.getX(i) === x && pos.getZ(i) === -north)!
+    expect(pos.getY(vertex)).toBeCloseTo(1)
+    step(x, north)
+    for (let i = 0; i < 12; i++) step()
+    expect(samples.some(([e, n]) => refine.surfaceY(e, n)! > 1.99)).toBe(true)
+    step(x, north)
+    expect(height()).toBeCloseTo(1)
+    expect(pos.getY(vertex)).toBeCloseTo(1)
+  } finally {
+    clock.mockRestore()
+    refine.dispose()
+    host.geometry.dispose()
+  }
+})
+
 it('keeps both triangles joined across each interior edge as the eye moves', async () => {
   const host = planeMesh(40, 4)
-  const refine = await createAdaptiveRefine(host, 20, () => 0)
+  const refine = await createAdaptiveRefine(host, 20)
   const key = (p: [number, number, number]) => p.map((c) => c.toFixed(4)).join(',')
   for (const x of [0, 5, -4]) {
     refine.adapt(x, 2, 0)
@@ -433,7 +498,7 @@ it('keeps both triangles joined across each interior edge as the eye moves', asy
 
 it('limits new vertices per frame while refining a continuous walk', async () => {
   const host = planeMesh(1200, 256)
-  const refine = await createAdaptiveRefine(host, 600, () => 0)
+  const refine = await createAdaptiveRefine(host, 600)
   let total = 0
   for (let frame = 0; frame < 60; frame++) {
     refine.adapt(frame * 1.5, 1.7, 0)
@@ -448,7 +513,7 @@ it('limits new vertices per frame while refining a continuous walk', async () =>
 it('never re-uploads base vertices and keeps touched index buffers chunk-sized', async () => {
   const host = planeMesh(1200, 320)
   const baseVerts = host.geometry.getAttribute('position').count
-  const refine = await createAdaptiveRefine(host, 600, () => 0)
+  const refine = await createAdaptiveRefine(host, 600)
   const base = ['position', 'uv', 'normal'].map((n) => host.geometry.getAttribute(n) as THREE.BufferAttribute)
   expect(base[0]!.count).toBe(baseVerts)
   const baseVersions = base.map((a) => a.version)
@@ -474,7 +539,7 @@ it('never re-uploads base vertices and keeps touched index buffers chunk-sized',
 
 it('keeps faces beyond walking reach in one index buffer that a walk never edits', async () => {
   const host = planeMesh(9000, 96)
-  const refine = await createAdaptiveRefine(host, 4500, () => 0)
+  const refine = await createAdaptiveRefine(host, 4500)
   const statics = host.children.filter((m) => m.name === 'local-terrain-static') as THREE.Mesh[]
   expect(statics).toHaveLength(1)
   const index = statics[0]!.geometry.getIndex()!

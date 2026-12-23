@@ -395,7 +395,11 @@ export default function App() {
     civilDateFromUtc(Date.now(), null).slice(0, 7),
   )
   const [savingFraming, setSavingFraming] = useState(false)
-  const [discardPrompt, setDiscardPrompt] = useState<{ name: string; proceed: () => void } | null>(null)
+  const [leavePrompt, setLeavePrompt] = useState<{
+    exit: boolean
+    dirtyName: string | null
+    proceed: () => void
+  } | null>(null)
   const [framingChanged, setFramingChanged] = useState(false)
   const [activeFramingId, setActiveFramingId] = useState<string | null>(null)
   const [framingsEditor, setFramingsEditor] =
@@ -1243,12 +1247,14 @@ export default function App() {
     return () => window.clearInterval(timer)
   }, [framingsOpen, activeCapture, framingsEditor, pendingCamera, canSaveFraming])
 
-  function leaveFraming(proceed: () => void) {
+  function leaveFraming(proceed: () => void, exit = false) {
     if (savingFraming) return
     const view = framingApiRef.current?.getEditSnapshot()
     if (activeCapture && !pendingCamera && view &&
       framingHasChanges(activeCapture, view, playheadUtcMsRef.current, getImmersiveView())) {
-      setDiscardPrompt({ name: activeCapture.name, proceed })
+      setLeavePrompt({ exit, dirtyName: activeCapture.name, proceed })
+    } else if (exit) {
+      setLeavePrompt({ exit, dirtyName: null, proceed })
     } else {
       proceed()
     }
@@ -2050,7 +2056,7 @@ export default function App() {
               setFramingsOpen(false)
               setFramingsEditor(null)
               setMode('orbit')
-            })}
+            }, true)}
           />
           {immersive && framingOrigin && !framingsOpen && !mySpotsOpen && (
             <button type="button" className="framings-return" onClick={() => leaveFraming(returnToOrigin)}
@@ -2378,15 +2384,19 @@ export default function App() {
         />
       )}
 
-      {discardPrompt && (
+      {leavePrompt && (
         <ConfirmCard
-          title={t('framings.unsaved')}
-          message={t('framings.discardMessage', { name: discardPrompt.name })}
-          confirmLabel={t('framings.discard')}
-          onClose={() => setDiscardPrompt(null)}
+          title={leavePrompt.exit ? t('immersive.exit') : t('framings.unsaved')}
+          message={leavePrompt.dirtyName === null
+            ? t('immersive.exitMessage')
+            : t('framings.discardMessage', { name: leavePrompt.dirtyName })}
+          confirmLabel={leavePrompt.exit ? t('immersive.confirmExit') : t('framings.discard')}
+          tone={leavePrompt.dirtyName === null ? 'primary' : 'danger'}
+          focusCancel={leavePrompt.exit}
+          onClose={() => setLeavePrompt(null)}
           onConfirm={() => {
-            setDiscardPrompt(null)
-            discardPrompt.proceed()
+            setLeavePrompt(null)
+            leavePrompt.proceed()
           }}
         />
       )}

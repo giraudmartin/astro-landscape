@@ -917,6 +917,8 @@ export const en = {
     toolCapsuleAria: 'Scene settings',
     framings: 'Framings',
     exit: 'Exit tripod view',
+    exitMessage: 'Do you want to return to the map?',
+    confirmExit: 'Exit',
     share: {
       copyLink: 'Copy view link',
       shareView: 'Share view',

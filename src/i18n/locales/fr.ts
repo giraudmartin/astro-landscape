@@ -925,6 +925,8 @@ export const fr = {
     toolCapsuleAria: 'Réglages de scène',
     framings: 'Cadrages',
     exit: 'Quitter la vue trépied',
+    exitMessage: 'Veux-tu revenir à la carte ?',
+    confirmExit: 'Quitter',
     share: {
       copyLink: 'Copier le lien de la vue',
       shareView: 'Partager la vue',

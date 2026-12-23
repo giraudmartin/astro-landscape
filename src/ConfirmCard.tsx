@@ -4,6 +4,7 @@ type ConfirmCardProps = {
   title: string
   message: string
   confirmLabel?: string
+  focusCancel?: boolean
   /** `primary` for a non-destructive confirm (default: delete styling). */
   tone?: 'danger' | 'primary'
   onConfirm: () => void
@@ -14,6 +15,7 @@ export function ConfirmCard({
   title,
   message,
   confirmLabel,
+  focusCancel = false,
   tone = 'danger',
   onConfirm,
   onClose,
@@ -70,6 +72,7 @@ export function ConfirmCard({
               <button
                 type="button"
                 className="spot-save-card__cancel"
+                autoFocus={focusCancel}
                 onClick={onClose}
               >
                 {t('common.cancel')}
@@ -81,7 +84,7 @@ export function ConfirmCard({
                     ? 'control-panel__primary'
                     : 'spot-save-card__delete spot-save-card__delete--solid'
                 }
-                autoFocus
+                autoFocus={!focusCancel}
                 onClick={(event) => {
                   event.preventDefault()
                   event.stopPropagation()

@@ -66,8 +66,8 @@ type ViewfinderSceneSettingsControlProps = {
     onShowTrajectoriesChange: (enabled: boolean) => void
     airglowAuto: boolean
     onAirglowAutoChange: (auto: boolean) => void
-    airglowAmount: number
-    airglowHue: number
+    airglowGreen: number
+    airglowRed: number
     airglowWaves: number
     zodiacalAmount: number
     lightPollutionAmount: number
@@ -78,8 +78,8 @@ type ViewfinderSceneSettingsControlProps = {
     starBrightness: number
     starGlow: number
     onAtmosphereAmountChange: (value: number) => void
-    onAirglowAmountChange: (value: number) => void
-    onAirglowHueChange: (value: number) => void
+    onAirglowGreenChange: (value: number) => void
+    onAirglowRedChange: (value: number) => void
     onAirglowWavesChange: (value: number) => void
     onZodiacalAmountChange: (value: number) => void
     onLightPollutionAmountChange: (value: number) => void

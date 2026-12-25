@@ -10,7 +10,6 @@ import { EARTH_RADIUS_M } from './globeConstants'
 import { localHaloNight, nightGlowGain } from './lightPollution/localHalo/localHaloSettings'
 import {
   clampAirglowAmount,
-  clampAirglowHue,
   clampAirglowWaves,
   clampLightPollutionAmount,
   clampZodiacalAmount,
@@ -240,8 +239,8 @@ export function createAstroSkyDome(): AstroSkyDome {
       uEyeElevM: { value: 0 },
       uAtmosphere: { value: 1 },
       uEyeAdaptation: { value: 0 },
-      uAirglow: { value: 0 },
-      uAirglowHue: { value: 0 },
+      uAirglowGreen: { value: 0 },
+      uAirglowRed: { value: 0 },
       uAirglowWaves: { value: 0.55 },
       uAirglowTime: { value: 0 },
       uAirglowExposure: { value: 0 },
@@ -284,8 +283,8 @@ export function createAstroSkyDome(): AstroSkyDome {
       uniform float uEyeElevM;
       uniform float uAtmosphere;
       uniform float uEyeAdaptation;
-      uniform float uAirglow;
-      uniform float uAirglowHue;
+      uniform float uAirglowGreen;
+      uniform float uAirglowRed;
       uniform float uAirglowWaves;
       uniform vec3 uMoonDir;
       uniform float uMoonStrength;
@@ -480,7 +479,7 @@ export function createAstroSkyDome(): AstroSkyDome {
         float below = smoothstep(horSin + 0.004, horSin - 0.03, v.y);
 
         // Oxygen emission. A single direction field keeps panorama seams continuous.
-        float agAmt = clamp(uAirglow, 0.0, 1.0);
+        float agAmt = max(uAirglowGreen, uAirglowRed);
         float nightAg = smoothstep(10.0, 18.0, -alt);
         vec3 airglowRgb = vec3(0.0);
         if (agAmt > 0.001 && nightAg > 0.001 && elevN > 0.0) {
@@ -517,11 +516,10 @@ export function createAstroSkyDome(): AstroSkyDome {
             veil += 4.0 * city * uLightPollution * uLpIntensity
               * (1.0 - smoothstep(0.0, 0.65, elevN));
           }
-          float blend = smoothstep(0.0, 1.0, uAirglowHue);
           vec3 greenRgb = vec3(0.25, 1.0, 0.42) * green.z * variation.x;
           vec3 redRgb = vec3(1.28, 0.23, 0.16) * red.z * variation.y;
-          airglowRgb = mix(greenRgb, redRgb, blend)
-            * (0.19 * agAmt * nightAg * transmission / (1.0 + veil));
+          airglowRgb = (greenRgb * uAirglowGreen + redRgb * uAirglowRed)
+            * (0.19 * nightAg * transmission / (1.0 + veil));
         }
 
         if (uEyeAdaptation > 0.0) {
@@ -931,12 +929,11 @@ export function updateAstroSkyDome(
     atmosphereAmount?: number
     nakedEye?: boolean
     showAtmosphere?: boolean
-    /** Additive OI airglow 0…1 (independent of atmosphereAmount). */
     moonStrength?: number
     moonDirection?: THREE.Vector3
-    airglowAmount?: number
-    /** 0 = green 557 nm, 1 = red 630 nm. */
-    airglowHue?: number
+    /** Independent additive OI layers, 557.7 nm and 630 nm. */
+    airglowGreen?: number
+    airglowRed?: number
     /** 0 = van Rhijn gradient, 1 = gravity waves. */
     airglowWaves?: number
     /** Seconds — drifts gravity-wave phase. */
@@ -979,13 +976,12 @@ export function updateAstroSkyDome(
   sky.material.uniforms.uAtmosphere.value = amount
   sky.lightPollutionMaterial.uniforms.uMoonStrength.value = (input.moonStrength ?? 0) * amount
   if (input.moonDirection) sky.lightPollutionMaterial.uniforms.uMoonDir.value.copy(input.moonDirection)
-  const agAmt = clampAirglowAmount(input.airglowAmount ?? 0)
-  const agHue = clampAirglowHue(input.airglowHue ?? 0)
   const agWaves = clampAirglowWaves(input.airglowWaves ?? 0.55)
   const adaptation = input.nakedEye ? palette.nightAmount : 0
   sky.material.uniforms.uEyeAdaptation.value = adaptation
-  sky.material.uniforms.uAirglow.value = agAmt * (1 - 0.8 * adaptation)
-  sky.material.uniforms.uAirglowHue.value = agHue
+  const sensitivity = 1 - 0.8 * adaptation
+  sky.material.uniforms.uAirglowGreen.value = clampAirglowAmount(input.airglowGreen ?? 0) * sensitivity
+  sky.material.uniforms.uAirglowRed.value = clampAirglowAmount(input.airglowRed ?? 0) * sensitivity
   sky.material.uniforms.uAirglowWaves.value = agWaves
   if (
     typeof input.airglowTimeSec === 'number' &&

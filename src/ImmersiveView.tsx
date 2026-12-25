@@ -287,11 +287,9 @@ import {
 } from './stelProjector'
 import { createStereoCubemapPass } from './stereoCubemapPass'
 import {
-  airglowSceneAmount,
+  autoAirglow,
   clampAirglowAmount,
-  AIRGLOW_AUTO_HUE,
   AIRGLOW_AUTO_WAVES,
-  clampAirglowHue,
   clampAirglowWaves,
   clampAtmosphereAmount,
   clampGroundNightBrightness,
@@ -1031,8 +1029,8 @@ export function ImmersiveView({
   const [showTrajectories, setShowTrajectories] = useState(
     savedImmersive.showTrajectories,
   )
-  const [airglowAmount, setAirglowAmount] = useState(() =>
-    clampAirglowAmount(savedImmersive.airglowAmount),
+  const [airglowGreen, setAirglowGreen] = useState(() =>
+    clampAirglowAmount(savedImmersive.airglowGreen),
   )
   /** Estimated class for this site. Null until the VIIRS sample returns. */
   const [siteBortle, setSiteBortle] = useState<number | null>(null)
@@ -1042,11 +1040,7 @@ export function ImmersiveView({
   const [airglowUserAdjusted, setAirglowUserAdjusted] = useState(false)
   const siteBortleRef = useRef<number | null>(null)
   const airglowUserAdjustedRef = useRef(false)
-  const airglowShown = airglowSceneAmount(
-    airglowAmount,
-    siteBortle,
-    airglowUserAdjusted,
-  )
+  const automaticGlow = autoAirglow(siteBortle)
   /** Bortle 5+ is suburban or brighter: warn, do not change the pollution look. */
   const plSiteKey = bortleSiteKey ?? `${lat.toFixed(3)},${lon.toFixed(3)}`
   const [plNoticeDismissed, setPlNoticeDismissed] = useState<ReadonlySet<string>>(
@@ -1115,11 +1109,6 @@ export function ImmersiveView({
     loaderVisible,
     t,
   ])
-  const setAirglowAmountFromUser = (value: number) => {
-    airglowUserAdjustedRef.current = true
-    setAirglowUserAdjusted(true)
-    setAirglowAmount(value)
-  }
   const setAirglowAuto = (auto: boolean) => {
     airglowUserAdjustedRef.current = !auto
     setAirglowUserAdjusted(!auto)
@@ -1131,8 +1120,8 @@ export function ImmersiveView({
     setBortleSiteKey(null)
   }
   useLayoutEffect(resetSiteLight, [lat, lon])
-  const [airglowHue, setAirglowHue] = useState(() =>
-    clampAirglowHue(savedImmersive.airglowHue),
+  const [airglowRed, setAirglowRed] = useState(() =>
+    clampAirglowAmount(savedImmersive.airglowRed),
   )
   const [airglowWaves, setAirglowWaves] = useState(() =>
     clampAirglowWaves(savedImmersive.airglowWaves),
@@ -1277,8 +1266,8 @@ export function ImmersiveView({
     atmosphereAmount: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.atmosphereAmount : atmosphereAmount,
     moonlightEnabled: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.moonlightEnabled : moonlightEnabled,
     showTrajectories: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.showTrajectories : showTrajectories,
-    airglowAmount: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowAmount : airglowAmount,
-    airglowHue: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowHue : airglowHue,
+    airglowGreen: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowGreen : airglowGreen,
+    airglowRed: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowRed : airglowRed,
     airglowWaves: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowWaves : airglowWaves,
     zodiacalAmount: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.zodiacalAmount : zodiacalAmount,
     lightPollutionAmount: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.lightPollutionAmount : lightPollutionAmount,
@@ -1322,8 +1311,8 @@ export function ImmersiveView({
         showTrajectories,
         atmosphereAmount,
         moonlightEnabled,
-        airglowAmount,
-        airglowHue,
+        airglowGreen,
+        airglowRed,
         airglowWaves,
         zodiacalAmount,
         lightPollutionAmount,
@@ -1376,8 +1365,8 @@ export function ImmersiveView({
     showTrajectories,
     atmosphereAmount,
     moonlightEnabled,
-    airglowAmount,
-    airglowHue,
+    airglowGreen,
+    airglowRed,
     airglowWaves,
     zodiacalAmount,
     lightPollutionAmount,
@@ -2326,17 +2315,7 @@ export function ImmersiveView({
       )
       const atmosphereOn = atmosphereAmountLive > 0.04
       const manualAirglow = !skyTogglesRef.current.nakedEye && airglowUserAdjustedRef.current
-      const airglowAmountLive = airglowSceneAmount(
-        skyTogglesRef.current.airglowAmount,
-        siteBortleRef.current,
-        manualAirglow,
-      )
-      const airglowHueLive = manualAirglow
-        ? clampAirglowHue(skyTogglesRef.current.airglowHue)
-        : AIRGLOW_AUTO_HUE
-      const airglowWavesLive = manualAirglow
-        ? clampAirglowWaves(skyTogglesRef.current.airglowWaves)
-        : AIRGLOW_AUTO_WAVES
+      const glow = manualAirglow ? skyTogglesRef.current : autoAirglow(siteBortleRef.current)
       const zodiacalAmountLive = clampZodiacalAmount(
         skyTogglesRef.current.zodiacalAmount,
       )
@@ -2370,9 +2349,9 @@ export function ImmersiveView({
         sunDirection: dir,
         eyeElevationMslM: eyeGroundElevMsl + eyeHeightRef.current,
         atmosphereAmount: atmosphereAmountLive,
-        airglowAmount: airglowAmountLive,
-        airglowHue: airglowHueLive,
-        airglowWaves: airglowWavesLive,
+        airglowGreen: glow.airglowGreen,
+        airglowRed: glow.airglowRed,
+        airglowWaves: glow.airglowWaves,
         zodiacalAmount: zodiacalAmountLive,
         lightPollutionAmount: lightPollutionAmountLive,
         lightPollutionBortleFactor: lightPollutionBortleFactorRef.current,
@@ -4897,7 +4876,7 @@ export function ImmersiveView({
       const airglowVisible =
         !timelapsePreviewLookLockedRef.current && sky.mesh.visible &&
         latestSunAltDeg < -10 &&
-        (sky.material.uniforms.uAirglow.value as number) > 0.001
+        Math.max(sky.material.uniforms.uAirglowGreen.value, sky.material.uniforms.uAirglowRed.value) > 0.001
       if (airglowVisible && !airglowTimer) {
         airglowTimer = window.setTimeout(() => {
           airglowTimer = 0
@@ -5143,8 +5122,8 @@ export function ImmersiveView({
     atmosphereAmount,
     moonlightEnabled,
     airglowUserAdjusted,
-    airglowAmount,
-    airglowHue,
+    airglowGreen,
+    airglowRed,
     airglowWaves,
     zodiacalAmount,
     lightPollutionAmount,
@@ -5513,8 +5492,8 @@ export function ImmersiveView({
       onShowTrajectoriesChange: editLook(setShowTrajectories),
       airglowAuto: !airglowUserAdjusted,
       onAirglowAutoChange: editLook(setAirglowAuto),
-      airglowAmount: airglowShown,
-      airglowHue,
+      airglowGreen: airglowUserAdjusted ? airglowGreen : automaticGlow.airglowGreen,
+      airglowRed: airglowUserAdjusted ? airglowRed : automaticGlow.airglowRed,
       airglowWaves,
       zodiacalAmount,
       lightPollutionAmount,
@@ -5522,8 +5501,22 @@ export function ImmersiveView({
       starBrightness,
       starGlow,
       onAtmosphereAmountChange: editLook(setAtmosphereAmount),
-      onAirglowAmountChange: editLook(setAirglowAmountFromUser),
-      onAirglowHueChange: editLook(setAirglowHue),
+      onAirglowGreenChange: editLook((value: number) => {
+        if (!airglowUserAdjusted) {
+          setAirglowRed(automaticGlow.airglowRed)
+          setAirglowWaves(AIRGLOW_AUTO_WAVES)
+        }
+        setAirglowAuto(false)
+        setAirglowGreen(value)
+      }),
+      onAirglowRedChange: editLook((value: number) => {
+        if (!airglowUserAdjusted) {
+          setAirglowGreen(automaticGlow.airglowGreen)
+          setAirglowWaves(AIRGLOW_AUTO_WAVES)
+        }
+        setAirglowAuto(false)
+        setAirglowRed(value)
+      }),
       onAirglowWavesChange: editLook(setAirglowWaves),
       onZodiacalAmountChange: editLook(setZodiacalAmount),
       onLightPollutionAmountChange: editLook(setLightPollutionAmount),

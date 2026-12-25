@@ -1455,18 +1455,11 @@ export const en = {
       atmosphereAria: 'Amount of atmosphere',
       atmosphereTip: '0 = space / stars only; 1 = full Rayleigh sky',
       airglow: 'Airglow',
-      airglowAria: 'Amount of airglow',
       airglowAuto: 'Automatic airglow',
       airglowTip:
-        'Auto estimates airglow visibility from the local Bortle class. Move the slider to switch to manual.',
-      airglowHue: 'Airglow hue',
-      airglowHueAria: 'Airglow hue: green, both, or red',
-      airglowHueTip: 'Left = green; middle = green and red visible; right = red',
-      hue: {
-        green: 'Green',
-        red: 'Red',
-        both: 'Green + Red',
-      },
+        'Auto estimates the visibility of both layers from the local Bortle class. Move either slider to switch to manual.',
+      airglowGreen: 'Green airglow (≈ 95 km)',
+      airglowRed: 'Red airglow (≈ 250 km)',
       airglowStruct: 'Airglow structure',
       airglowStructAria: 'Airglow structure from gradient to waves',
       airglowStructTip:

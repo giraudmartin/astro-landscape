@@ -1466,19 +1466,11 @@ export const fr = {
       atmosphereAria: 'Quantité d’atmosphère',
       atmosphereTip: '0 = espace / étoiles seules ; 1 = ciel Rayleigh complet',
       airglow: 'Airglow',
-      airglowAria: 'Quantité d’airglow',
       airglowAuto: 'Airglow automatique',
       airglowTip:
-        'Auto estime la visibilité de l’airglow selon le Bortle du lieu. Déplace le curseur pour passer en manuel.',
-      airglowHue: 'Teinte airglow',
-      airglowHueAria: 'Teinte airglow vert, les deux, ou rouge',
-      airglowHueTip:
-        'Gauche = vert ; milieu = vert et rouge visibles ; droite = rouge',
-      hue: {
-        green: 'Vert',
-        red: 'Rouge',
-        both: 'Vert + Rouge',
-      },
+        'Auto estime la visibilité des deux couches selon la classe de Bortle du lieu. Déplace un curseur pour passer en manuel.',
+      airglowGreen: 'Airglow vert (≈ 95 km)',
+      airglowRed: 'Airglow rouge (≈ 250 km)',
       airglowStruct: 'Structure airglow',
       airglowStructAria: 'Structure airglow dégradé à vagues',
       airglowStructTip:

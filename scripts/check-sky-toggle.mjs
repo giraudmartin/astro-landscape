@@ -13,9 +13,8 @@ const { output } = await build({
     resolveId: id => id === entry ? id : null,
     load: id => id === entry ? `
       import * as THREE from 'three'
-      import { airglowSceneAmount, AIRGLOW_AUTO_HUE, AIRGLOW_AUTO_WAVES } from '/src/skyLighting.ts'
-      window.autoGlow = { amount: airglowSceneAmount(0, 1, false),
-        airglowHue: AIRGLOW_AUTO_HUE, airglowWaves: AIRGLOW_AUTO_WAVES }
+      import { autoAirglow } from '/src/skyLighting.ts'
+      window.autoGlow = autoAirglow(1)
       import { createNightSky } from '/src/nightSky.ts'
       import { createAstroSkyDome, updateAstroSkyDome } from '/src/skyDome.ts'
       import { applyStageProjection, setStageProjection } from '/src/stelProjector.ts'
@@ -76,13 +75,13 @@ try {
       }
       if (eyeTiles.children.length !== 2) throw new Error('Missing diffuse Milky Way tiles')
       const gl = renderer.getContext()
-      function render(visible, airglowAmount, zodiacalAmount, profile = window.autoGlow, moonDirection) {
+      function render(visible, glow, zodiacalAmount, profile = {}, moonDirection) {
         update(visible, moonDirection, profile.nakedEye)
         updateAstroSkyDome(sky, {
           nakedEye: profile.nakedEye,
           sunAltitudeDeg: -25, sunDirection: new THREE.Vector3(0, -0.423, -0.906),
           eyeElevationMslM: 567, eclipticPole: new THREE.Vector3(1, 0, 0),
-          airglowAmount, zodiacalAmount, airglowWaves: profile.airglowWaves, airglowHue: profile.airglowHue,
+          ...glow, zodiacalAmount,
         })
         renderer.render(scene, camera)
         const pixels = new Uint8Array(width * height * 4)
@@ -92,10 +91,25 @@ try {
       // Compare the green-channel increment of each glow, excluding clipped pixels.
       const off = render(false, 0, 0)
       const on = render(true, 0, 0)
+      const green = render(false, { airglowGreen: 0.4 }, 0)
+      const red = render(false, { airglowRed: 0.4 }, 0)
+      const both = render(false, { airglowGreen: 0.4, airglowRed: 0.4 }, 0)
+      const gains = pixels => {
+        let r = 0, g = 0
+        for (let i = 0; i < pixels.length; i += 4) {
+          r += pixels[i] - off[i]
+          g += pixels[i + 1] - off[i + 1]
+        }
+        return { r, g }
+      }
+      const a = gains(green), b = gains(red), c = gains(both)
+      if (!(a.g > a.r && b.r > b.g && c.g > a.g && c.r > b.r)) {
+        throw new Error('Airglow channels failed to render independently or together')
+      }
       // Static sky: a round trip through naked-eye mode must restore every pixel.
-      const original = render(true, 0.6, 0.4)
-      const eye = render(true, 0.6, 0.4, { ...window.autoGlow, nakedEye: true })
-      const restored = render(true, 0.6, 0.4)
+      const original = render(true, window.autoGlow, 0.4)
+      const eye = render(true, window.autoGlow, 0.4, { ...window.autoGlow, nakedEye: true })
+      const restored = render(true, window.autoGlow, 0.4)
       if (!eye.some((v, i) => v !== original[i]) || !restored.every((v, i) => v === original[i])) {
         throw new Error('Naked-eye preview failed to change or restore the sky')
       }
@@ -113,8 +127,8 @@ try {
         return { signal, relativeError: error / signal }
       }
       window.captureSky = visible => {
-        if (visible === 'before') render(true, 0.2, 0, { airglowHue: 0.38, airglowWaves: 0.55 })
-        else render(visible, window.autoGlow.amount, 0)
+        if (visible === 'before') render(true, { airglowGreen: 0.135, airglowRed: 0.065, airglowWaves: 0.55 }, 0)
+        else render(visible, window.autoGlow, 0)
       }
       // Isolate the additive Milky Way tiles from stars and the sky veil.
       // Move the Moon across the zenith, sampling the same right-hand sky patch.
@@ -132,7 +146,7 @@ try {
         return sum
       }
       return { galaxy, nearMoon: band(1), farMoon: band(-1),
-        airglow: check(window.autoGlow.amount, 0), zodiacal: check(0, 0.45) }
+        airglow: check(window.autoGlow, 0), zodiacal: check(0, 0.45) }
     }, { width, height })
     console.log(width, metrics, errors)
     for (const visible of ['before', true, false]) {

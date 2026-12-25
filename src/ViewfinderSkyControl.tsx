@@ -22,8 +22,6 @@ import {
 import {
   AIRGLOW_AMOUNT_MAX,
   AIRGLOW_AMOUNT_MIN,
-  AIRGLOW_HUE_MAX,
-  AIRGLOW_HUE_MIN,
   AIRGLOW_WAVES_MAX,
   AIRGLOW_WAVES_MIN,
   ATMOSPHERE_AMOUNT_MAX,
@@ -33,7 +31,6 @@ import {
   ZODIACAL_AMOUNT_MAX,
   ZODIACAL_AMOUNT_MIN,
   clampAirglowAmount,
-  clampAirglowHue,
   clampAirglowWaves,
   clampAtmosphereAmount,
   clampLightPollutionAmount,
@@ -77,8 +74,8 @@ type ViewfinderSkyControlProps = {
   onShowTrajectoriesChange: (enabled: boolean) => void
   airglowAuto: boolean
   onAirglowAutoChange: (auto: boolean) => void
-  airglowAmount: number
-  airglowHue: number
+  airglowGreen: number
+  airglowRed: number
   airglowWaves: number
   zodiacalAmount: number
   lightPollutionAmount: number
@@ -89,8 +86,8 @@ type ViewfinderSkyControlProps = {
   starBrightness: number
   starGlow: number
   onAtmosphereAmountChange: (value: number) => void
-  onAirglowAmountChange: (value: number) => void
-  onAirglowHueChange: (value: number) => void
+  onAirglowGreenChange: (value: number) => void
+  onAirglowRedChange: (value: number) => void
   onAirglowWavesChange: (value: number) => void
   onZodiacalAmountChange: (value: number) => void
   onLightPollutionAmountChange: (value: number) => void
@@ -170,8 +167,8 @@ function SkyPanelBody({
   onShowTrajectoriesChange,
   airglowAuto,
   onAirglowAutoChange,
-  airglowAmount,
-  airglowHue,
+  airglowGreen,
+  airglowRed,
   airglowWaves,
   zodiacalAmount,
   lightPollutionAmount,
@@ -180,8 +177,8 @@ function SkyPanelBody({
   starBrightness,
   starGlow,
   onAtmosphereAmountChange,
-  onAirglowAmountChange,
-  onAirglowHueChange,
+  onAirglowGreenChange,
+  onAirglowRedChange,
   onAirglowWavesChange,
   onZodiacalAmountChange,
   onLightPollutionAmountChange,
@@ -194,7 +191,7 @@ function SkyPanelBody({
   highlightPollution = false,
 }: SkyPanelBodyProps) {
   const t = useT()
-  const showAirglowDetails = !airglowAuto && airglowAmount > 0.001
+  const showAirglowDetails = !airglowAuto && Math.max(airglowGreen, airglowRed) > 0.001
   const showHaloDetails = !flatTerrain && localHalo.enabled
   const pollutionRef = useRef<HTMLElement | null>(null)
   useEffect(() => {
@@ -263,67 +260,33 @@ function SkyPanelBody({
                 aria-label={t('viewfinder.sky.airglowAuto')}
                 onChange={(event) => onAirglowAutoChange(event.target.checked)} />
             </label>
-            <span className="vf-landscape-menu__value">
-              {Math.round(airglowAmount * 100)} %
-            </span>
           </div>
-          <input
-            type="range"
-            className="vf-landscape-menu__range"
-            min={AIRGLOW_AMOUNT_MIN}
-            max={AIRGLOW_AMOUNT_MAX}
-            step={0.01}
-            value={airglowAmount}
-            style={rangeProgressStyle(
-              airglowAmount,
-              AIRGLOW_AMOUNT_MIN,
-              AIRGLOW_AMOUNT_MAX,
-            )}
-            aria-label={t('viewfinder.sky.airglowAria')}
-            title={t('viewfinder.sky.airglowTip')}
-            onChange={(event) =>
-              onAirglowAmountChange(
-                clampAirglowAmount(Number(event.target.value)),
-              )
-            }
-          />
         </div>
-
+        {[
+          { label: t('viewfinder.sky.airglowGreen'), value: airglowGreen, change: onAirglowGreenChange },
+          { label: t('viewfinder.sky.airglowRed'), value: airglowRed, change: onAirglowRedChange },
+        ].map(({ label, value, change }) => (
+          <label key={label} className="vf-landscape-menu__field">
+            <span className="vf-landscape-menu__label">
+              <span>{label}</span>
+              <span className="vf-landscape-menu__value">{Math.round(value * 100)} %</span>
+            </span>
+            <input
+              type="range"
+              className="vf-landscape-menu__range"
+              min={AIRGLOW_AMOUNT_MIN}
+              max={AIRGLOW_AMOUNT_MAX}
+              step={0.01}
+              value={value}
+              style={rangeProgressStyle(value, AIRGLOW_AMOUNT_MIN, AIRGLOW_AMOUNT_MAX)}
+              aria-label={label}
+              title={t('viewfinder.sky.airglowTip')}
+              onChange={(event) => change(clampAirglowAmount(Number(event.target.value)))}
+            />
+          </label>
+        ))}
         {showAirglowDetails ? (
           <>
-            <label className="vf-landscape-menu__field">
-              <span className="vf-landscape-menu__label">
-                <span>{t('viewfinder.sky.airglowHue')}</span>
-                <span className="vf-landscape-menu__value">
-                  {airglowHue < 0.28
-                    ? t('viewfinder.sky.hue.green')
-                    : airglowHue > 0.82
-                      ? t('viewfinder.sky.hue.red')
-                      : t('viewfinder.sky.hue.both')}
-                </span>
-              </span>
-              <input
-                type="range"
-                className="vf-landscape-menu__range vf-landscape-menu__range--airglow-hue"
-                min={AIRGLOW_HUE_MIN}
-                max={AIRGLOW_HUE_MAX}
-                step={0.05}
-                value={airglowHue}
-                style={rangeProgressStyle(
-                  airglowHue,
-                  AIRGLOW_HUE_MIN,
-                  AIRGLOW_HUE_MAX,
-                )}
-                aria-label={t('viewfinder.sky.airglowHueAria')}
-                title={t('viewfinder.sky.airglowHueTip')}
-                onChange={(event) =>
-                  onAirglowHueChange(
-                    clampAirglowHue(Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-
             <label className="vf-landscape-menu__field">
               <span className="vf-landscape-menu__label">
                 <span>{t('viewfinder.sky.airglowStruct')}</span>

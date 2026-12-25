@@ -45,11 +45,9 @@ import {
 } from './starRevealSettings'
 import {
   AIRGLOW_AMOUNT_DEFAULT,
-  AIRGLOW_HUE_DEFAULT,
   AIRGLOW_WAVES_DEFAULT,
   ATMOSPHERE_AMOUNT_DEFAULT,
   clampAirglowAmount,
-  clampAirglowHue,
   clampAirglowWaves,
   clampAtmosphereAmount,
   clampGroundNightBrightness,
@@ -149,11 +147,10 @@ export type ImmersiveSettings = {
   showTrajectories: boolean
   /** Rayleigh sky amount 0…1 (replaces the old on/off Atmo toggle). */
   atmosphereAmount: number
-  /** Additive OI airglow amount 0…1 (on top of atmosphere, night only). */
   moonlightEnabled: boolean
-  airglowAmount: number
-  /** Airglow hue 0…1 (green 557 nm → red 630 nm). */
-  airglowHue: number
+  /** Independent OI emission strengths, each 0…1. */
+  airglowGreen: number
+  airglowRed: number
   /** Airglow structure 0…1 (van Rhijn gradient → gravity waves). */
   airglowWaves: number
   /** Additive zodiacal light 0…1 (ecliptic dust glow). */
@@ -260,8 +257,8 @@ export const DEFAULT_IMMERSIVE_SETTINGS: ImmersiveSettings = {
   showTrajectories: true,
   atmosphereAmount: ATMOSPHERE_AMOUNT_DEFAULT,
   moonlightEnabled: true,
-  airglowAmount: AIRGLOW_AMOUNT_DEFAULT,
-  airglowHue: AIRGLOW_HUE_DEFAULT,
+  airglowGreen: AIRGLOW_AMOUNT_DEFAULT,
+  airglowRed: AIRGLOW_AMOUNT_DEFAULT,
   airglowWaves: AIRGLOW_WAVES_DEFAULT,
   zodiacalAmount: ZODIACAL_AMOUNT_DEFAULT,
   lightPollutionAmount: LIGHT_POLLUTION_AMOUNT_DEFAULT,
@@ -418,6 +415,10 @@ function normalizeImmersive(value: unknown): ImmersiveSettings {
       timelapse: { ...DEFAULT_TIMELAPSE_PLAN },
     }
   }
+  // Recover the two weights from the legacy shader's smoothstep hue mix.
+  const amount = clampAirglowAmount(Number(row.airglowAmount ?? 0))
+  const hue = clampAirglowAmount(Number(row.airglowHue ?? 0.38))
+  const redShare = hue * hue * (3 - 2 * hue)
   const panorama = normalizePanorama(row.panorama)
   const timelapse = normalizeTimelapsePlan(row.timelapse)
   // Immersive always opens in Libre — Photo / Pano are in-session only.
@@ -492,12 +493,8 @@ function normalizeImmersive(value: unknown): ImmersiveSettings {
       ),
     ),
     moonlightEnabled: row.moonlightEnabled !== false,
-    airglowAmount: clampAirglowAmount(
-      Number(row.airglowAmount ?? DEFAULT_IMMERSIVE_SETTINGS.airglowAmount),
-    ),
-    airglowHue: clampAirglowHue(
-      Number(row.airglowHue ?? DEFAULT_IMMERSIVE_SETTINGS.airglowHue),
-    ),
+    airglowGreen: clampAirglowAmount(Number(row.airglowGreen ?? amount * (1 - redShare))),
+    airglowRed: clampAirglowAmount(Number(row.airglowRed ?? amount * redShare)),
     airglowWaves: clampAirglowWaves(
       Number(row.airglowWaves ?? DEFAULT_IMMERSIVE_SETTINGS.airglowWaves),
     ),

@@ -161,15 +161,10 @@ export const AIRGLOW_AMOUNT_MAX = 1
 export const AIRGLOW_AMOUNT_DEFAULT = 0
 
 // Display strengths by local Bortle class, not a forecast of oxygen emission.
-const AIRGLOW_BY_BORTLE = [0.65, 0.48, 0.32, 0.16, 0.06, 0.02, 0.01, 0, 0]
-// Calibrated with the night veil and Milky Way tiles active.
-export const AIRGLOW_AUTO_HUE = 0.22
+// Give red more presence under dark skies and let it fade sooner than green.
+const GREEN_BY_BORTLE = [0.57, 0.42, 0.28, 0.14, 0.05, 0.02, 0.01, 0, 0]
+const RED_BY_BORTLE = [0.54, 0.40, 0.26, 0.13, 0.005, 0, 0, 0, 0]
 export const AIRGLOW_AUTO_WAVES = 0.76
-
-/** 0 = green OI 557.7 nm (~95 km); 1 = red OI 630.0 nm (~250 km). */
-export const AIRGLOW_HUE_MIN = 0
-export const AIRGLOW_HUE_MAX = 1
-export const AIRGLOW_HUE_DEFAULT = 0.38
 
 /**
  * 0 = van Rhijn gradient only; 1 = full gravity-wave bands.
@@ -184,23 +179,19 @@ export function clampAirglowAmount(value: number): number {
   return Math.min(AIRGLOW_AMOUNT_MAX, Math.max(AIRGLOW_AMOUNT_MIN, value))
 }
 
-export function airglowSceneAmount(
-  preference: number,
-  bortle: number | null,
-  userAdjusted: boolean,
-): number {
-  if (userAdjusted) return clampAirglowAmount(preference)
-  // Stay neutral until a local sample arrives, even after a bright manual preview.
-  if (bortle == null || !Number.isFinite(bortle)) return 0
-  const index = Math.max(0, Math.min(8, bortle - 1))
+export function autoAirglow(bortle: number | null) {
+  // Remain neutral until the local sample arrives.
+  const index = bortle == null || !Number.isFinite(bortle)
+    ? 8
+    : Math.max(0, Math.min(8, bortle - 1))
   const low = Math.floor(index)
-  const a = AIRGLOW_BY_BORTLE[low]
-  return a + (AIRGLOW_BY_BORTLE[Math.ceil(index)] - a) * (index - low)
-}
-
-export function clampAirglowHue(value: number): number {
-  if (!Number.isFinite(value)) return AIRGLOW_HUE_DEFAULT
-  return Math.min(AIRGLOW_HUE_MAX, Math.max(AIRGLOW_HUE_MIN, value))
+  const interpolate = (curve: number[]) =>
+    curve[low] + (curve[Math.ceil(index)] - curve[low]) * (index - low)
+  return {
+    airglowGreen: interpolate(GREEN_BY_BORTLE),
+    airglowRed: interpolate(RED_BY_BORTLE),
+    airglowWaves: AIRGLOW_AUTO_WAVES,
+  }
 }
 
 export function clampAirglowWaves(value: number): number {

@@ -193,6 +193,39 @@ function syntheticDisc(cells: number, radiusM: number) {
 }
 
 describe('refineTerrainEdges', () => {
+  it.each([[1.5, -4], [4, 6], [0, 3]])(
+    'keeps a summit at (%s, %s) even with only one spare vertex',
+    async (east, north) => {
+      const sample = (x: number, n: number) => 200 - 2 * Math.hypot(x - east, n - 1200 - north)
+      const pos: number[] = [], uv: number[] = [], idx: number[] = []
+      for (let j = 0; j <= 4; j++) {
+        for (let i = 0; i <= 4; i++) {
+          const x = i * 10 - 20, n = 1180 + j * 10, a = j * 5 + i
+          pos.push(x, sample(x, n), -n)
+          uv.push(i / 4, 1 - j / 4)
+          if (i < 4 && j < 4) idx.push(a, a + 1, a + 5, a + 1, a + 6, a + 5)
+        }
+      }
+      const mesh = await refineTerrainEdges(Float32Array.from(pos), Float32Array.from(uv),
+        idx, sample, () => false, 1, { gridResolution: 4 })
+      const { positions, indices, uvs } = mesh!
+      expect(positions.length).toBe(26 * 3)
+      expect(positions[76]).toBeGreaterThan(199.8)
+      expect(positions[76]).toBeCloseTo(sample(positions[75]!, -positions[77]!), 3)
+      expect(uvs[50]).toBeCloseTo((positions[75]! + 20) / 40)
+      expect(uvs[51]).toBeCloseTo((positions[77]! + 1220) / 40)
+      let area = 0
+      for (let i = 0; i < indices.length; i += 3) {
+        const a = indices[i]! * 3, b = indices[i + 1]! * 3, c = indices[i + 2]! * 3
+        const twice = (positions[b + 2]! - positions[a + 2]!) * (positions[c]! - positions[a]!)
+          - (positions[b]! - positions[a]!) * (positions[c + 2]! - positions[a + 2]!)
+        expect(twice).toBeGreaterThan(0)
+        area += twice / 2
+      }
+      expect(area).toBeCloseTo(40 * 40)
+    },
+  )
+
   it('keeps distant faces in order when they first split in different phases', async () => {
     const disc = syntheticDisc(12, 72)
     for (let i = 0; i < disc.positions.length; i += 3) {
@@ -428,12 +461,48 @@ it('preserves a steep ridge and tripod height on a round trip', async () => {
   host.geometry.dispose()
 })
 
+it.each([0, 3, -3, null])('transfers only local DEM detail (%s m) after a round trip', async (amplitude) => {
+  const host = planeMesh(8, 8)
+  host.geometry.translate(0, 0, -70)
+  // A narrow feature between grid vertices on a shifted, tilted DEM.
+  const feature = (x: number, north: number) =>
+    (amplitude ?? 0) * Math.max(0, 1 - 2 * Math.hypot(x - 0.5, north - 70.5))
+  const refine = await createAdaptiveRefine(host, 100, (x, north) => {
+    if (amplitude === null && x < 0) return NaN
+    return 2 + 0.3 * x + 0.2 * (north - 70) + feature(x, north)
+  })
+  let now = 1000
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+  try {
+    for (const z of [0, -48, 0]) {
+      for (let frame = 0; frame < 30; frame++) {
+        now += 60
+        refine.adapt(0, 1.7, z)
+      }
+    }
+    let error = 0, peak = 0
+    for (const face of drawnFaces(host)) {
+      for (const [x, y, z] of face) {
+        error = Math.max(error, Math.abs(y - feature(x, -z)))
+        peak = Math.max(peak, Math.abs(y))
+      }
+    }
+    expect(peak).toBeGreaterThanOrEqual(Math.abs(amplitude ?? 0) * 0.9)
+    expect(error).toBeLessThan(0.001)
+  } finally {
+    clock.mockRestore()
+    refine.dispose()
+    host.geometry.dispose()
+  }
+})
+
 it('blends distant DEM heights but freezes the nearby surface on approach and return', async () => {
   const host = planeMesh(200, 20)
   const samples: [number, number][] = []
   const refine = await createAdaptiveRefine(host, 100, (x, north) => {
     samples.push([x, north])
-    return 2
+    // Two metres of fine detail between the original 10 m grid vertices.
+    return x % 10 === 0 && north % 10 === 0 ? 0 : 2
   })
   let now = 1000
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)

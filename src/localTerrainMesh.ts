@@ -1409,12 +1409,18 @@ export async function refineTerrainEdges(
     frozenEdge?: (i: number, j: number) => boolean
     /** Stop before the phases finer than this. */
     minPhaseDeg?: number
+    /** Final square grid, ordered as in fillNearGrid. Preview patches omit this. */
+    gridResolution?: number
   },
 ): Promise<RefinedTerrain | null> {
   const frozenEdge = opts?.frozenEdge
   const minPhaseDeg = opts?.minPhaseDeg ?? 0
   const srcVerts = srcPos.length / 3
   const vertCap = srcVerts + maxExtraVertices
+  // Use bounded heights for angular subdivision only. Feeding a cliff's
+  // full height back into each pass can exhaust the global vertex budget.
+  const resolution = opts?.gridResolution
+  const measured = resolution ? new Float32Array(maxExtraVertices) : null
   // The shared-edge cache remains readable after the vertex budget is spent.
   const pos = new Float64Array(vertCap * 3)
   const uv = new Float64Array(vertCap * 2)
@@ -1422,8 +1428,94 @@ export async function refineTerrainEdges(
   uv.set(srcUv)
   let nVerts = srcVerts
   let indices = srcIdx instanceof Uint32Array ? srcIdx : Uint32Array.from(srcIdx)
-  let wake = new Uint8Array(indices.length / 3)
   let sliceStart = performance.now()
+
+  // Give prominent summits a vertex before the global angular budget runs
+  // out. A coarse saddle can hide a second summit next to a higher grid node,
+  // so allow one higher neighbour. Ignore flat areas and ordinary slopes.
+  if (resolution && measured) {
+    const row = resolution + 1
+    const offsets = [-row - 1, -row, -row + 1, -1, 1, row - 1, row, row + 1]
+    const peaks = new Map<number, { x: number; n: number; y: number; u: number; v: number }>()
+    for (let j = 1; j < resolution; j++) {
+      if (performance.now() - sliceStart > REFINE_SLICE_MS) {
+        await yieldToMain()
+        if (cancelled()) return null
+        sliceStart = performance.now()
+      }
+      for (let i = 1; i < resolution && peaks.size < maxExtraVertices; i++) {
+        const id = j * row + i
+        const h = pos[id * 3 + 1]!
+        let higher = 0, drop = 0
+        for (const offset of offsets) {
+          const dy = h - pos[(id + offset) * 3 + 1]!
+          if (dy < 0 && ++higher > 1) break
+          drop = Math.max(drop, dy)
+        }
+        if (higher > 1 || drop < 4) continue
+        const x0 = pos[id * 3]!, n0 = -pos[id * 3 + 2]!
+        const step = pos[(id + 1) * 3]! - x0
+        let x = x0, n = n0, y = h
+        // Search at one fifth of a cell, then one twentieth (0.5 m on
+        // the high quality grid). Overlap coarse samples on narrow crests.
+        const coarse = step / 5
+        for (let spacing = coarse; spacing >= coarse / 4; spacing /= 4) {
+          const cx = x, cn = n
+          const radius = spacing === coarse ? 4 : 5
+          for (let dz = -radius; dz <= radius; dz++) {
+            for (let dx = -radius; dx <= radius; dx++) {
+              const e = cx + dx * spacing, north = cn + dz * spacing
+              if (Math.abs(e - x0) >= step || Math.abs(north - n0) >= step) continue
+              const height = sampleY(e, north)
+              if (!Number.isFinite(height) || height <= y) continue
+              x = e
+              n = north
+              y = height
+            }
+          }
+        }
+        // A search that just ran up a slope to the edge of its window
+        // did not find a summit. Leave it to the next grid node.
+        if (y <= h || Math.max(Math.abs(x - x0), Math.abs(n - n0)) > step * 0.9) continue
+        const col = x < x0 ? i - 1 : i, line = n < n0 ? j - 1 : j
+        const base = line * row + col
+        // Keep the new vertex strictly inside one triangle. A vertex exactly
+        // on a shared edge would require splitting its neighbour as well.
+        const edge = 0.005
+        let u = Math.max(edge, Math.min(1 - edge, (x - pos[base * 3]!) / step))
+        let v = Math.max(edge, Math.min(1 - edge, (n + pos[base * 3 + 2]!) / step))
+        const upper = u + v > 1
+        if (Math.abs(u + v - 1) < edge) {
+          const shift = (1 + (upper ? edge : -edge) - u - v) / 2
+          u += shift
+          v += shift
+        }
+        x = pos[base * 3]! + u * step
+        n = -pos[base * 3 + 2]! + v * step
+        y = sampleY(x, n)
+        const face = (line * resolution + col) * 6 + (upper ? 3 : 0)
+        if (!Number.isFinite(y) || y <= h || y <= (peaks.get(face)?.y ?? -Infinity)) continue
+        peaks.set(face, { x, n, y, u: (col + u) / resolution, v: 1 - (line + v) / resolution })
+      }
+    }
+    if (peaks.size) {
+      const next = new Uint32Array(indices.length + peaks.size * 6)
+      next.set(indices)
+      let end = indices.length
+      for (const [face, peak] of peaks) {
+        const a = indices[face]!, b = indices[face + 1]!, c = indices[face + 2]!
+        const m = nVerts++
+        pos.set([peak.x, peak.y, -peak.n], m * 3)
+        uv.set([peak.u, peak.v], m * 2)
+        measured[m - srcVerts] = peak.y
+        next[face + 2] = m
+        next.set([b, c, m, c, a, m], end)
+        end += 6
+      }
+      indices = next
+    }
+  }
+  let wake = new Uint8Array(indices.length / 3)
 
   // No vertex moves during refinement. A face that survives a pass can
   // sleep until the first finer phase that would split one of its edges.
@@ -1528,6 +1620,7 @@ export async function refineTerrainEdges(
           }
         }
         const n = nVerts
+        if (measured) measured[n - srcVerts] = Number.isFinite(yDem) ? yDem : y
         pos[n * 3] = east
         pos[n * 3 + 1] = y
         pos[n * 3 + 2] = z
@@ -1612,6 +1705,9 @@ export async function refineTerrainEdges(
     }
   }
 
+  if (measured) {
+    for (let i = srcVerts; i < nVerts; i++) pos[i * 3 + 1] = measured[i - srcVerts]!
+  }
   return {
     positions: Float32Array.from(pos.subarray(0, nVerts * 3)),
     uvs: Float32Array.from(uv.subarray(0, nVerts * 2)),
@@ -2202,7 +2298,12 @@ export async function createAdaptiveRefine(
   // Only new patch vertices move. Protect the entire fan of adjacent faces,
   // including the opposite corner across the split edge. Subsequent splits
   // can only shrink this footprint in XZ.
-  const fades: { vertex: number; from: number; to: number; stop2: number; elapsed: number }[] = []
+  // Parents precede their children, so a split during a fade follows the
+  // moving edge even if the parent's transition stops on approach.
+  const fades: {
+    vertex: number; left: number; right: number; fraction: number
+    detail: number; stop2: number; elapsed: number
+  }[] = []
   let lastFrame = 0
   const advanceDetail = (ex: number, ez: number, now: number) => {
     const dt = Math.min(80, now - lastFrame)
@@ -2216,7 +2317,9 @@ export async function createAdaptiveRefine(
       if (dx * dx + dz * dz <= fade.stop2) continue
       fade.elapsed += dt
       const t = Math.min(1, fade.elapsed / DETAIL_FADE_MS)
-      const y = fade.from + (fade.to - fade.from) * t * t * (3 - 2 * t)
+      const left = posBuf[fade.left * 3 + 1]!
+      const right = posBuf[fade.right * 3 + 1]!
+      const y = left + (right - left) * fade.fraction + fade.detail * t * t * (3 - 2 * t)
       const p = toPatch[fade.vertex]! * 3 + 1
       patchPos[p] = posBuf[i + 1] = y
       first = Math.min(first, p)
@@ -2506,13 +2609,22 @@ export async function createAdaptiveRefine(
       if (sampleY) {
         const x = posBuf[m * 3]!, z = posBuf[m * 3 + 2]!
         const span = (v: number) => Math.hypot(posBuf[v * 3]! - x, posBuf[v * 3 + 2]! - z)
-        const stop = TRIPOD_STABLE_RADIUS_M + Math.max(span(first), span(second), span(opposite), span(neighbor))
+        const a = span(first), b = span(second)
+        const stop = TRIPOD_STABLE_RADIUS_M + Math.max(a, b, span(opposite), span(neighbor))
         if ((x - ex) ** 2 + (z - ez) ** 2 > stop * stop) {
-          const from = posBuf[m * 3 + 1]!
-          const to = sampleY(x, -z)
-          if (Number.isFinite(to) && Math.abs(to - from) > 0.001) {
-            fades.push({ vertex: m, from, to, stop2: stop * stop, elapsed: 0 })
-          }
+          // Transfer the DEM's deviation from its own edge, not its offset
+          // from a coarser mesh. This preserves peaks and gullies at any scale.
+          const fraction = a + b > 0 ? a / (a + b) : 0.5
+          const center = sampleY(x, -z)
+          const left = sampleY(posBuf[first * 3]!, -posBuf[first * 3 + 2]!)
+          const right = sampleY(posBuf[second * 3]!, -posBuf[second * 3 + 2]!)
+          const detail = center - (left + (right - left) * fraction)
+          // With missing samples follow the parent edge through its fade.
+          fades.push({
+            vertex: m, left: first, right: second, fraction,
+            detail: Number.isFinite(detail) ? detail : 0,
+            stop2: stop * stop, elapsed: 0,
+          })
         }
       }
     }
@@ -4075,9 +4187,9 @@ async function buildLocalTerrain(
     const zoom = Math.max(DEM_MIN_FALLBACK_Z, demZoomForDistance(dist) - qualityPreset.demZoomOffset)
     return elevationFromCache(lat, lon, dist, cache, fallback, zoom)
   }
-  const sampleTerrainY = (east: number, north: number) => {
+  const sampleTerrainY = (east: number, north: number, fallback = demAtSpot) => {
     const dist = Math.hypot(east, north)
-    const elev = sampleTerrainElevMsl(east, north)
+    const elev = sampleTerrainElevMsl(east, north, fallback)
     return (
       (elev - baseElev) * VERTICAL_EXAGGERATION - earthCurvatureDropM(dist)
     )
@@ -4493,8 +4605,10 @@ async function buildLocalTerrain(
     positions,
     uvs,
     indices,
-    sampleTerrainY,
+    (east, north) => sampleTerrainY(east, north, NaN),
     () => disposed,
+    MAX_TERRAIN_EXTRA_VERTS,
+    { gridResolution: resolution },
   )
   if (!refined || disposed) {
     return handle
@@ -4509,7 +4623,10 @@ async function buildLocalTerrain(
   computeVertexNormalsExact(geometry)
   replaceSpot(null)
   performance.mark('terrain:refined')
-  const refine = await createAdaptiveRefine(mesh, radiusM, sampleTerrainY, () => disposed)
+  // A missing tile must not inject the tripod altitude into an edge profile.
+  const refine = await createAdaptiveRefine(
+    mesh, radiusM, (east, north) => sampleTerrainY(east, north, NaN), () => disposed,
+  )
   if (disposed) {
     refine.dispose()
     return handle

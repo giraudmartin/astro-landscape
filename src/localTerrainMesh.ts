@@ -1325,8 +1325,11 @@ async function buildRingImageryTexture(
 // OOMed/hung the immersive load on res 1200 / 960 discs.
 export const EDGE_PHASES_DEG = [20, 10, 5, 2.5, 1.25, 0.6, 0.35, 0.2]
 const MAX_TERRAIN_EXTRA_VERTS = 750_000
-/** Skip only micro-edges; short-XZ cliffs must still split under stereo. */
+// A 70 cm edge under a 1 m tripod spans up to 39°. Even at preview
+// quality keep short edges angularly narrow around the projection pole.
 const MIN_EDGE_LEN_M = 0.7
+const NEAR_EDGE_COS = Math.cos(5 * Math.PI / 180)
+const MICRO_EDGE_M = 0.025
 
 function edgeCos(
   ax: number,
@@ -1357,9 +1360,11 @@ export function terrainEdgeNeedsSplit(
   dyWorld: number,
 ): boolean {
   const len = Math.hypot(bx - ax, by - ay, bz - az)
-  if (len < MIN_EDGE_LEN_M) return false
+  if (len < MICRO_EDGE_M) return false
   const cosLimit = Math.cos((phaseDeg * Math.PI) / 180)
-  if (edgeCos(ax, ay, az, bx, by, bz) < cosLimit) return true
+  const cos = edgeCos(ax, ay, az, bx, by, bz)
+  if (len < MIN_EDGE_LEN_M) return cos < Math.min(cosLimit, NEAR_EDGE_COS)
+  if (cos < cosLimit) return true
   if (phaseDeg > 1.25) return false
   const horiz = Math.hypot(bx - ax, bz - az)
   return dyWorld > 4 && horiz > 9
@@ -1539,10 +1544,12 @@ export async function refineTerrainEdges(
     const ax = pos[i * 3]!, ay = pos[i * 3 + 1]!, az = pos[i * 3 + 2]!
     const bx = pos[j * 3]!, by = pos[j * 3 + 1]!, bz = pos[j * 3 + 2]!
     const y0 = ay - TRIPOD_HEIGHT_M, y1 = by - TRIPOD_HEIGHT_M
-    if (Math.hypot(bx - ax, y1 - y0, bz - az) < MIN_EDGE_LEN_M) return limits.length
+    const length = Math.hypot(bx - ax, y1 - y0, bz - az)
+    if (length < MICRO_EDGE_M) return limits.length
     const la = eyeDistance(i, ax, y0, az), lb = eyeDistance(j, bx, y1, bz)
     const cos = la < 1e-8 || lb < 1e-8 ? 1 :
       Math.min(1, Math.max(-1, (ax * bx + y0 * y1 + az * bz) / (la * lb)))
+    if (length < MIN_EDGE_LEN_M && cos >= NEAR_EDGE_COS) return limits.length
     const stop = Math.abs(ay - by) > 4 && Math.hypot(bx - ax, bz - az) > 9
       ? Math.max(steepPhase, phase) : limits.length
     while (phase < stop && !(cos < limits[phase]!)) phase++
@@ -1821,6 +1828,9 @@ const ADAPT_REACH_M = 520
 const TRIPOD_STABLE_RADIUS_M = 12
 const DETAIL_FADE_MS = 600
 const ADAPT_COS = Math.cos((1.25 * Math.PI) / 180)
+// The adaptive pass measures from the actual eye, including low tripods.
+const ADAPT_NEAR_COS = Math.cos(9 * Math.PI / 180)
+const ADAPT_MIN_EDGE2 = 0.42
 const ADAPT_CELL_M = 64
 /**
  * Base faces per GPU index chunk. ANGLE (D3D11 / Metal) re-copies a whole
@@ -2406,13 +2416,13 @@ export async function createAdaptiveRefine(
       const dx = cenX[id]! - ex
       const dz = cenZ[id]! - ez
       const edge = maxEdge[id]!
-      if (edge * edge < 0.42 || dx * dx + dz * dz > 4 * edge * edge) return
+      if (edge < MICRO_EDGE_M || dx * dx + dz * dz > 49 * edge * edge) return
       const o = 3 * id
       const a = rel(indexBuf[o]!, ex, ey, ez)
       const b = rel(indexBuf[o + 1]!, ex, ey, ez)
       const c = rel(indexBuf[o + 2]!, ex, ey, ez)
       const cos = Math.min(edgeCos(...a, ...b), edgeCos(...b, ...c), edgeCos(...c, ...a))
-      if (cos >= 0.85) return
+      if (cos >= ADAPT_NEAR_COS) return
       seen[id] = scanGen
       candIds.push(id)
       candCos.push(cos)
@@ -2442,18 +2452,20 @@ export async function createAdaptiveRefine(
         const edge = maxEdge[id]!
         const reachEdge = ADAPT_REACH_M + edge
         if (d2 > reachEdge * reachEdge) continue
-        if (edge * edge < d2 * 0.0036 + 0.2) continue
+        if (edge * edge < d2 * 0.0036) continue
         const o = id * 3
         const a = indexBuf[o]!
         const b = indexBuf[o + 1]!
         const c = indexBuf[o + 2]!
         let worst = 1
         const consider = (p: number, q: number) => {
-          if (edgeLen2(p, q) < 0.42) return
+          const length2 = edgeLen2(p, q)
+          if (length2 < MICRO_EDGE_M ** 2) return
           if (!segNear(p, q, ex, ey, ez, reach2)) return
           const [ax, ay, az] = rel(p, ex, ey, ez)
           const [bx, by, bz] = rel(q, ex, ey, ez)
           const cos = edgeCos(ax, ay, az, bx, by, bz)
+          if (length2 < ADAPT_MIN_EDGE2 && cos >= ADAPT_NEAR_COS) return
           if (cos < worst) worst = cos
         }
         consider(a, b)
@@ -2569,8 +2581,10 @@ export async function createAdaptiveRefine(
       let opposite = -1
       let worst = ADAPT_COS
       const consider = (p: number, q: number, other: number) => {
-        if (edgeLen2(p, q) < 0.42 || !segNear(p, q, ex, ey, ez, reach2)) return
+        const length2 = edgeLen2(p, q)
+        if (length2 < MICRO_EDGE_M ** 2 || !segNear(p, q, ex, ey, ez, reach2)) return
         const cosine = edgeCos(...rel(p, ex, ey, ez), ...rel(q, ex, ey, ez))
+        if (length2 < ADAPT_MIN_EDGE2 && cosine >= ADAPT_NEAR_COS) return
         if (cosine < worst) {
           first = p
           second = q

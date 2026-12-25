@@ -307,9 +307,13 @@ void stelDiscardBow() {
       vec3 pixelRay = vec3(4.0 * st, dot(st, st) - 4.0);
       float alignment = dot(pixelRay, vStelRay);
       float rayScale = 4.0 + dot(st, st);
-      // Allow 60 degrees of interpolation error on coarse, visible slopes.
+      // Near the rear pole a folded triangle can still pass a hemisphere
+      // check at the edges of a wide frame. Limit that error to ~10° while
+      // keeping the existing tolerance for coarse slopes away from the pole.
+      float rayLen2 = dot(vStelRay, vStelRay);
+      float minCos2 = vStelRay.z > 0.9 ? 0.97 : 0.25;
       if (alignment <= 0.0 || alignment * alignment <
-          0.25 * rayScale * rayScale * dot(vStelRay, vStelRay)) discard;
+          minCos2 * rayScale * rayScale * rayLen2) discard;
     #endif
     return;
   }

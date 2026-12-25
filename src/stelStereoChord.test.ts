@@ -145,7 +145,12 @@ describe('terrain densify marks chord-prone edges wide', () => {
     ).toBe(true)
   })
 
-  it('micro-edge stays below the 3D length floor', () => {
+  it('splits a sub-70 cm edge under the tripod even during preview', () => {
+    expect(terrainEdgeNeedsSplit(-0.3, -1.7, 0, 0.3, -1.7, 0, 5, 0)).toBe(true)
+    expect(terrainEdgeNeedsSplit(-0.3, -1.7, 12, 0.3, -1.7, 12, finePhase, 0)).toBe(false)
+  })
+
+  it('leaves a short, angularly narrow edge alone', () => {
     const ax = 3
     const ay = 1 - TRIPOD_HEIGHT_M
     const az = -4

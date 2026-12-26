@@ -1,3 +1,4 @@
+import {normalizeForeground,type Placement} from './foreground'
 import { getActiveLocale, intlLocale, t } from './i18n'
 import { civilClockAuthoritative, type TimeZoneEngineStatus } from './timeZone'
 import {
@@ -42,6 +43,7 @@ export type FramingCaptureMode = 'dslr' | 'pano' | 'timelapse'
 
 /** Snapshot of viewfinder + look needed to restore a cadrage. */
 export type FramingViewSnapshot = {
+  foreground?: Placement[]
   frameMode: FramingCaptureMode
   focalMm: number
   orientation: ViewfinderOrientation
@@ -187,6 +189,7 @@ export function framingHasChanges(
     saved.frameRollDeg !== view.frameRollDeg ||
     clampEyeHeightM(saved.eyeHeightM) !== clampEyeHeightM(view.eyeHeightM) ||
     JSON.stringify(saved.panorama) !== JSON.stringify(view.panorama) ||
+    JSON.stringify(saved.foreground ?? []) !== JSON.stringify(view.foreground ?? []) ||
     JSON.stringify(saved.timelapse) !== JSON.stringify(view.timelapse)
 }
 
@@ -524,6 +527,7 @@ function normalizeViewSnapshot(value: unknown): FramingViewSnapshot {
       eye != null && Number.isFinite(eye) ? clampEyeHeightM(eye) : null,
     panorama,
     timelapse,
+    ...(Array.isArray(row.foreground) ? {foreground:normalizeForeground(row.foreground)} : {}),
   }
 }
 

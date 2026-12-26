@@ -1,3 +1,6 @@
+import { ForegroundTools } from './ForegroundTools'
+import { ForegroundStore } from './foregroundStore'
+import { createForegroundScene } from './foregroundScene'
 import type { RailView } from './railScene'
 import { flushSync } from 'react-dom'
 import type { RenderSequenceFrame } from './simulationExport'
@@ -415,6 +418,7 @@ type ImmersiveViewProps = {
   /** Share link: stage FOV / projection / lens / eye height on first open. */
   initialView?: ImmersiveInitialView
   /** Extra toolbar buttons (map dock, share link), before the framings button. */
+  onShareView: () => void
   toolbarExtras?: ReactNode
 }
 
@@ -525,10 +529,11 @@ export function ImmersiveView({
   framingApiRef,
   selectedShot, tripodShots, onPickTripodShot,
   initialView,
-  toolbarExtras,
+  toolbarExtras, onShareView,
 }: ImmersiveViewProps) {
   const { t, locale } = useLocale()
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
+  const [foreground] = useState(() => new ForegroundStore())
   const stripPhoneRef = useRef(isPhone)
   stripPhoneRef.current = isPhone
   const stripWantedRef = useRef(false)
@@ -1556,7 +1561,7 @@ export function ImmersiveView({
       },
       // In Free, walking or changing height still edits the tripod, looking around does not.
       getEditSnapshot: () => api.getSnapshot() ?? (beforeFree.current && {
-        ...beforeFree.current, eyeHeightM: clampEyeHeightM(eyeHeightM),
+        ...beforeFree.current, foreground:foreground.read().items, eyeHeightM: clampEyeHeightM(eyeHeightM),
       }),
       getSnapshot: (includeFreeView) => {
         const kind = cadrageSaveModeRef.current ?? (includeFreeView ? 'dslr' : null)
@@ -1571,6 +1576,7 @@ export function ImmersiveView({
         if (kind === 'timelapse') {
           return {
             frameMode: 'timelapse',
+            foreground:foreground.read().items,
             focalMm,
             orientation,
             sensorFormat,
@@ -1584,6 +1590,7 @@ export function ImmersiveView({
         }
         return {
           frameMode: kind,
+          foreground:foreground.read().items,
           focalMm,
           orientation,
           sensorFormat,
@@ -1596,6 +1603,7 @@ export function ImmersiveView({
         }
       },
       applySnapshot: (view, freeView, vfov) => {
+        foreground.restore(view.foreground)
         if (timelapsePreviewLookLockedRef.current) {
           endTimelapsePreviewRef.current()
         }
@@ -2899,6 +2907,8 @@ export function ImmersiveView({
       }),
       onTripodPlaceRequest,
     )
+    const objects = createForegroundScene(foreground,scene,renderer,mobileTerrain,host,camera,landscape.rayAt,landscape.screenAt,siteAt,
+      () => groundYAt, () => !activeRef.current || timelapsePreviewLookLockedRef.current || preparing)
     const stopLandscape = subscribeLandscapeTarget(() => {
       if (!getLandscapeTarget()?.locked) return
       unlockTargetFollowRef.current()
@@ -4611,6 +4621,8 @@ export function ImmersiveView({
         buildings = undefined
       }
 
+      objects.update(origin,groundYAt,latestSunAltDeg,cloudMoonDirection,cloudMoonStrength,landscapeMats,latestSunDir,sunLight.intensity,
+        localHaloRef.current.haze,activeTerrain,buildings?.group)
       const hideMarker = stripWantedRef.current || timelapsePreviewLookLockedRef.current
       framingMarker.update(hideMarker ? null : markerSettings.current, origin, camera, groundYAt)
       if (stripWantedRef.current) {
@@ -4724,6 +4736,7 @@ export function ImmersiveView({
       }
 
       const pass = photoRequest.current?.focus
+      if (pass) objects.focus(pass)
       if (pass) skyFocusOverlay.show(pass)
       if (pass) for (const mat of landscapeMats) updateTerrainFocus(mat, pass)
       // Advance once per view, even when the mirror reuses its previous texture.
@@ -4732,6 +4745,7 @@ export function ImmersiveView({
         cloudTimeSec += Math.max(0, weatherDt) * clouds.weather.wind
         clouds.cloudTimeSec = cloudTimeSec
       }
+      let selectionAnimating = false
       const waveOnly = waveWake
       waveWake = false
       const waterAnimating = prepareWater(camera, !useCubemap, clouds) || auroraAnimating
@@ -4779,6 +4793,7 @@ export function ImmersiveView({
             renderer.state.setScissorTest(true)
           }
           renderer.render(scene, camera)
+          if (!hideMarker && !lock) selectionAnimating = objects.drawSelection(nowMs)
           renderMeteors()
           const overlay = renderImmersiveLightPollution(sky, renderer, camera)
           if (canRetain && !region) waterDamage?.probe()
@@ -4861,6 +4876,8 @@ export function ImmersiveView({
             const x = 2*u-1, y = 1-2*v
             const dir = new THREE.Vector3(x*halfW,y*halfH,-1).normalize().applyEuler(rotation)
             const hit = pickLandscape(eye, dir, ground, FAR_TERRAIN_RADIUS_M)
+            const object = objects.distance(eye,dir)
+            if (object && (!hit || object.distanceToSquared(eye)<hit.distanceToSquared(eye))) return object.sub(eye).dot(axis)
             return hit ? hit.sub(eye).dot(axis) : 0
           }
         }
@@ -4871,6 +4888,7 @@ export function ImmersiveView({
           publish(null)
         } finally {
           skyFocusOverlay.mesh.visible = false
+          if (pass) objects.focus(null)
           if (pass) for (const mat of landscapeMats) updateTerrainFocus(mat, null)
         }
         invalidate()
@@ -4895,7 +4913,7 @@ export function ImmersiveView({
           (!regionPreload || regionPreload.warm) &&
           !timelapsePreviewLookLockedRef.current
         const dt = now - dprLastFrameAt
-        // Water and airglow redraw even when the camera is still.
+        // Water, selection and airglow redraw even when the camera is still.
         // Keep these frames sharp and out of the motion timing window.
         const moving = walking || motion?.active()
         if (motion && !moving && !stripWantedRef.current && !timelapsePreviewLookLockedRef.current) {
@@ -4942,15 +4960,15 @@ export function ImmersiveView({
         raf = window.requestAnimationFrame(tick)
         return
       }
-      if (waterAnimating) {
+      if (waterAnimating || selectionAnimating) {
         // Input can wake the camera immediately between wave frames.
         raf = 0
         window.clearTimeout(waterTimer)
         waterTimer = window.setTimeout(() => {
           if (raf || disposed || !activeRef.current) return
-          waveWake = true
+          waveWake = waterAnimating && !selectionAnimating
           wakeRenderLoop()
-        }, mobileTerrain ? 32 : 20)
+        }, waterAnimating ? (mobileTerrain ? 32 : 20) : 64)
         return
       }
       raf = 0
@@ -5152,6 +5170,7 @@ export function ImmersiveView({
       meteors.dispose()
       meteorLayer.current = null
       stopLandscape()
+      objects.dispose()
       landscape.dispose()
       skyBodies.dispose()
       cancelHalo()
@@ -6265,6 +6284,15 @@ export function ImmersiveView({
             />
           ) : null}
         </div>
+        <ForegroundTools store={foreground} phone={isPhone} share={onShareView}
+          disabled={!active || timelapsePreviewActive || !!singlePhoto}
+          onOpen={() => {
+            onFramingsOpenChange?.(false)
+            openImmersiveScenePanel(null)
+            setCelestialSearchOpen(false)
+            setTargetMinimized(true)
+            setMovePadOpen(false)
+          }} />
         {movePadOptIn && !movePadSuppressed && !stripOpen ? (
           <button
             type="button"

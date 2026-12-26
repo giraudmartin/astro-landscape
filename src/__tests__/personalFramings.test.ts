@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
+import {emission,placement,normalizeForeground} from '../foreground'
 import { filterLibrary, framingField, initialFilters, upcomingGroups } from '../framingLibrary'
 import {
   framingNightGroupDay,
   savePersonalFramings,
+  loadPersonalFramings,
   framingNightLabel,
   framingTypeBadgeLabel,
   framingTypeKind,
@@ -34,6 +36,31 @@ const view = {
 
 describe('framing library', () => {
   const spot = { id: 'b', name: 'Andenes', lat: 28.7, lon: -17.8 }
+  it('restores a local model by its library id without serialising the GLB',()=>{
+    const item={...placement('local:2f039ea8-68d7-4791-902f-20e86f13c239',spot),yaw:47,scale:1.75}
+    const saved=updateFramingCapture(row,{...view,foreground:[item]},Date.parse(row.peakUtc),null)
+    const storage=new Map<string,string>()
+    vi.stubGlobal('localStorage',{getItem:storage.get.bind(storage),setItem:storage.set.bind(storage)})
+    try{
+      expect(savePersonalFramings([saved])).toBe(true)
+      expect(loadPersonalFramings()[0].view.foreground).toEqual([item])
+    }finally{vi.unstubAllGlobals()}
+  })
+  it('round-trips foreground transforms and detects light edits without changing old framings',()=>{
+    const tent={...placement('bivouac',spot),yaw:85,scale:1.13,lift:.15,power:120,kelvin:4100}
+    const time=Date.parse(row.peakUtc)
+    expect(framingHasChanges(row,{...view,foreground:[]},time)).toBe(false)
+    const edited={...view,foreground:[tent]}
+    expect(framingHasChanges(row,edited,time)).toBe(true)
+    const saved=updateFramingCapture(row,edited,time,null)
+    expect(saved.view.foreground).toEqual([tent])
+    expect(framingHasChanges(saved,edited,time)).toBe(false)
+    expect(framingHasChanges(saved,{...view,foreground:[{...tent,kelvin:2200}]},time)).toBe(true)
+    expect(normalizeForeground([tent,tent,null,{...tent,id:'x',model:'unknown'}])).toEqual([tent])
+    expect(emission(tent,3)).toBe(0)
+    expect(emission(tent,-3)).toBe(.6)
+    expect(emission(tent,-9)).toBe(1.2)
+  })
   const row = createPersonalFraming({
     name: 'Photo', lat: spot.lat, lon: spot.lon, heightM: 2100,
     peakUtc: '2026-12-11T22:40:47.123Z', peakLocal: '2026-12-11T22:40:47',

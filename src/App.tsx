@@ -2010,6 +2010,7 @@ export default function App() {
             onFramingCanSaveChange={setImmersiveCanSaveFraming}
             framingApiRef={framingApiRef}
             initialView={linkSession ? linkInitialView : undefined}
+            onShareView={shareCurrentView}
             toolbarExtras={
               <>
               {!stripOpen ? (
@@ -2028,7 +2029,7 @@ export default function App() {
                 <MapDockIcon size={16} state={dockLayout ?? 'hidden'} />
               </button>
               ) : null}
-              <button
+              {!isPhone && <button
                 type="button"
                 className="celestial-dock__toggle immersive__share-btn"
                 aria-label={
@@ -2046,7 +2047,7 @@ export default function App() {
                 }}
               >
                 <ShareLinkIcon size={16} />
-              </button>
+              </button>}
               </>
             }
             onExit={() => leaveFraming(() => {
@@ -2394,7 +2395,7 @@ export default function App() {
             ? t('immersive.exitMessage')
             : t('framings.discardMessage', { name: leavePrompt.dirtyName })}
           confirmLabel={leavePrompt.exit ? t('immersive.confirmExit') : t('framings.discard')}
-          tone={leavePrompt.dirtyName === null ? 'primary' : 'danger'}
+          tone="danger"
           focusCancel={leavePrompt.exit}
           onClose={() => setLeavePrompt(null)}
           onConfirm={() => {

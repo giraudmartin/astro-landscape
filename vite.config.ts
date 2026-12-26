@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { localScans } from './vite/localScans.ts'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { mapterhornProxyPlugin } from './vite/mapterhornProxyPlugin.ts'
@@ -27,7 +28,7 @@ export default defineConfig({
       '#tzf-wasm-bytes': resolve(rootDir, 'src/tzfWasmBytes.ts'),
     },
   },
-  plugins: [react(), mapterhornProxyPlugin()],
+  plugins: [react(), localScans(), mapterhornProxyPlugin()],
   build: {
     rolldownOptions: { input: { main: resolve(rootDir, 'index.html'), aurores: resolve(rootDir, 'aurores.html') } },
   },

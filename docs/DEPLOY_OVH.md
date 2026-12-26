@@ -2,7 +2,7 @@
 
 **Architecture (locked)**  
 - **Horizon** (Photo Sightline): existing VPS stack — front `/var/www/photo-sightline`, NestJS API, PostGIS, LiDAR/RGE. Deploy: GitHub Action → SSH → `scripts/deploy-alpha.sh`. Domain: `horizon.sadr3d.com`.  
-- **Sphere** (this repo): static Vite build via Caddy on the **same** VPS. Deploy: GitHub Action → SSH → `scripts/deploy-sphere.sh`. Domain: `sphere.sadr3d.com`.  
+- **Sphere** (this repo): Vite build via Caddy with a loopback-only Namib scan service on the **same** VPS. Deploy: GitHub Action → SSH → `scripts/deploy-sphere.sh`. Domain: `sphere.sadr3d.com`.
 - VIIRS COG (~64 Mo): served **as-is** (no pre-tiling) from a **persistent** directory outside the web publish tree.
 
 No Vercel / Blob path for Sphere.
@@ -116,6 +116,25 @@ bash scripts/deploy-sphere.sh
 ```
 
 Or **Actions → Deploy Sphere → Run workflow**.
+
+## Namib scan service
+
+Production uses Node 24 at /usr/bin/node. Keep the master key outside the web root and git. On the VPS, create the private directory as ubuntu with mode 0700. Transfer the existing 32-byte Namib.sadrkey over SSH to /home/ubuntu/sadr3d-sphere/private/Namib.sadrkey and set mode 0600. Never put this value in a VITE variable.
+
+After the encrypted packages and server code are present in the checkout, run as ubuntu:
+
+```bash
+cd ~/sadr3d-sphere/astro-landscape
+SADR_KEY_FILE="$HOME/sadr3d-sphere/private/Namib.sadrkey" /usr/bin/node server/start.ts --check
+sudo install -m 0644 deploy/sadr3d-scans.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now sadr3d-scans.service
+sudo systemctl status sadr3d-scans.service
+```
+
+Merge the /api/scans/* handle_path from the Caddy example into the Sphere block only. Validate and reload Caddy as in step 4. The prefix is stripped before forwarding to 127.0.0.1:5198. Only HTTPS requests from the configured Sphere origin are expected. The service is public and the origin checks do not authenticate users. Review distribution rights before activation. Restart the service after changes to the server code. Check all nine packages before deploying the client. People require POST /api/scans/human and the matching src/humans/poses.json manifest. The two tents require successful POST requests to /api/scans/rondane and /api/scans/ringstind. If offline, the viewer can still display pre-rendered trees.
+
+To smoke test the live setup, place Namib 06 on the HTTPS site. The POST to /api/scans/namib06 should return HTTP 200 with private, no-store. There is no user key prompt. Check the service log with journalctl -u sadr3d-scans.service if a fallback is displayed.
 
 ## HTTP cache (Sphere)
 

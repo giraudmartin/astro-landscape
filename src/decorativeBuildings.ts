@@ -677,6 +677,7 @@ export function createDecorativeBuildings(
   }
 
   return {
+    group,
     update(origin: Origin, east: number, north: number, ground: Ground, sunAltitude = 90,
       nextQuality: BuildingQuality = 'high') {
       night.value = 1 - THREE.MathUtils.smoothstep(sunAltitude, -6, 1)

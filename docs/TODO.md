@@ -5,9 +5,10 @@
 - [ ] Sur Pixel 9 Pro, mesurer la puissance et les intervalles de présentation sur plusieurs séries après optimisation de l’eau. Vérifier la cadence au repos la nuit (22,6 → 20,4 dessins/s sur une paire) et étudier la suspension des reflets lorsque le masque d’eau est entièrement occulté. Refaire le contrôle visuel des photos et des nuages sur d’autres GPU mobiles. Voir `artifacts/pixel-water/rapport.html`.
 - [ ] Éviter les collisions des noms de constellations avec la graduation de hauteur sur téléphone (Petit Cheval sur le Pixel 9 Pro, `artifacts/pixel-fix/after/B2-end.png`).
 
-- [ ] Permettre de placer et de déplacer des objets 3D dans la scène (personnes, arbres, etc.) pour évaluer l’échelle du paysage et la parallaxe du premier plan lors d’un timelapse sur rail.
-- [ ] Permettre l’import d’un modèle 3D personnel. Envisager un fichier GLB autonome, statique, avec textures intégrées et échelle en mètres. Définir les limites de poids, de triangles et de résolution des textures après des essais sur mobile et ordinateur. Vérifier le fichier à l’import et expliquer comment corriger les éventuels dépassements.
-- [ ] Proposer un bouton « Copier le prompt » pour créer un objet avec une IA 3D. Inclure la description de l’objet, ses dimensions réelles, sa base au niveau du sol et les contraintes de l’importateur. Générer le prompt à partir des mêmes limites que celles utilisées pour valider le fichier.
+- [ ] Vérifier les droits de diffusion du mannequin Fab et les mentions d’auteur avant publication.
+- [ ] Mesurer sur téléphones physiques le coût des frontales et vérifier les ombres sur un relief réel. Contrôler aussi les cadrages au téléobjectif, les panoramas et les exports photo.
+- [ ] Prévoir les accessoires optionnels (sac à dos, torche et bâtons de randonnée).
+- [ ] Étudier le pointage de l’index vers un objet céleste sélectionné.
 
 - [ ] **Pluies d’étoiles filantes** — Inclure les traînées sans l’icône du radiant dans les exports photo et panorama. Affiner la cadence avec la Lune, la pollution lumineuse et les profils d’activité observés.
 

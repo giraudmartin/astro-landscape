@@ -58,3 +58,8 @@ scripts/_openngc_addendum.csv
 *.sln
 *.sw?
 /public/pl-tiles/
+
+# Purchased scans (local development only)
+/private-scans/
+/namibian_desert_dry_vegetation*
+*.sadrkey

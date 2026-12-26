@@ -1,0 +1,21 @@
+[Unit]
+Description=Sadr3D Sphere encrypted scan service
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/sadr3d-sphere/astro-landscape
+Environment=SADR_KEY_FILE=/home/ubuntu/sadr3d-sphere/private/Namib.sadrkey
+ExecStart=/usr/bin/node server/start.ts
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+RestrictAddressFamilies=AF_INET AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

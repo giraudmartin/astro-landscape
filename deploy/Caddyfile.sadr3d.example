@@ -87,6 +87,13 @@ sphere.sadr3d.com {
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	}
 
+	handle_path /api/scans/* {
+		request_body {
+			max_size 512
+		}
+		reverse_proxy 127.0.0.1:5198
+	}
+
 	# Persistent VIIRS COG (~64 Mo) — outside the rsync --delete web root.
 	# URL matches app default: /light-pollution/viirs-vnl-2024-500m.cog.tif
 	# Caddy file_server supports Range → 206 Partial Content.

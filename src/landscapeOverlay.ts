@@ -164,7 +164,19 @@ export function createLandscapeOverlay(
     pin.classList.toggle('is-locked', !!getLandscapeTarget()?.locked)
   }
   return {
-    direction, update,
+    direction, update, rayAt,
+    screenAt(point:PerspectiveCamera['position']){
+      const {width:w,height:h,left,top}=host.getBoundingClientRect()
+      const dir=point.clone().sub(camera.position).normalize()
+      const strip=getStrip()
+      if(strip){
+        const p=projectSky(strip,w,h,Math.atan2(dir.x,-dir.z)*180/Math.PI,Math.asin(dir.y)*180/Math.PI)
+        return {x:left+p.x,y:top+p.y}
+      }
+      const eye=dir.applyQuaternion(camera.quaternion.clone().invert())
+      const p=stelProjectEye({x:eye.x,y:eye.y,z:-eye.z},fov(),w/h)
+      return p&&{x:left+(1+p.ndcX)*w/2,y:top+(1-p.ndcY)*h/2}
+    },
     dispose() {
       cancelHold()
       host.removeEventListener('pointerdown', startHold)

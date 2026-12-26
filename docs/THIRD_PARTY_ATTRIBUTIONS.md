@@ -76,3 +76,44 @@ The 32K layers use the ESO publication TIFF, reprojected from its embedded astro
 - Boundaries via [tzf-wasm](https://github.com/ringsaturn/tzf-wasm) (MIT) and [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) (Evan Siroky), derived from OpenStreetMap.
 - Data license: [ODbL](https://opendatacommons.org/licenses/odbl/). Commercial use of Sphere is allowed. The timezone database stays under ODbL. Sphere’s own code is separate.
 - Update the polygons with `npm install tzf-wasm@latest`, then rebuild. The in-app cache key is that package version.
+
+## Camping tents
+
+The [Rondane](https://www.fab.com/listings/3c32a8f8-10c6-4b66-9b0d-6ccd79808113) and [Ringstind](https://www.fab.com/listings/86d248e0-b784-4481-bb59-424818da0ab0) models and previews derive from 3DImaginationHub assets on Fab. Keep them separate from any general source code license. Keep the original GLBs in Downloads. Run `node scripts/pack-tents.mjs` with the existing private key and Playwright Chromium to rebuild the thumbnails and encrypted packages. The original bivouac placement ID maps to Rondane.
+
+Both tents require the scan service below. Their payload is a gzip-compressed, optimized GLB. The static build includes thumbnails only. Session encryption cannot prevent a viewer from capturing geometry.
+
+## Human mannequin
+
+The eight pose previews and the encrypted `human.sadr3d` package derive from the supplied “Blender IK and FX Rigged Doll Male” archive, source file `PM_Sketchfab_Ani_SupMale_Doll_11-13-20_01.blend`. The archive contains no licence text. Confirm the author's credit and distribution terms before publishing these derivatives. Keep the original files outside the repository.
+
+To rebuild from the repository root, open the extracted source in Blender 5.2 in background mode with automatic scripts disabled. The first command applies the rig's deformation weights and exports posed vertices and attachment frames to the ignored artifacts directory. The second requires the existing scan service key and creates the four shared levels of detail, previews and private package.
+
+```powershell
+blender -b --factory-startup --disable-autoexec "path/to/PM_Sketchfab_Ani_SupMale_Doll_11-13-20_01.blend" --python-exit-code 1 -P scripts/prepare-human.py
+node scripts/pack-humans.mjs
+```
+
+The photographer poses use original procedural camera and tripod geometry from `src/humans/photoKit.ts`. The previews use the same geometry as the viewer.
+
+Keep `src/humans/poses.json` and `src/namib/human.sadr3d` together when deploying. The manifest contains byte offsets into the Meshopt payload. The browser requests it only when placing or restoring a person.
+
+## Namib trees
+
+The six Namib foreground objects use meshes and renders derived from [Adriano Valentini’s Namibian Desert Dry Trees Vegetation Scan Pack 12](https://www.fab.com/listings/d176686c-93c5-483e-9806-168e7afd4a7e), acquired under the [Fab Standard License](https://www.fab.com/eula). These assets are excluded from any general license on the source code.
+
+Every visitor gets continuous 3D automatically when the [scan service](DEPLOY_OVH.md#namib-scan-service) is available. The static build contains the WebP fallback views. The six encrypted packages stay outside the web root. The viewer uses the 24 rendered angles only when the service or browser cryptography is unavailable or the response fails validation.
+
+The master key stays on the server. Each response encrypts the mesh for a temporary browser key. Any visitor who can render a tree can potentially capture its geometry. This is a public service, and session encryption alone does not establish licensing compliance.
+
+Keep the local key at ~/Sadr3D-Private/Namib.sadrkey and back it up separately. Never publish the key, original ZIP, working GLBs or local network traces. Vite development and preview serve the same protocol on HTTP localhost. Set VITE_RENDER_ONLY=1 before starting Vite to test the rendered fallback.
+
+To regenerate the assets as a license holder, run these steps from the project root using Blender 5.2, Edge and Node 24. Blender reads the ZIP from Downloads and creates unencrypted working GLBs in ~/Sadr3D-Private/Namib. The packer reuses the existing 32-byte key. It refuses to generate a replacement when the existing Namib 06 package is present.
+
+```powershell
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P scripts/prepare-namib.py
+node scripts/bake-namib.mjs
+node scripts/pack-namib.mjs
+```
+
+SADR3D v1 uses the eight-byte ASCII header SADR3D01, a random 12-byte IV, AES-256-GCM ciphertext and a 16-byte authentication tag. Authenticated data binds the version to the catalogue ID. The binary payload layout is documented in src/sadr3d.ts.

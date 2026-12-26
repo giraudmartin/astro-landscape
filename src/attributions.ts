@@ -14,6 +14,13 @@ export type AttributionEntry = {
 
 export const APP_ATTRIBUTIONS: readonly AttributionEntry[] = [
   {
+    id: 'namib',
+    nameKey: 'settings.attr.namib',
+    credit: 'Rendered from Namibian Desert Dry Trees Vegetation Scan Pack 12 by Adriano Valentini.',
+    url: 'https://www.fab.com/listings/d176686c-93c5-483e-9806-168e7afd4a7e',
+    license: { name: 'Fab Standard', url: 'https://www.fab.com/eula' },
+  },
+  {
     id: 'hyg',
     nameKey: 'settings.attr.hyg',
     credit:

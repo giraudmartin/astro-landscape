@@ -318,6 +318,8 @@ export function useTimelapsePreview({
     clearTimer()
     const session = sessionRef.current
     if (!session) return
+    // A seek in this same event must see the pause before React commits it.
+    phaseRef.current = 'paused'
     setStatus(previewStatus(session, 'paused', shotIndexRef.current))
   }, [])
 

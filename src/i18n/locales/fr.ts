@@ -889,6 +889,8 @@ export const fr = {
     },
     layersAria: 'Couches célestes',
     layer: {
+      milkyLoading: 'Voie lactée en cours de chargement · aperçu provisoire',
+      milkyMissing: 'Voie lactée incomplète · données indisponibles',
       nakedEye: 'Vision à l’œil nu',
       milkyWay: 'Voie lactée',
       constellations: 'Constellations',

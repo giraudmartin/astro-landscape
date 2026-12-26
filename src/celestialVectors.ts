@@ -56,7 +56,7 @@ export {
  */
 export function celestialStarSizePx(mag: number): number {
   const m = THREE.MathUtils.clamp(mag, -1.5, 6.5)
-  // Base disc stays modest — diffuse glow expands via glowPad, not a fat core.
+  // Base footprint before zoom and the minimum sampling diameter.
   const flux = 10 ** (-0.4 * (m - 4))
   return 2.0 + flux ** 0.32 * 3.2
 }
@@ -277,26 +277,25 @@ export function starDisplayColorFromBv(
 
 const STAR_PROFILE_GLSL = /* glsl */ `
         float g = clamp(uGlow, 0.0, 1.0);
-        vHalo = aHalo * (0.25 * g + 0.75 * g * g);
-        float glowPad = 1.0 + g * clamp(aHalo, 0.0, 1.0) * 2.6;
-        float r = aSize * uPixelRatio * uZoomBoost * glowPad;
-        float diameter = clamp(r, 2.4, uMaxPointSize);
+        // Keep a fixed footprint as glow changes. Only the wings gain light.
+        vHalo = aHalo * g;
+        float diameter = min(aSize * uPixelRatio * uZoomBoost, uMaxPointSize);
         // Blend the two Météore sizes by magnitude, keeping the adjustable photo bloom.
         float bright = 1.0 - smoothstep(2.0, 5.5, aMag);
         // From 144° to 270°, taper the bright-star footprint without losing faint samples.
         float wide = 1.0 - smoothstep(${starZoomBoostForFov(270)}, ${starZoomBoostForFov(144)}, uZoomBoost);
         float compactBright = bright * (1.0 - 0.65 * wide);
         if (uEyeCore > 0.5) {
-          diameter = min(mix(6.0, 12.0, compactBright) * min(uPixelRatio, 1.6), uMaxPointSize);
+          diameter = min(mix(6.0, 12.0, compactBright) * uPixelRatio, uMaxPointSize);
           // Restore contrast where the photographic brightness floor flattens faint stars.
           vBrightness *= mix(0.10, 0.74, 1.0 - smoothstep(2.0, 7.2, aMag));
           vHalo = compactBright * g;
           vColor = mix(vColor, vec3(0.94), 0.85 - 0.25 * bright);
         } else {
           // Keep faint cores sampled even between pixels at wide angles.
-          float minDiameter = mix(12.0, 18.0, compactBright) * min(uPixelRatio, 1.6);
+          float minDiameter = mix(13.0, 17.0, compactBright) * uPixelRatio;
           diameter = min(max(diameter, minDiameter), uMaxPointSize);
-          vBrightness *= mix(0.14, 1.0, 1.0 - smoothstep(2.0, 7.2, aMag));
+          vBrightness *= mix(0.19, 1.0, 1.0 - smoothstep(2.0, 7.2, aMag));
           vHalo *= compactBright;
         }
         // Preserve the original point through 87.2°, then taper to the sampling floor.
@@ -304,30 +303,31 @@ const STAR_PROFILE_GLSL = /* glsl */ `
           ${1 / starZoomBoostForFov(87.2)}, ${1 / starZoomBoostForFov(240)},
           1.0 / max(uZoomBoost, 0.2)
         );
-        float sampleFloor = uEyeCore > 0.5 ? 5.0 : 10.5;
+        float sampleFloor = (uEyeCore > 0.5 ? 5.0 : 10.5) * uPixelRatio;
         diameter = mix(diameter, min(diameter, max(sampleFloor, diameter * 0.63)), overview);
 `
 
-export const STAR_POINT_SIZE_GLSL = STAR_PROFILE_GLSL + 'gl_PointSize = diameter;'
+export const STAR_POINT_SIZE_GLSL = STAR_PROFILE_GLSL + 'vDiameter = diameter; gl_PointSize = diameter;'
 
 const STAR_ENERGY_GLSL = /* glsl */ `
         // Long soft fade — never a hard disc rim.
         float edge = 1.0 - smoothstep(0.2, 1.0, r2);
-        // Tiny hot core (pinprick). Glow must NOT enlarge this into a pâté.
-        float coreGain = vBrightness * uOpacity * uSkyComp;
-        float core = exp(-r2 * 110.0) * 2.0 * coreGain;
-        float coreE = 1.0 - exp(-core * 0.8);
-        // Diffuse bloom: wide + dim. Peak stays well under white clip.
+        // Approximate a pixel box filter with variance 1/12 px². Conserve
+        // integrated energy when the star falls between pixel centres.
+        float shape = 115.0;
+        float filterGain = 1.0 / (1.0 + shape * (2.0 / 3.0) / (diameter * diameter));
+        float peak = 1.0 - exp(-1.6 * vBrightness * uOpacity * uSkyComp);
+        float coreE = peak * filterGain * exp(-r2 * shape * filterGain);
         float bloomGain = (0.55 + 0.45 * vBrightness) * uOpacity
           * mix(0.9, 1.1, clamp(uSkyComp - 1.0, 0.0, 1.0));
-        // At max vHalo, falloffs go very soft → large milky aura, not a cookie.
-        float mid = exp(-r2 * mix(4.8, 1.25, vHalo)) * vHalo * 0.55 * bloomGain;
-        float outer = exp(-r2 * mix(2.0, 0.45, vHalo)) * vHalo * 0.38 * bloomGain;
-        float far = exp(-r2 * mix(0.95, 0.18, vHalo)) * vHalo * 0.2 * bloomGain;
+        float mid = exp(-r2 * 26.0) * vHalo * 0.29 * bloomGain;
+        float outer = exp(-r2 * 7.0) * vHalo * 0.12 * bloomGain;
+        float far = exp(-r2 * 2.5) * vHalo * 0.035 * bloomGain;
         float energy = (coreE + mid + outer + far) * edge;
 `
 
 export const STAR_FRAGMENT_GLSL = /* glsl */ `
+        float diameter = vDiameter;
         if (vBrightness <= 0.0) discard;
         vec2 p = gl_PointCoord * 2.0 - 1.0;
         float r2 = dot(p, p);
@@ -481,7 +481,7 @@ function createHygStarPoints(
       varying float vPointWeight;
       varying vec3 vColor;
       varying float vBrightness;
-      varying float vHalo;
+      varying float vHalo, vDiameter;
       void main() {
         float reveal = starReveal(mat3(modelMatrix) * position, aMag, uMagLimit);
         float transmission = 1.0;
@@ -519,6 +519,7 @@ function createHygStarPoints(
         // Wide sprite only for bloom room (PSF stays soft & dim in the fringe).
         ${STAR_PROFILE_GLSL}
         ${PHOTO_PROFILE_GLSL}
+        vDiameter = diameter;
         gl_PointSize = diameter;
         if (uEclipseSky > 0.0) vHalo *= reveal;
         else if (uEyeCore < 0.5) vHalo *= transmission;
@@ -539,7 +540,7 @@ function createHygStarPoints(
       varying float vPointWeight;
       varying vec3 vColor;
       varying float vBrightness;
-      varying float vHalo;
+      varying float vHalo, vDiameter;
       void main() {
         #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
           gl_FragDepth = vIsPerspective == 0.0 ? gl_FragCoord.z : log2(vFragDepth) * logDepthBufFC * 0.5;
@@ -560,6 +561,9 @@ function createHygStarPoints(
   })
 
   const points = new THREE.Points(geometry, material)
+  points.onBeforeRender = renderer => {
+    material.uniforms.uPixelRatio.value = material.uniforms.uPhotoCapture.value ? 2 : renderer.getPixelRatio()
+  }
   points.name = 'hygCelestialStars'
   points.frustumCulled = false
   // Above milky way / grid / figures so pinpricks stay readable.
@@ -770,7 +774,10 @@ function createHygStarTrails(
 
   const lines = new THREE.LineSegments(geometry, material)
   lines.name = 'hygCelestialStarTrails'
-  lines.onBeforeRender = renderer => { renderer.getCurrentViewport(material.uniforms.uViewport.value) }
+  lines.onBeforeRender = renderer => {
+    material.uniforms.uPixelRatio.value = material.uniforms.uPhotoCapture.value ? 2 : renderer.getPixelRatio()
+    renderer.getCurrentViewport(material.uniforms.uViewport.value)
+  }
   lines.frustumCulled = false
   lines.visible = false
   lines.renderOrder = -4
@@ -926,12 +933,6 @@ export function createCelestialVectorLayers(
       layerOpacity = THREE.MathUtils.clamp(opacity, 0, 1)
       applyStarOpacity()
       figureMat.opacity = figureBase * layerOpacity
-      if (typeof window !== 'undefined') {
-        starMat.uniforms.uPixelRatio.value = Math.min(
-          window.devicePixelRatio || 1,
-          2,
-        )
-      }
     },
     setStarBrightness: (brightness) => {
       starBrightness = clampStarBrightness(brightness)

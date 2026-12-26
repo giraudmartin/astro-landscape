@@ -167,6 +167,36 @@
     visibility 0s linear 0s;
 }
 
+/* WebKit repaints the two blurred shadows on every frame behind the glass.
+ * Reuse the same shadows rendered by scripts/render-timeline-shadows.mjs.
+ * 64px of outset + 40px inside each corner, at 2x (3x on phones). */
+@supports (-webkit-backdrop-filter: blur(1px)) {
+  .moon-timeline-dock {
+    box-shadow: none;
+  }
+
+  .moon-timeline-dock::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    pointer-events: none;
+    border-image: url("./assets/timeline-shadow-18.png") 208 / 104px / 64px stretch;
+  }
+
+  @media (max-width: 1440px) {
+    .moon-timeline-dock::before {
+      border-image-source: url("./assets/timeline-shadow-16.png");
+    }
+  }
+
+  @media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+    .moon-timeline-dock::before {
+      border-image-source: url("./assets/timeline-shadow-14.png");
+      border-image-slice: 312;
+    }
+  }
+}
+
 /* Large map dock: center + clamp inside the Three pane. */
 html.map-dock-large .moon-timeline-dock {
   left: calc(
@@ -1687,7 +1717,7 @@ button.moon-preview-timeline__mark--button:hover .moon-preview-timeline__mark-do
     letter-spacing: 0.01em;
     line-height: 1.15;
     padding: 2px 2px;
-    min-height: 0;
+    min-height: 32px;
   }
 
   .moon-timeline-dock__time {
@@ -1713,6 +1743,12 @@ button.moon-preview-timeline__mark--button:hover .moon-preview-timeline__mark-do
 
   .moon-timeline-dock__time-shot {
     font-size: 0.58rem;
+  }
+
+  @media (max-width: 359px) {
+    .moon-timeline-dock__time-shot { display: none; }
+    .moon-timeline-dock__datetime { gap: 2px; }
+    .moon-timeline-dock__time-main { min-width: 0; padding: 0 4px; }
   }
 
   @media (max-width: 360px) {

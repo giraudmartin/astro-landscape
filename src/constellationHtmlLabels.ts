@@ -51,6 +51,7 @@ export type ConstellationHtmlLabelsHandle = {
 
 type Anchor = {
   el: HTMLSpanElement
+  halfWidth: number
   /** IAU / figure name key for live i18n refresh. */
   name: string
   local: THREE.Vector3
@@ -113,6 +114,10 @@ export function createConstellationHtmlLabels(
   layer.setAttribute('aria-hidden', 'true')
   host.appendChild(layer)
 
+  // Measure only on creation and locale changes, never force layout during a pan.
+  const measure = document.createElement('canvas').getContext('2d')
+  if (measure) measure.font = '600 12px system-ui'
+  const labelRadius = (text: string) => Math.ceil((measure?.measureText(text).width ?? text.length * 7) / 2) + 5
   const anchors: Anchor[] = buildAnchors(CONSTELLATION_FIGURES, radius).map(
     (a) => {
       const el = document.createElement('span')
@@ -120,13 +125,15 @@ export function createConstellationHtmlLabels(
       el.textContent = a.text
       el.style.display = 'none'
       layer.appendChild(el)
-      return { el, name: a.name, local: a.local }
+      return { el, name: a.name, local: a.local, halfWidth: labelRadius(a.text) }
     },
   )
 
+  const occupied = new Float32Array(anchors.length * 3)
   const relabel = () => {
     for (const a of anchors) {
       a.el.textContent = constellationLabel(a.name) ?? a.name
+      a.halfWidth = labelRadius(a.el.textContent)
     }
   }
   const unsubscribeLocale = subscribeLocale(relabel)
@@ -192,9 +199,9 @@ export function createConstellationHtmlLabels(
       _forward.negate()
 
       const aspect = canvasWidth / canvasHeight
-      const margin = 0.08
+      let used = 0
 
-      for (const a of anchors) {
+      labels: for (const a of anchors) {
         _world.copy(a.local).applyMatrix4(celestialRoot.matrixWorld)
         _dir.copy(_world).sub(_camPos)
         const dist = _dir.length()
@@ -220,22 +227,40 @@ export function createConstellationHtmlLabels(
           !ndc ||
           !Number.isFinite(ndc.ndcX) ||
           !Number.isFinite(ndc.ndcY) ||
-          Math.abs(ndc.ndcX) > 1 + margin ||
-          Math.abs(ndc.ndcY) > 1 + margin
+          Math.abs(ndc.ndcX) > 1 ||
+          Math.abs(ndc.ndcY) > 1
         ) {
-          a.el.style.display = 'none'
-          continue
-        }
-
-        // Only sample ridges for labels inside the projection and its margin.
-        if (terrainOccluded && _dir.y < OCCLUSION_MAX_DIR_Y &&
-            terrainOccluded(_camPos, _dir, dist)) {
           a.el.style.display = 'none'
           continue
         }
 
         const x = ((ndc.ndcX + 1) / 2) * canvasWidth
         const y = ((1 - ndc.ndcY) / 2) * canvasHeight
+        const side = Math.abs(y - canvasHeight / 2) < 126 ? 48 : 0
+        if (x < a.halfWidth + side || x > canvasWidth - a.halfWidth - side ||
+            y < 62 || y > canvasHeight - 14 ||
+            (canvasWidth <= 600 && y < 110 && Math.abs(x - canvasWidth / 2) < 115 + a.halfWidth)) {
+          a.el.style.display = 'none'
+          continue
+        }
+        for (let i = 0; i < used; i += 3) {
+          if (Math.abs(y - occupied[i + 1]) < 18 &&
+              Math.abs(x - occupied[i]) < a.halfWidth + occupied[i + 2]) {
+            a.el.style.display = 'none'
+            continue labels
+          }
+        }
+
+        // Only sample ridges for labels inside the projection.
+        if (terrainOccluded && _dir.y < OCCLUSION_MAX_DIR_Y &&
+            terrainOccluded(_camPos, _dir, dist)) {
+          a.el.style.display = 'none'
+          continue
+        }
+
+        occupied[used++] = x
+        occupied[used++] = y
+        occupied[used++] = a.halfWidth
         a.el.style.display = 'block'
         a.el.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`
       }

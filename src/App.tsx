@@ -1556,6 +1556,7 @@ export default function App() {
   const mapDockDesktopFits = useMatchMedia(MAP_DOCK_DESKTOP_MQ)
   /** Phone, and tablets too narrow for a side dock: large → top half. */
   const mapDockPhoneBand = isPhone || !mapDockDesktopFits
+  const shortViewfinder = useMatchMedia('(orientation: landscape) and (max-height: 480px)')
   const mapDockMode = spotMode || pickingGround ? 'large' : isPhone ? phoneMapMode(mapDock.desktopMode) : mapDock.desktopMode
   // Strip view: hide the map dock without changing the saved preference.
   const dockLayout: MapDockLayout | null = !immersive || stripOpen
@@ -2441,7 +2442,8 @@ export default function App() {
           zoneUnavailable={zoneUnavailable}
           coveredByLegend={auroraLegend !== null || (plHeatmapEnabled && plLegendOpen)}
           selectedCelestial={selectedCelestial}
-          forceCompact={dockLayout === 'half' || (dockLayout === 'mini' && mapDockPhoneBand)}
+          forceCompact={(immersive && shortViewfinder) || dockLayout === 'half' ||
+            (dockLayout === 'mini' && mapDockPhoneBand)}
           onScrubbingChange={setScrubbingMapTime}
           onDateChange={onDateChange}
           onPlayheadChange={onPlayheadChange}

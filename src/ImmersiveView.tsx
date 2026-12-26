@@ -1016,6 +1016,7 @@ export function ImmersiveView({
   // Temporary preview only. Never write the visual overrides into saved settings.
   const [nakedEye, setNakedEye] = useState(initialView?.nakedEye === true)
   const [showMilkyWay, setShowMilkyWay] = useState(savedImmersive.showMilkyWay)
+  const [milkyStatus, setMilkyStatus] = useState<'loading' | 'missing' | 'ready'>('ready')
   const [milkyWayNebLook, setMilkyWayNebLook] = useState<MilkyWayNebLook>(
     DEFAULT_MILKY_WAY_NEB_LOOK,
   )
@@ -1911,7 +1912,6 @@ export function ImmersiveView({
     const startRatio = touchRenderer && adaptiveDpr ? adaptiveDpr.ratio : initialRatio
     renderer.setPixelRatio(startRatio)
     let dprLastFrameAt = 0
-    let dprHoldUntil = 0
     let qaPixelRatioPinned = false
     renderer.setClearColor(0x000000, 1)
     renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -1945,7 +1945,7 @@ export function ImmersiveView({
     scene.add(sky.zodiacalMesh)
     const eclipticPoleLocal = new THREE.Vector3()
 
-    const nightSky = createNightSky({ labelHost: host, mobile: mobileTerrain })
+    const nightSky = createNightSky({ labelHost: host, mobile: mobileTerrain, onMilkyStatus: setMilkyStatus })
     nightSky.vectors.starProfile.value = sky.lightPollutionProfile
     scene.add(nightSky.root)
     const skyFocusOverlay = createSkyFocusOverlay()
@@ -2001,6 +2001,7 @@ export function ImmersiveView({
       if (!photoRequest.current) meteors.render(renderer,camera,Number(camera.userData.stageVfovDeg) || stageFov)
     }
     const gl = renderer.getContext() as WebGL2RenderingContext
+    const transientDepth = [gl.DEPTH]
     const pendingVolumeFrames: WebGLSync[] = []
     let disposed = false
 
@@ -2041,6 +2042,8 @@ export function ImmersiveView({
 
     const localHaloPass = createLocalHaloPass()
     let localHaloField: LocalHaloField | null = null
+    let haloReadyAt = -Infinity
+    const haloFadeMs = 700
     let localHaloGen = 0
     let releaseHalo: (() => void) | undefined
     const cancelHalo = () => {
@@ -2135,8 +2138,9 @@ export function ImmersiveView({
             },
           }
           localHaloPass.setField(localHaloField)
+          haloReadyAt = performance.now()
           setHaloProgress(null)
-          invalidate()
+          invalidate(haloFadeMs + 100)
           localHaloDebugRef.current = {
             ...localHaloDebugRef.current,
             status: 'ready',
@@ -2153,11 +2157,15 @@ export function ImmersiveView({
     reloadLocalHaloRef.current = () => {
       if (localHaloStarted) loadLocalHalo()
     }
-    const localHaloTuning = (): LocalHaloTuning => {
+    const localHaloTuning = (capture = false): LocalHaloTuning => {
       const c = localHaloRef.current
+      const fade = capture ? 1 : THREE.MathUtils.smoothstep(performance.now() - haloReadyAt, 0, haloFadeMs)
+      const master = clampLightPollutionAmount(skyTogglesRef.current.lightPollutionAmount)
       return {
         enabled: c.enabled,
-        intensity: c.intensity,
+        // The volume adds local scatter on top of the existing sky dome.
+        // Couple it to the master control and reserve headroom for the stars.
+        intensity: c.intensity * master * 0.035 * fade,
         heightKm: c.heightKm,
         haze: c.haze,
         tempK: c.tempK,
@@ -3305,9 +3313,9 @@ export function ImmersiveView({
       lastPublishAt = performance.now()
       const site = siteAt(camera.position.x, camera.position.z)
       const projectionNow = getStageProjection()
-      const aspect = (host.clientWidth || 1) / (host.clientHeight || 1)
+      const aspect = bufferWidth / bufferHeight
       const strip = stripWantedRef.current ? stripSessionRef.current?.view : null
-      const w = host.clientWidth, h = host.clientHeight
+      const w = bufferWidth, h = bufferHeight
       const snap: ImmersiveViewSnapshot = {
         lat: site.lat,
         lon: site.lon,
@@ -3599,23 +3607,7 @@ export function ImmersiveView({
       bufferPending = true
       invalidate()
     }
-    // Drop before the first moving frame, without waiting for the two-second
-    // performance window. Keep this override separate from the learned DPR.
-    let gestureUntil = 0
-    const invalidateGesture = () => {
-      invalidate()
-      const now = performance.now()
-      if (touchRenderer && adaptiveDpr && !qaPixelRatioPinned &&
-          !stripWantedRef.current && !timelapsePreviewLookLockedRef.current &&
-          now >= dprHoldUntil) {
-        // Allow the pointer-up event to extend settling without an extra resize.
-        gestureUntil = renderUntil + 150
-        if (requestedRatio > 1) {
-          requestedRatio = 1
-          bufferPending = true
-        }
-      }
-    }
+    // Keep the learned resolution through pointer gestures.
     const applyBufferSize = () => {
       if (!bufferPending) return
       renderer.setDrawingBufferSize(bufferWidth, bufferHeight, requestedRatio)
@@ -3666,7 +3658,7 @@ export function ImmersiveView({
       stageFov = applyStageProjection(camera, pinchStartFov * ratio)
       stageVfovLiveRef.current = stageFov
       setStageVfovDeg(stageFov)
-      invalidateGesture()
+      invalidate()
     }
 
     const onPointerDown = (event: PointerEvent) => {
@@ -3760,7 +3752,7 @@ export function ImmersiveView({
       lookRef.current = { yaw, pitch, roll }
       if (dx !== 0 || dy !== 0) {
         dragLookPending = true
-        invalidateGesture()
+        invalidate()
       }
       // Manual look breaks target follow (timeline lock).
       if (dx !== 0 || dy !== 0) unlockTargetFollowRef.current()
@@ -3934,7 +3926,7 @@ export function ImmersiveView({
         stageFov = applyStageProjection(camera, vfovDeg)
         stageVfovLiveRef.current = stageFov
         setStageVfovDeg(stageFov)
-        if (stageFov !== previousFov) invalidateGesture()
+        if (stageFov !== previousFov) invalidate()
         else invalidate()
       },
       setEyeHeight: (meters) => {
@@ -4247,8 +4239,8 @@ export function ImmersiveView({
         targetSkyMarker.hide()
         return
       }
-      const viewW = host.clientWidth
-      const viewH = host.clientHeight
+      const viewW = bufferWidth
+      const viewH = bufferHeight
       const eyeSite = siteAt(camera.position.x, camera.position.z)
       const pos = objectHorizontalAt(selected, eyeSite.lat, eyeSite.lon,
         eyeGroundElevMsl + eyeHeightRef.current, utc)
@@ -4330,7 +4322,7 @@ export function ImmersiveView({
         latestSunDir, cloudMoonDirection, cloudMoonStrength, direct, sky.material.uniforms.uAtmosphere.value,
         [sky.mesh, sky.zodiacalMesh, aurora.mesh, nightSky.root], framingMarker.root,
         cam => renderImmersiveLightPollution(sky, renderer, cam),
-        localHaloField, localHaloTuning(), localHaloTerrainFrame(), waterRef.current, clouds, width, height, exposureS, shotOffsetS)
+        localHaloField, localHaloTuning(true), localHaloTerrainFrame(), waterRef.current, clouds, width, height, exposureS, shotOffsetS)
     }
     const tick = () => {
       if (disposed) return
@@ -4354,8 +4346,8 @@ export function ImmersiveView({
         stripPresentOnly
       ) {
         stripPresentOnly = false
-        const viewW = host.clientWidth
-        const viewH = host.clientHeight
+        const viewW = bufferWidth
+        const viewH = bufferHeight
         syncStripLook(stripNow.view)
         applyBufferSize()
         stripNow.present(viewW, viewH)
@@ -4433,9 +4425,6 @@ export function ImmersiveView({
         camera.far = diag.cameraFarM
         camera.updateProjectionMatrix()
       }
-      sky.mesh.visible = diag.showSky
-      sky.lightPollutionMesh.visible = diag.showSky
-      sky.zodiacalMesh.visible = diag.showSky
       nightSky.root.visible = diag.showNightSky
       if (terrainNearObj) terrainNearObj.visible = diag.showTerrainNear
       if (terrainFarObj) terrainFarObj.visible = diag.showTerrainFar
@@ -4479,6 +4468,12 @@ export function ImmersiveView({
         ? stripSessionRef.current?.captureTime(requestedSkyUtc) ?? requestedSkyUtc
         : requestedSkyUtc)
       if (captureUtc !== latestSkyUtc) applySky(captureUtc)
+      // Decide the active passes after applying the time of this frame.
+      sky.mesh.visible = diag.showSky
+      sky.lightPollutionMesh.visible = diag.showSky
+      const zodiacal = sky.zodiacalMaterial.uniforms
+      sky.zodiacalMesh.visible = diag.showSky &&
+        zodiacal.uZodiacal.value >= 0.001 && zodiacal.uSunAltitude.value < -6
       const skyToggles = skyTogglesRef.current
       const lpAmt = skyToggles.lightPollutionAmount
       const lpBortle = lightPollutionBortleFactorRef.current
@@ -4530,8 +4525,8 @@ export function ImmersiveView({
           moonStrength: cloudMoonStrength,
           drawingHeight: renderer.domElement.height,
           viewSize: {
-            width: host.clientWidth,
-            height: host.clientHeight,
+            width: bufferWidth,
+            height: bufferHeight,
           },
           projectLabels: !stripWantedRef.current,
           // Height-field samples only — Mesh raycasts on the DEM (d1699d4) made
@@ -4618,8 +4613,8 @@ export function ImmersiveView({
             })
           }
         }
-        const viewW = host.clientWidth
-        const viewH = host.clientHeight
+        const viewW = bufferWidth
+        const viewH = bufferHeight
         const more = session.frame(scene, viewW, viewH, utc => {
           if (utc !== captureUtc) updateCelestialLayers(utc)
         }) || session.displayedUtc !== requestedSkyUtc
@@ -4701,8 +4696,8 @@ export function ImmersiveView({
         const stage = Number(camera.userData.stageVfovDeg) || stageFov
         stereoPass.render(renderer, scene, camera, stage)
         renderMeteors()
-        renderImmersiveLightPollution(sky, renderer, camera)
-        renderDiagLiveRef.current.stats.passes = 8
+        const overlay = renderImmersiveLightPollution(sky, renderer, camera)
+        renderDiagLiveRef.current.stats.passes = 7 + overlay
         renderDiagLiveRef.current.stats.path = atlasOn
           ? 'cubemap-atlas'
           : 'cubemap'
@@ -4712,11 +4707,11 @@ export function ImmersiveView({
         const volumeActive = localHaloPass.isActive(haloTuning, clouds?.weather)
         localHaloDebugRef.current.active = volumeActive
         cloudsAnimating = !timelapsePreviewLookLockedRef.current && !!clouds?.weather.animateClouds && clouds.weather.wind > 0
+        if (volumeActive) localHaloPass.begin(renderer)
+        renderer.render(scene, camera)
+        renderMeteors()
+        const overlay = renderImmersiveLightPollution(sky, renderer, camera)
         if (volumeActive) {
-          localHaloPass.begin(renderer)
-          renderer.render(scene, camera)
-          renderMeteors()
-          renderImmersiveLightPollution(sky, renderer, camera)
           const volumePasses = localHaloPass.end(
             renderer,
             camera,
@@ -4725,7 +4720,7 @@ export function ImmersiveView({
             clouds,
             !!clouds?.cloudExposure && timelapsePreviewLookLockedRef.current,
           )
-          renderDiagLiveRef.current.stats.passes = 1 + volumePasses
+          renderDiagLiveRef.current.stats.passes = 1 + overlay + volumePasses
           renderDiagLiveRef.current.stats.path = weatherWantsVolumePass(
             weatherLive,
           )
@@ -4734,10 +4729,13 @@ export function ImmersiveView({
           const submitted = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
           if (submitted) pendingVolumeFrames.push(submitted)
         } else {
-          renderer.render(scene, camera)
-          renderMeteors()
-          renderImmersiveLightPollution(sky, renderer, camera)
-          renderDiagLiveRef.current.stats.passes = 2
+          // Only the colour buffer survives for review and thumbnails. After
+          // the last overlay, tile GPUs can drop depth instead of storing it.
+          // Never invalidate a halo, reflection or capture render target.
+          if (renderer.getRenderTarget() === null && renderer.autoClear && renderer.autoClearDepth) {
+            gl.invalidateFramebuffer(gl.FRAMEBUFFER, transientDepth)
+          }
+          renderDiagLiveRef.current.stats.passes = 1 + overlay
           renderDiagLiveRef.current.stats.path = 'direct'
         }
       }
@@ -4817,8 +4815,6 @@ export function ImmersiveView({
           activeTerrain?.ready === true &&
           !preparing &&
           (!regionPreload || regionPreload.warm) &&
-          now >= dprHoldUntil &&
-          now >= gestureUntil &&
           !timelapsePreviewLookLockedRef.current
         const dt = now - dprLastFrameAt
         if (touchRenderer && steady && (animating || waterAnimating || now < renderUntil) &&
@@ -4911,7 +4907,7 @@ export function ImmersiveView({
         : Math.tan(h * Math.PI / 360) / Math.tan(v * Math.PI / 360)
       const output = photo ? view.output : undefined
       const canvas = output ?? document.createElement('canvas')
-      const edge = photo ? 1440 : 320
+      const edge = photo ? 2880 : 320
       const width = output?.width ?? (canvas.width = Math.max(1, Math.round(edge * Math.min(aspect, 1))))
       const height = output?.height ?? (canvas.height = Math.max(1, Math.round(edge * Math.min(1 / aspect, 1))))
       const ctx = canvas.getContext('2d')
@@ -4961,7 +4957,7 @@ export function ImmersiveView({
         if (clouds) localHaloPass.begin(renderer, width, height)
         renderer.render(scene, shot)
         renderImmersiveLightPollution(sky, renderer, shot)
-        if (clouds) localHaloPass.end(renderer, shot, localHaloTerrainFrame(), localHaloTuning(), clouds, false, target)
+        if (clouds) localHaloPass.end(renderer, shot, localHaloTerrainFrame(), localHaloTuning(true), clouds, false, target)
         const pixels = new Uint8Array(width * height * 4)
         renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels)
         const image = ctx.createImageData(width, height)
@@ -5917,7 +5913,10 @@ export function ImmersiveView({
                 : 'moon-preview-hud-tool'
             }
             aria-pressed={showMilkyWay}
-            title={t('immersive.layer.milkyWay')}
+            aria-busy={milkyStatus === 'loading'}
+            data-sky-status={milkyStatus}
+            title={milkyStatus === 'ready' ? t('immersive.layer.milkyWay') :
+              milkyStatus === 'loading' ? t('immersive.layer.milkyLoading') : t('immersive.layer.milkyMissing')}
             aria-label={t('immersive.layer.milkyWay')}
             onClick={() => setShowMilkyWay((v) => !v)}
           >

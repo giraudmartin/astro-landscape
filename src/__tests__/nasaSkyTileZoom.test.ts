@@ -37,6 +37,22 @@ function setup(mobile = false) {
 }
 
 describe('Milky Way texture streaming', () => {
+  it('decodes desktop EXRs off-thread and retains four concurrent requests', () => {
+    const urls: string[] = []
+    const terminate = vi.fn()
+    vi.stubGlobal('document', { baseURI: 'https://example.test/' })
+    vi.stubGlobal('Worker', class {
+      postMessage(url: string) { urls.push(url) }
+      terminate = terminate
+    })
+    const { layer, camera, pending } = setup()
+    layer.update(camera)
+    expect(new Set(urls).size).toBe(4)
+    expect(pending).toHaveLength(0)
+    layer.dispose()
+    expect(terminate).toHaveBeenCalledOnce()
+  })
+
   it('decodes touch tiles off-thread and recovers pending requests if the worker fails', () => {
     const urls: string[] = []
     const terminate = vi.fn()
@@ -118,15 +134,24 @@ describe('Milky Way texture streaming', () => {
 
   it('bounds mobile residency at the poles and when panning', () => {
     const { layer, camera, meshes, drain, indices } = setup(true)
+    const slots = new Map<THREE.Texture, unknown>()
     camera.userData.stageVfovDeg = 5
     for (const y of [0, 100, -100, 1, -1]) {
       camera.lookAt(1, y, 0)
       layer.update(camera)
       drain()
       expect(meshes.length).toBeLessThanOrEqual(16)
+      for (const mesh of meshes) {
+        const map = (mesh.material as THREE.MeshBasicMaterial).map!
+        if (!slots.has(map)) slots.set(map, map.image)
+      }
       expect(indices()).toBe(512 * 255 * 6)
     }
+    expect(slots.size).toBeLessThanOrEqual(16)
+    expect([...slots].some(([map, image]) => map.image !== image && map.version > 1)).toBe(true)
+    const releases = [...slots.keys()].map(map => vi.spyOn(map, 'dispose'))
     layer.dispose()
+    for (const release of releases) expect(release).toHaveBeenCalledTimes(1)
   })
 
   it('stops queued work when hidden and recovers when shown again', () => {

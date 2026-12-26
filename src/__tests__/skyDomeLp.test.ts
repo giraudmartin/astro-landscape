@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { PerspectiveCamera, type WebGLRenderer } from 'three'
 import {
   createAstroSkyDome,
+  renderImmersiveLightPollution,
   estimateImmersiveLpGlow01,
   invertStereographicSt,
   LP_IMMERSIVE_GLOW_GAIN,
@@ -60,23 +62,43 @@ describe('LP shader wiring — post-frame fullscreen overlay', () => {
     disposeSky(sky)
   })
 
-  it('uses clip-space quad + screen-ray, not sphere vDir', () => {
+  it('covers the viewport with one shared triangle and keeps terrain depth intact', () => {
     const sky = createAstroSkyDome()
-    const frag = sky.lightPollutionMaterial.fragmentShader
-    const vert = sky.lightPollutionMaterial.vertexShader
-    expect(vert).toContain('gl_Position = vec4(position.xy, 1.0, 1.0)')
-    expect(vert).toContain('uLpCameraFar')
-    expect(vert).not.toContain('stelProject')
-    expect(frag).toContain('lpDirFromScreen')
-    expect(frag).toContain('uLpResolution')
-    expect(frag).toContain('uLpNdcScale')
-    expect(frag).toContain('uLpInvMv')
-    expect(frag).toContain('gl_FragDepth')
-    expect(frag).not.toContain('vDir')
-    expect(sky.lightPollutionMesh.geometry.type).toBe('PlaneGeometry')
-    expect(sky.lightPollutionMaterial.depthTest).toBe(true)
-    expect(sky.lightPollutionMaterial.depthWrite).toBe(false)
+    expect(Array.from(sky.geometry.getAttribute('position').array)).toEqual([
+      -1, -1, 0, 3, -1, 0, -1, 3, 0,
+    ])
+    for (const mesh of [sky.mesh, sky.zodiacalMesh, sky.lightPollutionMesh]) {
+      expect(mesh.geometry).toBe(sky.geometry)
+      expect(mesh.frustumCulled).toBe(false)
+    }
+    for (const mat of [sky.material, sky.zodiacalMaterial, sky.lightPollutionMaterial]) {
+      expect(mat.fragmentShader).toContain('skyRay()')
+      expect(mat.fragmentShader).not.toContain('gl_FragDepth')
+      expect(mat.depthTest).toBe(true)
+      expect(mat.depthWrite).toBe(false)
+    }
+    expect(sky.lightPollutionMaterial.defines.LP_OVERLAY).toBe(1)
     expect(sky._lpOverlay.scene.children).toContain(sky.lightPollutionMesh)
+    disposeSky(sky)
+  })
+
+  it('skips empty overlays and draws moonlight with the original camera', () => {
+    const sky = createAstroSkyDome()
+    const camera = new PerspectiveCamera()
+    const renderer = { autoClear: true, render: vi.fn() }
+    const draw = () => renderImmersiveLightPollution(sky, renderer as unknown as WebGLRenderer, camera)
+    const u = sky.lightPollutionMaterial.uniforms
+    u.uLightPollution.value = 1
+    draw()
+    expect(renderer.render).not.toHaveBeenCalled()
+    u.uMoonStrength.value = 0.8
+    draw()
+    expect(renderer.render).toHaveBeenCalledWith(sky._lpOverlay.scene, camera)
+    expect(renderer.autoClear).toBe(true)
+    u.uSunAltitude.value = 20
+    u.uLpIntensity.value = 1
+    draw()
+    expect(renderer.render).toHaveBeenCalledTimes(1)
     disposeSky(sky)
   })
 })

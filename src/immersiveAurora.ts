@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { STEL_FRAGMENT_GLSL, stelModeUniform } from './stelProjector'
-import type { AstroSkyDome } from './skyDome'
+import { SKY_RADIUS_M, type AstroSkyDome } from './skyDome'
 import { distantOval, ovalBoundary, magneticSite, size, type projectForecast } from './ovation'
 import { effectiveAurora, matchesForecast, type AuroraSettings } from './auroraSettings'
 import { forecastTransition, previewClock, sceneMotion } from './auroraMotion'
@@ -85,7 +85,7 @@ export function createAurora(sky: AstroSkyDome) {
   })
   // Only the ray direction is interpolated. The curtains themselves are
   // evaluated per pixel, including in the water reflection pass.
-  const geometry = new T.SphereGeometry(sky.geometry.parameters.radius,192,128)
+  const geometry = new T.SphereGeometry(SKY_RADIUS_M,192,128)
   const mesh = new T.Mesh(geometry,material)
   mesh.frustumCulled = false
   mesh.visible = false

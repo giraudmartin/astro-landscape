@@ -628,6 +628,7 @@ export function MapCanvas({
     const map = new maplibregl.Map({
       container,
       style: buildStyle(),
+      maxCanvasSize: [8192, 8192],
       center: [DEFAULT_MAP_VIEW.lon, DEFAULT_MAP_VIEW.lat],
       zoom: DEFAULT_MAP_VIEW.zoom,
       pitch: DEFAULT_MAP_VIEW.pitchDeg,

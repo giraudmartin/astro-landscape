@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { ShaderMaterial, WebGLRenderer } from 'three'
 import {
   createCelestialVectorLayers,
   starGlowMulForFov,
@@ -9,6 +10,27 @@ import {
   STAR_MAG_WIDE_DEFAULT,
   starMagLimitForFov,
 } from '../starRevealSettings'
+
+it('uses the drawing ratio for stars and trails and a fixed ratio for photo review', () => {
+  const layers = createCelestialVectorLayers()
+  try {
+    const stars = (layers.points.material as ShaderMaterial).uniforms
+    const trails = (layers.trails.material as ShaderMaterial).uniforms
+    const draw = layers.points.onBeforeRender as (renderer: WebGLRenderer) => void
+    expect(trails.uPixelRatio).toBe(stars.uPixelRatio)
+    for (const ratio of [2, 1.5, 1, 1.25]) {
+      const renderer = { getPixelRatio: () => ratio } as WebGLRenderer
+      layers.setView(72)
+      draw(renderer)
+      expect(stars.uPixelRatio.value).toBe(ratio)
+      layers.setView(72, { photoCapture: true })
+      draw(renderer)
+      expect(stars.uPixelRatio.value).toBe(2)
+    }
+  } finally {
+    layers.dispose()
+  }
+})
 
 describe('starZoomBoostForFov', () => {
   it('keeps tele / default sizing unchanged at and below 72°', () => {

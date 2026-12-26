@@ -189,7 +189,8 @@ export function createSkyBodies(): SkyBodiesHandle {
     requestRender()
   }
 
-  void (async () => {
+  let moonRequested = false
+  const loadMoon = async () => {
     const topoRoot = await cloneMoonTopoModel()
     if (disposed) return
     const texture =
@@ -200,7 +201,7 @@ export function createSkyBodies(): SkyBodiesHandle {
       return
     }
     applyMoonGlobe(texture, topoRoot)
-  })()
+  }
 
   root.add(sunRig.root, moonGlow)
 
@@ -362,6 +363,11 @@ export function createSkyBodies(): SkyBodiesHandle {
 
       sunRig.root.visible = sample.sunAltitudeDeg > -4
       const moonAboveHorizon = sample.altitudeApparentDeg > -0.75
+      // Prefetch before moonrise, including when scrubbing across the horizon.
+      if (!moonRequested && sample.altitudeApparentDeg > -3) {
+        moonRequested = true
+        void loadMoon()
+      }
       if (moonRig) {
         moonRig.root.visible = moonAlbedoReady && moonAboveHorizon
       }

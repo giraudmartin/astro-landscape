@@ -881,6 +881,8 @@ export const en = {
     },
     layersAria: 'Sky layers',
     layer: {
+      milkyLoading: 'Milky Way loading · provisional preview',
+      milkyMissing: 'Incomplete Milky Way · data unavailable',
       nakedEye: 'Naked-eye view',
       milkyWay: 'Milky Way',
       constellations: 'Constellations',

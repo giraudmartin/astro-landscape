@@ -15,11 +15,7 @@ import {
   clampZodiacalAmount,
   skyPaletteFromSunAltitude,
 } from './skyLighting'
-import {
-  STEL_FRAGMENT_GLSL,
-  STEL_PROJECT_GLSL,
-  stelModeUniform,
-} from './stelProjector'
+import { stelModeUniform } from './stelProjector'
 
 export { EARTH_RADIUS_M }
 
@@ -32,7 +28,7 @@ export type AstroSkyDome = {
   lightPollutionMesh: THREE.Mesh
   /** Additive ecliptic glow — drawn after light pollution. */
   zodiacalMesh: THREE.Mesh
-  geometry: THREE.SphereGeometry
+  geometry: THREE.BufferGeometry
   material: THREE.ShaderMaterial
   lightPollutionMaterial: THREE.ShaderMaterial
   zodiacalMaterial: THREE.ShaderMaterial
@@ -41,7 +37,6 @@ export type AstroSkyDome = {
   /** Private overlay scene for post-frame LP (no stereo mesh). */
   _lpOverlay: {
     scene: THREE.Scene
-    camera: THREE.OrthographicCamera
   }
 }
 
@@ -110,40 +105,53 @@ export function invertStereographicSt(
   return [stX * h, stY * h, nz]
 }
 
-/**
- * Immersive PL — post-frame fullscreen overlay (NOT the sky sphere).
- * Sphere + interpolated vDir under stereo = concentric “tuiles”.
- * Per-pixel screen ray after the warped frame = continuous sodium domes.
- */
+// A full-screen triangle covers every sample once, including at the stereo
+// antipode. Interpolate the projection plane, never the curved sky direction.
+// All three passes use the actual camera (also for mirrors and photo crops).
+export const SKY_RADIUS_M = 360_000
+
+const SKY_VERTEX = /* glsl */ `
+  varying vec2 vPlane;
+  #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
+    uniform float logDepthBufFC;
+  #endif
+  void main() {
+    vPlane = (position.xy + projectionMatrix[2].xy)
+      / vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+    // Past the terrain. Fixed depth lets the GPU reject mountains before
+    // running the atmosphere shader. The final overlay sits at the far plane.
+    gl_Position = vec4(position.xy, 1.0, 1.0);
+    #if defined(USE_LOGARITHMIC_DEPTH_BUFFER) && !defined(LP_OVERLAY)
+      gl_Position.z = min(1.0, log2(1.0 + ${SKY_RADIUS_M}.0) * logDepthBufFC - 1.0);
+    #endif
+  }
+`
+
+const SKY_RAY = /* glsl */ `
+  uniform float uStelMode;
+  varying vec2 vPlane;
+  vec3 skyRay() {
+    vec3 ray;
+    if (uStelMode < 0.5) {
+      // Inverse stereographic direction up to a shared scale of 4 + r².
+      ray = vec3(4.0 * vPlane, dot(vPlane, vPlane) - 4.0);
+    } else if (uStelMode < 1.5) {
+      float ca = cos(vPlane.y);
+      ray = vec3(sin(vPlane.x) * ca, sin(vPlane.y), -cos(vPlane.x) * ca);
+    } else {
+      ray = vec3(vPlane, -1.0);
+    }
+    // Row-vector multiplication inverts the orthonormal camera rotation.
+    return normalize(ray * mat3(viewMatrix));
+  }
+`
+
 const LIGHT_POLLUTION_GLSL = /* glsl */ `
   uniform float uLightPollution;
   uniform float uLpBortle;
   uniform float uLpIntensity;
   uniform float uLpMean;
   uniform sampler2D uLpProfile;
-  uniform vec2 uLpResolution;
-  uniform vec2 uLpNdcScale;
-  uniform mat3 uLpInvMv;
-
-  vec3 lpDirFromScreen() {
-    vec2 res = max(uLpResolution, vec2(1.0));
-    vec2 ndc = (gl_FragCoord.xy / res) * 2.0 - 1.0;
-    vec2 st = ndc * uLpNdcScale;
-    vec3 vd;
-    if (uStelMode < 0.5) {
-      float s2 = dot(st, st);
-      float denom = s2 + 4.0;
-      float nz = (s2 - 4.0) / denom;
-      float h = 4.0 / denom;
-      vd = normalize(vec3(st * h, nz));
-    } else if (uStelMode < 1.5) {
-      float ca = cos(st.y);
-      vd = normalize(vec3(sin(st.x) * ca, sin(st.y), -cos(st.x) * ca));
-    } else {
-      vd = normalize(vec3(st, -1.0));
-    }
-    return normalize(uLpInvMv * vd);
-  }
 
   vec3 lightPollutionRgb(vec3 v, float elevN, float alt, float below) {
     float lpAmt = clamp(uLightPollution, 0.0, 1.0);
@@ -219,12 +227,13 @@ function createLightPollutionProfileTexture(): THREE.DataTexture {
 
 /** Physical sky dome — same Rayleigh/Mie shader as Photo Sightline. */
 export function createAstroSkyDome(): AstroSkyDome {
-  // Past far-terrain LOD radius (~300 km) so distant ridges aren't painted over.
-  // Dense tessellation — stereo chords on a coarse dome = sky “tuiles”.
-  const geometry = new THREE.SphereGeometry(360_000, 768, 512)
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+    -1, -1, 0,  3, -1, 0,  -1, 3, 0,
+  ], 3))
   const lightPollutionProfile = createLightPollutionProfileTexture()
   const material = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
+    side: THREE.FrontSide,
     // Depth-test so real terrain can occlude the dome; never write depth.
     depthWrite: false,
     depthTest: true,
@@ -251,31 +260,9 @@ export function createAstroSkyDome(): AstroSkyDome {
         value: new THREE.Vector3(SEA_FILL.r, SEA_FILL.g, SEA_FILL.b),
       },
     },
-    vertexShader: /* glsl */ `
-      ${STEL_PROJECT_GLSL}
-      varying vec3 vDir;
-      // Match Mesh*Materials under logarithmicDepthBuffer (required for cube faces).
-      #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-        varying float vFragDepth;
-        varying float vIsPerspective;
-        bool isPerspectiveMatrix(mat4 m) { return m[2][3] == -1.0; }
-      #endif
-      void main() {
-        vDir = normalize(position);
-        gl_Position = stelProject(modelViewMatrix * vec4(position, 1.0));
-        #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-          vFragDepth = 1.0 + gl_Position.w;
-          vIsPerspective = float(isPerspectiveMatrix(projectionMatrix));
-        #endif
-      }
-    `,
+    vertexShader: SKY_VERTEX,
     fragmentShader: /* glsl */ `
-      ${STEL_FRAGMENT_GLSL}
-      #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-        uniform float logDepthBufFC;
-        varying float vFragDepth;
-        varying float vIsPerspective;
-      #endif
+      ${SKY_RAY}
       uniform vec3 uSunDir;
       uniform float uSolarLight;
       uniform float uSunAltitude;
@@ -294,7 +281,6 @@ export function createAstroSkyDome(): AstroSkyDome {
       uniform float uAirglowTime, uAirglowExposure;
       uniform vec3 uGroundColor;
       uniform vec3 uSeaColor;
-      varying vec3 vDir;
 
       const vec3 BETA_R = vec3(5.8e-6, 13.5e-6, 33.1e-6);
       const vec3 BETA_M = vec3(21e-6);
@@ -346,11 +332,7 @@ export function createAstroSkyDome(): AstroSkyDome {
       }
 
       void main() {
-        #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-          gl_FragDepth = vIsPerspective == 0.0 ? gl_FragCoord.z : log2(vFragDepth) * logDepthBufFC * 0.5;
-        #endif
-        stelDiscardBow();
-        vec3 v = normalize(vDir);
+        vec3 v = skyRay();
         vec3 s = normalize(uSunDir);
 
         // Geometric sea horizon dips below alt=0° with eye height (Earth curvature).
@@ -576,9 +558,8 @@ export function createAstroSkyDome(): AstroSkyDome {
 
   // Fullscreen overlay — never in the main scene (stereo sphere = tuiles).
   // depthTest against the kept terrain buffer so mountains stay in front.
-  const lpGeometry = new THREE.PlaneGeometry(2, 2)
   const lightPollutionMaterial = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     transparent: true,
     depthWrite: false,
     depthTest: true,
@@ -594,32 +575,13 @@ export function createAstroSkyDome(): AstroSkyDome {
       uLpIntensity: { value: 0 },
       uLpMean: { value: 0 },
       uLpProfile: { value: lightPollutionProfile },
-      uLpResolution: { value: new THREE.Vector2(1, 1) },
-      uLpNdcScale: { value: new THREE.Vector2(1, 1) },
-      uLpInvMv: { value: new THREE.Matrix3() },
       uMoonDir: { value: new THREE.Vector3(0, 1, 0) },
       uMoonStrength: { value: 0 },
-      uLpCameraFar: { value: 450_000 },
     },
-    vertexShader: /* glsl */ `
-      uniform float uLpCameraFar;
-      #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-        varying float vFragDepth;
-      #endif
-      void main() {
-        // NDC fullscreen; log-depth forced to camera far so terrain wins.
-        gl_Position = vec4(position.xy, 1.0, 1.0);
-        #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-          vFragDepth = 1.0 + max(uLpCameraFar, 1.0);
-        #endif
-      }
-    `,
+    defines: { LP_OVERLAY: 1 },
+    vertexShader: SKY_VERTEX,
     fragmentShader: /* glsl */ `
-      #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-        uniform float logDepthBufFC;
-        varying float vFragDepth;
-      #endif
-      uniform float uStelMode;
+      ${SKY_RAY}
       uniform float uSunAltitude;
       uniform float uEyeElevM;
       uniform float uMoonStrength;
@@ -628,10 +590,7 @@ export function createAstroSkyDome(): AstroSkyDome {
       ${LIGHT_POLLUTION_GLSL}
 
       void main() {
-        #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-          gl_FragDepth = log2(vFragDepth) * logDepthBufFC * 0.5;
-        #endif
-        vec3 v = lpDirFromScreen();
+        vec3 v = skyRay();
         float alt = uSunAltitude;
         float hEye = max(uEyeElevM, 0.0);
         float horSin = hEye > 0.5
@@ -662,17 +621,16 @@ export function createAstroSkyDome(): AstroSkyDome {
   for (const key of ['uMoonDir', 'uMoonStrength', 'uLpProfile', 'uLpIntensity', 'uLightPollution']) {
     material.uniforms[key] = lightPollutionMaterial.uniforms[key]
   }
-  const lightPollutionMesh = new THREE.Mesh(lpGeometry, lightPollutionMaterial)
+  const lightPollutionMesh = new THREE.Mesh(geometry, lightPollutionMaterial)
   lightPollutionMesh.frustumCulled = false
   lightPollutionMesh.name = 'lightPollutionGlow'
   const lpOverlayScene = new THREE.Scene()
   lpOverlayScene.add(lightPollutionMesh)
-  const lpOverlayCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
   // Separate additive pass so zodiacal glows *over* NASA Milky Way tiles
   // (those sit at renderOrder [20, 21), above the atmosphere).
   const zodiacalMaterial = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
+    side: THREE.FrontSide,
     transparent: true,
     depthWrite: false,
     depthTest: true,
@@ -687,49 +645,23 @@ export function createAstroSkyDome(): AstroSkyDome {
       uZodiacal: { value: 0 },
       uEclipticPole: { value: new THREE.Vector3(0, 0.4, 0.9) },
     },
-    vertexShader: /* glsl */ `
-      ${STEL_PROJECT_GLSL}
-      varying vec3 vDir;
-      #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-        varying float vFragDepth;
-        varying float vIsPerspective;
-        bool isPerspectiveMatrix(mat4 m) { return m[2][3] == -1.0; }
-      #endif
-      void main() {
-        vDir = normalize(position);
-        gl_Position = stelProject(modelViewMatrix * vec4(position, 1.0));
-        #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-          vFragDepth = 1.0 + gl_Position.w;
-          vIsPerspective = float(isPerspectiveMatrix(projectionMatrix));
-        #endif
-      }
-    `,
+    vertexShader: SKY_VERTEX,
     fragmentShader: /* glsl */ `
-      ${STEL_FRAGMENT_GLSL}
-      #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-        uniform float logDepthBufFC;
-        varying float vFragDepth;
-        varying float vIsPerspective;
-      #endif
+      ${SKY_RAY}
       uniform vec3 uSunDir;
       uniform float uSunAltitude;
       uniform float uEyeElevM;
       uniform float uZodiacal;
       uniform vec3 uEclipticPole;
-      varying vec3 vDir;
       const float EARTH_R = 6371000.0;
 
       void main() {
-        #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-          gl_FragDepth = vIsPerspective == 0.0 ? gl_FragCoord.z : log2(vFragDepth) * logDepthBufFC * 0.5;
-        #endif
-        stelDiscardBow();
         float zlAmt = clamp(uZodiacal, 0.0, 1.0);
         float alt = uSunAltitude;
         float nightZl = 1.0 - smoothstep(-18.0, -6.0, alt);
         if (zlAmt < 0.001 || nightZl < 0.001) discard;
 
-        vec3 v = normalize(vDir);
+        vec3 v = skyRay();
         vec3 s = normalize(uSunDir);
         float hEye = max(uEyeElevM, 0.0);
         float horSin = hEye > 0.5
@@ -743,6 +675,8 @@ export function createAstroSkyDome(): AstroSkyDome {
         // Soft sparse false-dawn haze — no hard ribbon / clipped white plate.
         vec3 pole = normalize(uEclipticPole + vec3(1e-6));
         float sinBeta = clamp(dot(v, pole), -1.0, 1.0);
+        // The latitude taper is exactly zero beyond 48 degrees.
+        if (abs(sinBeta) > 0.74315) discard;
         float betaDeg = abs(asin(sinBeta)) * 57.2957795;
         float cosElong = clamp(dot(v, s), -1.0, 1.0);
         float elongDeg = acos(cosElong) * 57.2957795;
@@ -793,7 +727,6 @@ export function createAstroSkyDome(): AstroSkyDome {
     lightPollutionProfile,
     _lpOverlay: {
       scene: lpOverlayScene,
-      camera: lpOverlayCamera,
     },
   }
 }
@@ -817,32 +750,6 @@ function sampleAz01(azimuth01: ArrayLike<number>, az01: number): number {
 /** Immersive dome width (σ°) — city mounds, not a uniform wash. */
 export const LP_IMMERSIVE_DOME_SIGMA_DEG = 16
 
-const _lpInvMv = new THREE.Matrix3()
-const _lpViewport = new THREE.Vector4()
-
-/** Sync screen-ray + far-depth uniforms — call immediately before overlay draw. */
-export function syncImmersiveLpScreenUniforms(
-  sky: AstroSkyDome,
-  renderer: THREE.WebGLRenderer,
-  camera: THREE.Camera,
-): void {
-  const u = sky.lightPollutionMaterial.uniforms
-  renderer.getCurrentViewport(_lpViewport)
-  ;(u.uLpResolution.value as THREE.Vector2).set(_lpViewport.z, _lpViewport.w)
-  camera.updateMatrixWorld(true)
-  _lpInvMv.setFromMatrix4(camera.matrixWorld)
-  ;(u.uLpInvMv.value as THREE.Matrix3).copy(_lpInvMv)
-  const persp = camera as THREE.PerspectiveCamera
-  const p = persp.projectionMatrix.elements
-  const sx = Math.abs(p[0]!) > 1e-8 ? 1 / p[0]! : 1
-  const sy = Math.abs(p[5]!) > 1e-8 ? 1 / p[5]! : 1
-  ;(u.uLpNdcScale.value as THREE.Vector2).set(sx, sy)
-  u.uLpCameraFar.value =
-    typeof persp.far === 'number' && Number.isFinite(persp.far)
-      ? Math.max(persp.far, 1)
-      : 450_000
-}
-
 /**
  * Draw LP after the main/cubemap frame. Keeps the color/depth buffers —
  * terrain depth already written occludes the far-plane glow.
@@ -851,16 +758,23 @@ export function renderImmersiveLightPollution(
   sky: AstroSkyDome,
   renderer: THREE.WebGLRenderer,
   camera: THREE.Camera,
-): void {
-  if (!sky.lightPollutionMesh.visible) return
-  const amt = sky.lightPollutionMaterial.uniforms.uLightPollution.value as number
-  if (amt <= 0.0005 && sky.lightPollutionMaterial.uniforms.uMoonStrength.value <= 0.00001) return
-  syncImmersiveLpScreenUniforms(sky, renderer, camera)
+): 0 | 1 {
+  if (!sky.lightPollutionMesh.visible) return 0
+  const u = sky.lightPollutionMaterial.uniforms
+  const sun = u.uSunAltitude.value
+  const cities = sun < 1.5 && u.uLightPollution.value > 0 &&
+    Math.max(u.uLpBortle.value, u.uLpIntensity.value) > 0
+  const moon = sun < -3 && u.uMoonStrength.value > 0
+  if (!cities && !moon) return 0
   const prevAutoClear = renderer.autoClear
   // Color + depth stay; only add sodium where terrain did not write closer depth.
   renderer.autoClear = false
-  renderer.render(sky._lpOverlay.scene, sky._lpOverlay.camera)
-  renderer.autoClear = prevAutoClear
+  try {
+    renderer.render(sky._lpOverlay.scene, camera)
+    return 1
+  } finally {
+    renderer.autoClear = prevAutoClear
+  }
 }
 
 /**

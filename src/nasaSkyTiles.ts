@@ -24,6 +24,7 @@ export type NasaSkyTilesManifest = {
 
 export type NasaSkyTileLayerHandle = {
   root: THREE.Group
+  status: () => 'loading' | 'missing' | 'ready'
   setOpacity: (opacity: number) => void
   setVisible: (visible: boolean) => void
   update: (camera: THREE.PerspectiveCamera, heightPx?: number, arcRad?: number) => void
@@ -50,7 +51,7 @@ type ResidentTile = {
   mesh: THREE.Mesh
   neighbors: SkyTileNeighbors
   material: THREE.MeshBasicMaterial
-  texture: THREE.Texture
+  texture: THREE.DataTexture
   mask: string
   lastWantedFrame: number
 }
@@ -271,14 +272,14 @@ export function createNasaSkyTileLayer(input: {
   root.name = `nasaSkyTiles:${input.layer}`
   root.frustumCulled = false
   const loader = new EXRLoader()
-  // EXR inflation can block touch input for over 100 ms per tile. Share one
+  // EXR inflation can block input for over 100 ms per tile. Share one
   // decoder across the layer's bounded requests and transfer the pixel buffer.
   const pending = new Map<string, {
     done: (texture: THREE.DataTexture) => void
     fail: (error: unknown) => void
   }>()
   let decoder: Worker | null = null
-  if (input.mobile && typeof Worker !== 'undefined' && window.matchMedia('(pointer: coarse)').matches) {
+  if (typeof Worker !== 'undefined') {
     try {
       decoder = new Worker(new URL('./skyTile.worker.ts', import.meta.url), { type: 'module' })
       decoder.onmessage = ({ data }: MessageEvent<SkyTileResult>) => {
@@ -344,11 +345,11 @@ export function createNasaSkyTileLayer(input: {
       : base
   }
 
-  const release = (tile: ResidentTile) => {
+  const release = (tile: ResidentTile, keepStorage = false) => {
     root.remove(tile.mesh)
     tile.mesh.geometry.dispose()
     tile.material.dispose()
-    tile.texture.dispose()
+    if (!keepStorage) tile.texture.dispose()
   }
 
   // Follow longitude across RA zero and fall back to the resident parent.
@@ -399,17 +400,27 @@ export function createNasaSkyTileLayer(input: {
     }
   }
 
-  const makeRoom = () => {
-    if (residents.size < capacity) return true
+  const takeSlot = (incoming: THREE.DataTexture) => {
+    if (residents.size < capacity) return incoming
     let victim: ResidentTile | undefined
     for (const tile of residents.values()) {
       if (wanted.has(tile.key) || tile.z === coverZ) continue
       if (!victim || tile.lastWantedFrame < victim.lastWantedFrame) victim = tile
     }
-    if (!victim) return false
+    if (!victim) return null
     residents.delete(victim.key)
-    release(victim)
-    return true
+    // Keep the Three.js Source and its immutable GPU allocation. Neighbors
+    // are relinked synchronously by refreshVisibility before the next draw.
+    const slot = victim.texture
+    const compatible = slot.image.width === incoming.image.width &&
+      slot.image.height === incoming.image.height && slot.type === incoming.type &&
+      slot.format === incoming.format && slot.internalFormat === incoming.internalFormat &&
+      slot.flipY === incoming.flipY
+    release(victim, compatible)
+    if (!compatible) return incoming
+    slot.image = incoming.image
+    incoming.dispose()
+    return slot
   }
 
   const pumpQueue = () => {
@@ -419,10 +430,12 @@ export function createNasaSkyTileLayer(input: {
       inflight.set(next.key, true)
       loadTile(
         pathFor(next.z, next.x, next.y),
-        (texture) => {
+        (incoming) => {
           inflight.delete(next.key)
-          if (disposed || !root.visible || !wanted.has(next.key) || !makeRoom()) {
-            texture.dispose()
+          const texture = !disposed && root.visible && wanted.has(next.key)
+            ? takeSlot(incoming) : null
+          if (!texture) {
+            incoming.dispose()
             pumpQueue()
             return
           }
@@ -472,6 +485,7 @@ export function createNasaSkyTileLayer(input: {
           if (disposed) return
           const retryAt = performance.now() + 5000
           failures.set(next.key, retryAt)
+          requestRender()
           retryAfter = Math.min(retryAfter, retryAt)
           console.warn(
             '[nasaSkyTiles] EXR load failed',
@@ -486,6 +500,10 @@ export function createNasaSkyTileLayer(input: {
 
   return {
     root,
+    status: () => {
+      for (const key of failures.keys()) if (wanted.has(key)) return 'missing'
+      return queue.length || inflight.size ? 'loading' : 'ready'
+    },
     setOpacity: (next) => {
       if (opacity === next) return
       opacity = next

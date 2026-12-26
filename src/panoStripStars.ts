@@ -52,7 +52,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
     attribute vec3 aColor;
     uniform float uMagLimit, uZoomBoost, uGlow, uPixelRatio, uMaxPointSize, uEyeCore;
     varying vec3 vColor;
-    varying float vBrightness, vHalo;
+    varying float vBrightness, vHalo, vDiameter;
     void main() {
       vec2 point = cylinder(position);
       gl_Position = vec4(2.0 * screen(point) / viewport, 0.0, 1.0);
@@ -67,7 +67,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
   starMaterial.fragmentShader = `
     uniform float uOpacity, uSkyComp;
     varying vec3 vColor;
-    varying float vBrightness, vHalo;
+    varying float vBrightness, vHalo, vDiameter;
     void main() {
       ${STAR_FRAGMENT_GLSL}
     }`
@@ -178,6 +178,7 @@ export function createPanoStripStars(sky: NightSkyHandle, paths: readonly THREE.
       uniforms.centerAz.value = view.centerAzDeg * Math.PI / 180
       uniforms.centerTan.value = view.centerTan
       uniforms.dpr.value = renderer.getPixelRatio()
+      starMaterial.uniforms.uPixelRatio.value = uniforms.dpr.value
       uniforms.originShift.value = view.originShift
       uniforms.reviewOffsetX.value = view.reviewOffsetX ?? 0
       uniforms.mode.value = projections.indexOf(view.projection)

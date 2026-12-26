@@ -90,6 +90,7 @@ function ToastCard({ item }: { item: ToastItem }) {
   const leaving = item.phase === 'out'
   return (
     <div
+      data-toast-id={item.id}
       className={
         leaving
           ? 'app-toast-slot is-out'

@@ -136,6 +136,13 @@ export function ViewfinderCaptureCapsule({
     setBarExpanded(false)
   }
 
+  useEffect(() => {
+    if (timelapsePreviewPlaying) {
+      setBarExpanded(false)
+      setSettingsPanel(null)
+    }
+  }, [timelapsePreviewPlaying])
+
   const openPanel = (panel: Exclude<SettingsPanel, null>) => {
     if (compact) setBarExpanded(true)
     setSettingsPanel(panel)

@@ -5239,10 +5239,10 @@ html.is-rail-resizing .rail-resize-handle::after {
 .library-filter-row .moon-preview-select-menu { min-width: 100%; }
 .library-map-preview {
   position: absolute;
-  left: 50%;
+  left: calc((100% - var(--map-rail-width)) / 2);
   top: calc(12% + env(safe-area-inset-top, 0px));
   transform: translateX(-50%);
-  width: min(390px, 88vw);
+  width: min(390px, 88vw, calc(100% - var(--map-rail-width) - 24px));
   padding: 14px;
   box-sizing: border-box;
   z-index: 31;
@@ -16572,4 +16572,37 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   .tlapse-hud__track { flex-basis: calc(100% - 130px); min-width: 0; }
   .tlapse-hud__count { min-width: 54px; text-align: right; }
   .tlapse-hud__divider { display:none; }
+}
+
+/* Keep the exit in reach between the phone and full desktop toolbars. */
+@media (min-width: 721px) and (max-width: 980px) {
+  .immersive__top-bar .vf-capture-capsule:not(.is-compact) :is(.vf-capture-capsule__mode, .vf-capture-capsule__timelapse) > span {
+    display: none;
+  }
+}
+
+body:has([data-scene-settings-panel]) [data-toast-id="pl-site"] {
+  display: none;
+}
+
+.moon-preview-hud-tool[data-sky-status] {
+  position: relative;
+}
+.moon-preview-hud-tool[data-sky-status="loading"]::after,
+.moon-preview-hud-tool[data-sky-status="missing"]::after {
+  content: "…";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  border-radius: 50%;
+  width: 14px;
+  background: #19212c;
+  color: #b6f6e2;
+  font: bold 12px/14px system-ui;
+  text-align: center;
+  pointer-events: none;
+}
+.moon-preview-hud-tool[data-sky-status="missing"]::after {
+  content: "!";
+  color: #ffd190;
 }

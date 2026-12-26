@@ -336,6 +336,19 @@ function* haloRows(
   const gScale = n / ground.extentKm
   const gOffset = 0.5 * n - 0.5
   const gMax = n - 1.001
+  // The interpolation is separable. Each ray to a given column shares
+  // its X samples with the other rows, and its Z samples with the other
+  // columns. Cache the exact coordinates, not rounded terrain samples.
+  const rayX = new Float64Array(nx * steps)
+  const rayZ = new Float64Array(steps)
+  let highest = -Infinity
+  for (const height of heights) highest = Math.max(highest, height)
+  const fillAxis = (out: Float64Array, offset: number, start: number, delta: number) => {
+    for (let s = 0; s < steps; s++) {
+      const g = (start + ts[s]! * delta) * gScale + gOffset
+      out[offset + s] = g < 0 ? 0 : g > gMax ? gMax : g
+    }
+  }
   const vert = new Float64Array(ny)
   const kernel = spec.kernelKm
   const yStride = nx * 2
@@ -347,12 +360,18 @@ function* haloRows(
     const sz = src.zKm
     const sy = src.yKm
     const w = src.weight
+    // A convex combination of elevations cannot obscure a higher source.
+    const screen = highest > sy
+    if (screen) {
+      for (let i = 0; i < nx; i++) fillAxis(rayX, i * steps, sx, xs[i]! - sx)
+    }
     for (let j = 0; j < ny; j++) {
       vert[j] = Math.exp(-Math.max(ys[j]! - sy, 0) / spec.verticalDecayKm)
     }
     for (let k = slice.start; k < slice.end; k++) {
       const vz = zs[k]!
       const dz = vz - sz
+      if (screen) fillAxis(rayZ, 0, sz, dz)
       for (let i = 0; i < nx; i++) {
         const vx = xs[i]!
         const dx = vx - sx
@@ -364,14 +383,9 @@ function* haloRows(
         // Lowest altitude above this column from which the source clears
         // every terrain sample on the straight path source → column.
         let threshold = sy
-        for (let s = 0; s < steps; s++) {
-          const t = ts[s]!
-          const px = sx + t * dx
-          const pz = sz + t * dz
-          let gx = px * gScale + gOffset
-          let gz = pz * gScale + gOffset
-          gx = gx < 0 ? 0 : gx > gMax ? gMax : gx
-          gz = gz < 0 ? 0 : gz > gMax ? gMax : gz
+        for (let s = 0; screen && s < steps; s++) {
+          const gx = rayX[i * steps + s]!
+          const gz = rayZ[s]!
           const ii = gx | 0
           const jj = gz | 0
           const fx = gx - ii

@@ -184,6 +184,7 @@ export type NightSkyHandle = {
  */
 export function createNightSky(opts?: {
   mobile?: boolean
+  onMilkyStatus?: (state: 'loading' | 'missing' | 'ready') => void
   /** Host for crisp HTML constellation names (same font as Paysage / Ciel). */
   labelHost?: HTMLElement | null
 }): NightSkyHandle {
@@ -401,8 +402,15 @@ export function createNightSky(opts?: {
     return true
   }
 
+  let manifestPending = true
+  let previousStatus: string | undefined
   void loadNasaSkyTilesManifest().then((manifest) => {
-    if (disposed || !manifest) return
+    if (disposed) return
+    manifestPending = false
+    if (!manifest) {
+      requestRender()
+      return
+    }
     milkyManifest = manifest
     remountMilkyFolder(MILKY_WAY_TILE_LAYER)
     requestRender()
@@ -527,7 +535,7 @@ export function createNightSky(opts?: {
       }
       vectorLayers.setOpacity(layerOpacity)
       vectorLayers.setStarBrightness(starBrightness * lpStarMul)
-      vectorLayers.setStarGlow(photoCapture ? 0 : starGlow * (0.55 + 0.45 * lpStarMul))
+      vectorLayers.setStarGlow(starGlow * (0.55 + 0.45 * lpStarMul))
       // Punch through Rayleigh without depending on night-crush hacks.
       // Urban wash: less skyComp so stars don't look like deep-sky pinpricks.
       vectorLayers.setSkyComp((1.6 + atmoAmt * 0.5) * (0.65 + 0.35 * lpStarMul))
@@ -617,11 +625,18 @@ export function createNightSky(opts?: {
       nightVeil.visible = showVeil
       nightVeilMaterial.opacity = showVeil ? mwOp : 0
 
+      const showDome = showVeil && showMilkyWay
       if (milkyWayTiles) {
-        const showDome = showVeil && showMilkyWay
         milkyWayTiles.setVisible(showDome)
         milkyWayTiles.setOpacity(nakedEye ? mwOp * 0.7 : mwOp)
         if (showDome) milkyWayTiles.update(camera, drawingHeight ?? viewSize?.height, vectorLayers.trailArcRad.value)
+      }
+      if (!photoCapture && opts?.onMilkyStatus) {
+        const status = !showDome ? 'ready' : milkyWayTiles?.status() ?? (manifestPending ? 'loading' : 'missing')
+        if (previousStatus !== status) {
+          previousStatus = status
+          opts.onMilkyStatus(status)
+        }
       }
     },
     dispose: () => {

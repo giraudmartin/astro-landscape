@@ -178,6 +178,31 @@ export default function App() {
   const savedMap = useMemo(() => loadAppSettings().map, [])
   const savedImmersive = useMemo(() => loadAppSettings().immersive, [])
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
+  // Android and iOS can resize only the visual viewport when the IME opens.
+  useLayoutEffect(() => {
+    const vv = window.visualViewport
+    if (!isPhone || !vv) return
+    const root = document.documentElement
+    const fit = () => {
+      root.style.setProperty('--visible-top', vv.offsetTop + 'px')
+      root.style.setProperty('--visible-height', vv.height + 'px')
+      root.classList.toggle('keyboard-open', window.innerHeight - vv.height > 150 && vv.scale === 1)
+      const field = document.activeElement
+      if (field instanceof HTMLElement && field.closest('.spot-save-card')) {
+        field.scrollIntoView({ block: 'nearest' })
+      }
+    }
+    fit()
+    vv.addEventListener('resize', fit)
+    vv.addEventListener('scroll', fit)
+    return () => {
+      vv.removeEventListener('resize', fit)
+      vv.removeEventListener('scroll', fit)
+      root.classList.remove('keyboard-open')
+      root.style.removeProperty('--visible-top')
+      root.style.removeProperty('--visible-height')
+    }
+  }, [isPhone])
   const isPhoneLandscape = useOperatePhoneLandscape()
   const [mode, setMode] = useState<CameraMode>('orbit')
   /** Immersive without DEM — flat disc for fast sky testing. */
@@ -766,8 +791,6 @@ export default function App() {
     [],
   )
 
-  const forecastTime = auroraEnabled ? auroraLegend?.validAt : undefined
-
   const findSpotAt = useCallback(
     (lat: number, lon: number) =>
       personalSpots.find(
@@ -1065,7 +1088,15 @@ export default function App() {
       folderDialog.mode === 'create'
         ? `${t('spots.folder.defaultName')} ${personalSpotFolders.length + 1}`
         : (folderDialog.folder?.name ?? t('spots.folder.defaultName'))
-    const name = folderDialogName.trim() || fallback
+    const base = folderDialogName.trim() || fallback
+    const used = new Set(personalSpotFolders
+      .filter(folder => folder.id !== folderDialog.folder?.id)
+      .map(folder => folder.name.trim().normalize().toLowerCase()))
+    let name = base
+    for (let n = 2; used.has(name.normalize().toLowerCase()); n++) {
+      const suffix = ` (${n})`
+      name = base.slice(0, 80 - suffix.length).trimEnd() + suffix
+    }
     if (folderDialog.mode === 'create') {
       const folder = createPersonalSpotFolder({ name })
       setPersonalSpotFolders((prev) => upsertPersonalSpotFolder(prev, folder))
@@ -1079,7 +1110,7 @@ export default function App() {
     }
     setFolderDialog(null)
     setFolderDialogName('')
-  }, [folderDialog, folderDialogName, personalSpotFolders.length, t])
+  }, [folderDialog, folderDialogName, personalSpotFolders, t])
 
   const requestDeleteFolderFromDialog = useCallback(() => {
     if (!folderDialog?.folder) return
@@ -1160,10 +1191,32 @@ export default function App() {
   )
 
   const immersive = mode === 'ground' && spot != null
+  const mapColumn = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const column = mapColumn.current
+    if (!column) return
+    const update = () => {
+      column.classList.toggle('has-more', column.scrollHeight - column.scrollTop > column.clientHeight + 1)
+    }
+    const observer = new ResizeObserver(update)
+    observer.observe(column)
+    if (column.firstElementChild) observer.observe(column.firstElementChild)
+    column.addEventListener('scroll', update)
+    return () => {
+      observer.disconnect()
+      column.removeEventListener('scroll', update)
+    }
+  }, [immersive, isPhone])
+  // Keep the map preferences across visits, but reserve the timeline slot only on the main map.
+  const showMapAurora = !immersive && auroraEnabled
+  const showMapPl = !immersive && plHeatmapEnabled
+  const forecastTime = showMapAurora ? auroraLegend?.validAt : undefined
+  const confirmAuroraTime = forecastTime != null && !scrubbingMapTime && !matchesForecast(playheadUtcMs, forecastTime)
   const tripodSavedSpot = useTripodSavedSpot(personalSpots, immersive, selectedPersonalSpotId)
   useEffect(() => {
-    if (immersive || framingsOpen || mySpotsOpen) setMapPreview(null)
-  }, [immersive, framingsOpen, mySpotsOpen])
+    const previewVisible = isPhone ? !framingsOpen : framingsOpen
+    if (immersive || mySpotsOpen || !previewVisible || framingsEditor) setMapPreview(null)
+  }, [immersive, framingsOpen, mySpotsOpen, isPhone, framingsEditor])
   const framingPosition = useTripodPosition(immersive && framingsOpen)
 
   const libraryFramings = useMemo(
@@ -1400,6 +1453,7 @@ export default function App() {
     setSpot(next)
   }
 
+  const enteringFromLibrary = useRef(false)
   function restoreFraming(row: PersonalFraming) {
     // A linked spot organizes the library. Only the capture fixes the tripod.
     const linked = personalSpots.find(s => s.id === row.spotId && s.lat === row.lat && s.lon === row.lon)
@@ -1436,7 +1490,8 @@ export default function App() {
       setImmersiveLook({ bearingDeg, pitchDeg })
       setPendingCamera({ view: row.view })
       if (samePlace) return
-      setFramingsOpen(false)
+      if (!immersive) enteringFromLibrary.current = framingsOpen && !isPhone
+      if (isPhone) setFramingsOpen(false)
       moveFramingTripod({
         lat: row.lat, lon: row.lon, heightM: row.heightM ?? 0,
         bearingDeg, pitchDeg,
@@ -1451,7 +1506,7 @@ export default function App() {
   function returnToOrigin() {
     if (!framingOrigin) return
     const { camera, spot, date, utcMs, spotId, flat, activeId } = framingOrigin
-    setFramingsOpen(false)
+    if (isPhone) setFramingsOpen(false)
     setMySpotsOpen(false)
     setSelectedPersonalSpotId(spotId)
     setActiveFramingId(activeId)
@@ -1706,13 +1761,12 @@ export default function App() {
     wasImmersiveRef.current = immersive
   }, [immersive])
 
-  // Map ↔ Three.js: always dismiss the right rail (Mes spots / Cadrages).
-  // Leaving it open carried an empty FramingsPanel into immersive, and
-  // restoring it on exit fought the map chrome.
+  // Keep the desktop library mounted when a shot opens the 3D view.
   useEffect(() => {
-    setMySpotsOpen(false)
     if (!immersive) setSkySearchOpen(false)
-    setFramingsOpen(false)
+    setMySpotsOpen(false)
+    if (!immersive || !enteringFromLibrary.current) setFramingsOpen(false)
+    enteringFromLibrary.current = false
     switchAlignment(null)
     setFramingsEditor(null)
     if (immersive) setInfoDrawerOpen(false)
@@ -1799,7 +1853,7 @@ export default function App() {
           plHeatmapOpacity={plHeatmapOpacity}
           plLegendOpen={plLegendOpen}
           onPlLegendOpenChange={setPlLegendOpen}
-          auroraEnabled={auroraEnabled}
+          auroraEnabled={showMapAurora}
           onAuroraEnabledChange={setAuroraEnabled}
           onAuroraLegendChange={setAuroraLegend}
           addressSearchOpen={addressSearchOpen}
@@ -1967,11 +2021,11 @@ export default function App() {
           }
         >
           <ImmersiveView
-            active={immersive}
-            selectedShot={activeCapture}
             meteorControl={meteors}
             celestialSearchOpen={immersive && skySearchOpen}
             setCelestialSearchOpen={toggleSkySearch}
+            active={immersive}
+            selectedShot={activeCapture}
             tripodShots={showTripods ? libraryFramings : null}
             onPickTripodShot={row => leaveFraming(() => restoreFraming(row))}
             onTripodPlaceRequest={onTripodPlaceRequest}
@@ -2002,9 +2056,9 @@ export default function App() {
             onFramingsOpenChange={(open) => {
               setFramingsOpen(open)
               if (open) {
+                setSkySearchOpen(false)
                 setMySpotsOpen(false)
                 setFramingsEditor(null)
-                setSkySearchOpen(false)
               }
             }}
             onFramingCanSaveChange={setImmersiveCanSaveFraming}
@@ -2062,7 +2116,7 @@ export default function App() {
               setMode('orbit')
             }, true)}
           />
-          {immersive && framingOrigin && !framingsOpen && !mySpotsOpen && (
+          {immersive && framingOrigin && (!isPhone || !framingsOpen) && !mySpotsOpen && (
             <button type="button" className="framings-return" onClick={() => leaveFraming(returnToOrigin)}
               title={returnLabel}>
               ↶ {returnLabel}
@@ -2170,7 +2224,7 @@ export default function App() {
       ) : null}
 
       {!immersive && !isPhone ? (
-        <div className="map-ui" aria-label={t('map.uiAria')}>
+        <div ref={mapColumn} className="map-ui" aria-label={t('map.uiAria')}>
           <div className="ov-anchor">
             <OverviewCard
               lat={observer.lat}
@@ -2236,7 +2290,7 @@ export default function App() {
             <button type="button" className="library-toggle" onClick={() => {
               setMapPreview(null)
               setFramingsOpen(true)
-            }}>{t('framings.backList')}</button>
+            }}>{t(framingsOpen ? 'common.close' : 'framings.backList')}</button>
             <button type="button" className="library-toggle" data-active="true" onClick={() => {
               setMapPreview(null)
               restoreFraming(mapPreview)
@@ -2247,7 +2301,7 @@ export default function App() {
       <FramingsPanel
         key={librarySession}
         onPreview={row => {
-          setFramingsOpen(false)
+          if (isPhone) setFramingsOpen(false)
           setMarkerMenuOpen(false)
           setMapPreview(row)
         }}
@@ -2374,7 +2428,7 @@ export default function App() {
         />
       ) : null}
 
-      {forecastTime != null && !scrubbingMapTime && !matchesForecast(playheadUtcMs, forecastTime) && (
+      {confirmAuroraTime && (
         <ConfirmCard
           tone="primary"
           title={t('map.aurora.syncTitle')}
@@ -2432,16 +2486,16 @@ export default function App() {
 
       {showTimeline && !stripOpen ? (
         <TimelineDock
+          meteors={immersive ? meteors : undefined}
           stormKp={immersive ? stormKp : null}
           lat={observer.lat}
-          meteors={immersive ? meteors : undefined}
           lon={timelineLon}
           elevationM={observer.elevationM}
           date={date}
           playheadUtcMs={playheadUtcMs}
           clockIsUtc={clockIsUtc}
           zoneUnavailable={zoneUnavailable}
-          coveredByLegend={auroraLegend !== null || (plHeatmapEnabled && plLegendOpen)}
+          coveredByLegend={(showMapAurora && auroraLegend !== null) || (showMapPl && plLegendOpen)}
           selectedCelestial={selectedCelestial}
           forceCompact={(immersive && shortViewfinder) || dockLayout === 'half' ||
             (dockLayout === 'mini' && mapDockPhoneBand)}
@@ -2451,7 +2505,7 @@ export default function App() {
         />
       ) : null}
 
-      {plHeatmapEnabled ? <PlMapOverlayLegend open={plLegendOpen} /> : null}
+      {showMapPl ? <PlMapOverlayLegend open={plLegendOpen} /> : null}
 
       <TerrainQualityDialog
         open={terrainQualityPromptOpen}
@@ -2486,7 +2540,9 @@ export default function App() {
       <ToastHost />
 
       <CoachHost
+        plEnabled={showMapPl}
         scope={
+          confirmAuroraTime ||
           linkSession ||
           terrainQualityPromptOpen ||
           pendingSave != null ||

@@ -191,7 +191,12 @@ export function createSkyGrid(radius: number, equatorial: boolean) {
         const step = gridSteps(fov, height, lat, equatorial)
         const edge = (horizontal: boolean, fixed: number) =>
           ticksOnEdge(horizontal, fixed, view, cameraRotation, toGrid, equatorial, step, scale)
-        const top = edge(true, insetY)
+        // In split view the compass and altitude occupy a second toolbar row.
+        // Project on the lower edge so each value stays on its actual line.
+        const adapted = host.closest?.<HTMLElement>('.immersive--chrome-adapted')
+        const barHeight = parseFloat(adapted?.style.getPropertyValue('--toolbar-height') ?? '') || 44
+        const topY = adapted ? Math.min(barHeight + 100, height * 0.35) : insetY
+        const top = edge(true, topY)
         const bottom = edge(true, height - insetY)
         const left = edge(false, insetX)
         const right = edge(false, width - insetX)
@@ -207,6 +212,8 @@ export function createSkyGrid(radius: number, equatorial: boolean) {
         for (const axis of [0, 1] as const) {
           const ticks = (axis === 0) !== swap ? row[axis] : column[axis]
           for (const tick of ticks) {
+            // The pitch scale's horizon readout starts 42px from the left.
+            if (tick.x < 148 && Math.abs(tick.y - height / 2) < 20) continue
             if (occupied.some(p => Math.abs(tick.x - p.x) < 88 && Math.abs(tick.y - p.y) < 32)) continue
             if (tick.dir.y < 0.58 && view.occluded?.(camera.position, tick.dir, radius)) continue
             occupied.push(tick)

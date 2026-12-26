@@ -631,6 +631,11 @@ export function ImmersiveView({
     schedule()
     const ro = new ResizeObserver(schedule)
     ro.observe(el)
+    const toolbar = el.querySelector('.immersive__top-bar')
+    const barObserver = new ResizeObserver(([entry]) => {
+      if (entry) el.style.setProperty('--toolbar-height', entry.contentRect.height + 'px')
+    })
+    if (toolbar) barObserver.observe(toolbar)
     const hostNode = el.closest('.immersive-host')
     if (hostNode) ro.observe(hostNode)
 
@@ -654,6 +659,8 @@ export function ImmersiveView({
       window.cancelAnimationFrame(raf)
       window.clearInterval(resizePoll)
       window.clearTimeout(settleTimer)
+      barObserver.disconnect()
+      el.style.removeProperty('--toolbar-height')
       ro.disconnect()
       mo.disconnect()
     }
@@ -6288,6 +6295,7 @@ export function ImmersiveView({
           ) : null}
         </div>
         <ForegroundTools store={foreground} phone={isPhone} share={onShareView}
+          grouped={isPhone || size.w <= 1060}
           disabled={!active || timelapsePreviewActive || !!singlePhoto}
           onOpen={() => {
             onFramingsOpenChange?.(false)

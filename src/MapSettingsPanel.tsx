@@ -14,6 +14,7 @@ import { loadAppSettings, patchAppSettings } from './appSettings'
 import { BugReportCard } from './BugReportCard'
 import { LOCALES, useLocale } from './i18n'
 import { openOnboardingIntro, replayMapGuidance } from './onboarding'
+import { useDialogFocus } from './useDialogFocus'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 
 /** Open the map settings dialog (e.g. from the phone top drawer). */
@@ -183,8 +184,7 @@ export function MapSettingsPanel() {
   const titleId = useId()
   const langLabelId = useId()
   const qualityLabelId = useId()
-  const closeRef = useRef<HTMLButtonElement>(null)
-  const dialogRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useDialogFocus<HTMLDivElement>(open, 'header button')
   const contentRef = useRef<HTMLDivElement>(null)
   const langMenuRef = useRef<HTMLDivElement>(null)
   const qualityMenuRef = useRef<HTMLDivElement>(null)
@@ -336,11 +336,6 @@ export function MapSettingsPanel() {
 
   useEffect(() => {
     if (!open) return
-    closeRef.current?.focus()
-  }, [open])
-
-  useEffect(() => {
-    if (!open) return
     setLangMenuOpen(false)
     setQualityMenuOpen(false)
     setImmersiveSettings(loadAppSettings().immersive)
@@ -375,7 +370,6 @@ export function MapSettingsPanel() {
                   {t('settings.title')}
                 </h2>
                 <button
-                  ref={closeRef}
                   type="button"
                   className="settings-panel__close"
                   aria-label={t('common.close')}

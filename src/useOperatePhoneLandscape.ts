@@ -13,7 +13,7 @@ export function isShortLandscapeViewport(
   width = typeof window !== 'undefined' ? window.innerWidth : 0,
   height = typeof window !== 'undefined' ? window.innerHeight : 0,
 ): boolean {
-  return width > height && height <= 900 && width <= 1400
+  return width > height && height <= 900 && width < 1280
 }
 
 export function useOperatePhoneLandscape(): boolean {

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { useDialogFocus } from './useDialogFocus'
 import { track } from './analytics/umami'
 import {
   BUG_REPORT_MAX_DESCRIPTION_CHARS,
@@ -46,6 +47,7 @@ function isImageFile(file: File | null | undefined): file is File {
  * Title + description + optional image (FormSubmit, max 10 Mo).
  */
 export function BugReportCard({ open, onClose, onSubmit }: BugReportCardProps) {
+  const dialog = useDialogFocus<HTMLFormElement>(open, 'input:not([type=file])')
   const t = useT()
   const titleId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -61,11 +63,7 @@ export function BugReportCard({ open, onClose, onSubmit }: BugReportCardProps) {
 
   useEffect(() => {
     if (!open) return
-    setTitle('')
-    setDescription('')
-    setScreenshot(null)
     setError(null)
-    setSending(false)
     setSent(false)
   }, [open])
 
@@ -138,6 +136,9 @@ export function BugReportCard({ open, onClose, onSubmit }: BugReportCardProps) {
         await submitBugReport(payload)
       }
       track('bug_report')
+      setTitle('')
+      setDescription('')
+      setScreenshot(null)
       setSent(true)
       window.setTimeout(() => onClose(), 900)
     } catch (err) {
@@ -162,6 +163,7 @@ export function BugReportCard({ open, onClose, onSubmit }: BugReportCardProps) {
       }}
     >
       <form
+        ref={dialog}
         className="spot-save-card bug-report-card"
         role="dialog"
         aria-modal="true"
@@ -192,7 +194,6 @@ export function BugReportCard({ open, onClose, onSubmit }: BugReportCardProps) {
             <label className="spot-save-card__field">
               <span>{t('settings.bug.fieldTitle')}</span>
               <input
-                autoFocus
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 placeholder={t('settings.bug.phTitle')}

@@ -281,8 +281,8 @@ html.is-rail-resizing .my-events-rail {
   border-radius: 18px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
   cursor: pointer;
-  /* Above timeline (z≈30) so equal insets stay clickable without floating up. */
-  z-index: 32;
+  /* Above the scene, below the viewfinder panels and timeline. */
+  z-index: 6;
 }
 
 .map-host.is-docked--mini:hover {
@@ -1587,7 +1587,7 @@ html.map-dock-half .map-dock-sky-legend {
 
 /* Mini: inside the mini map's bottom-left corner. */
 .map-dock-info--mini {
-  z-index: 33;
+  z-index: 7;
   left: calc(var(--map-mini-inset) + 8px);
   bottom: calc(var(--map-mini-inset) + 8px);
   flex-direction: row;
@@ -1913,6 +1913,11 @@ html:is(.map-dock-large, .map-dock-half)
 }
 
 @container immersive-stage (max-width: 860px) {
+  .immersive .moon-preview-hud-tools {
+    /* Center the stack until its last button would reach the timeline. */
+    transform: translateY(min(-50%, calc(50vh - var(--timeline-height, 0px) - 100% - 28px)));
+  }
+
   .vf-capture-capsule__divider,
   .vf-capture-capsule__dot,
   .vf-capture-capsule__detail {
@@ -1924,14 +1929,25 @@ html:is(.map-dock-large, .map-dock-half)
   }
 }
 
-@container immersive-stage (max-width: 770px) {
+@container immersive-stage (max-width: 1060px) {
+  .immersive__top-bar .immersive__share-btn {
+    display: none;
+  }
+
   .vf-capture-capsule__mode > span,
   .vf-capture-capsule__timelapse > span {
     display: none;
   }
+}
 
+@container immersive-stage (max-width: 770px) {
   .immersive__top-bar {
     gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .immersive__top-bar__tools {
+    margin-left: auto;
   }
 
   .moon-preview-pitch-stack {
@@ -1951,6 +1967,26 @@ html:is(.map-dock-large, .map-dock-half)
 
 /* Map pushed wide: Three pane is tight — drop secondary chrome labels. */
 @container immersive-stage (max-width: 640px) {
+  .immersive .immersive__top-bar {
+    --vf-chrome-control-h: 34px;
+    left: 6px;
+    right: 6px;
+    align-items: center;
+  }
+
+  .immersive .immersive__top-bar__tools {
+    gap: 3px;
+  }
+
+  .immersive .vf-capture-capsule__bar,
+  .immersive .vf-capture-capsule__tour-modes {
+    gap: 2px;
+  }
+
+  .immersive .vf-capture-capsule__bar button {
+    padding-inline: 5px;
+  }
+
   .moon-preview-bearing-tape {
     width: min(160px, calc(100% - 120px));
   }
@@ -1966,7 +2002,7 @@ html:is(.map-dock-large, .map-dock-half)
   }
 }
 
-@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   .immersive-host {
     container-type: normal;
   }
@@ -2105,7 +2141,7 @@ html.operate-phone-landscape.map-dock-half .moon-timeline-dock__collapsed {
  * behind the same opt-in toggle as phone.
  */
 .immersive.immersive--chrome-adapted .moon-preview-bearing-tape {
-  top: calc(var(--vf-chrome-top) + var(--vf-chrome-control-h) + 8px);
+  top: calc(var(--vf-chrome-top) + var(--toolbar-height, var(--vf-chrome-control-h)) + 8px);
   width: min(280px, calc(100% - 48px));
 }
 
@@ -6848,7 +6884,8 @@ html.is-rail-resizing .rail-resize-handle::after {
 .immersive-host {
   position: absolute;
   inset: 0 var(--map-rail-width) 0 0;
-  z-index: 5;
+  /* Keep both wrappers out of the stacking order so the toolbar can
+     rise above the dock without also raising the canvas. */
   overflow: hidden;
   transition: inset var(--motion-panel, 220ms) var(--motion-ease-out, ease);
 }
@@ -6860,8 +6897,6 @@ html.is-rail-resizing .immersive-host {
 .immersive {
   position: absolute;
   inset: 0;
-  /* Above map HUD (z=2) so bearing tape / chrome are not covered. */
-  z-index: 5;
   overflow: hidden;
   background: #05070c;
 }
@@ -7169,8 +7204,8 @@ html[data-qa-hide-chrome='1'] .photo-frame {
 
 .immersive__top-bar {
   position: absolute;
-  /* Above scene float panels so search / tools stay clickable and unobscured. */
-  z-index: 20;
+  /* Capture settings must remain interactive above the timeline (30). */
+  z-index: 34;
   top: var(--vf-chrome-top);
   left: 12px;
   right: 12px;
@@ -8832,7 +8867,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   font-weight: 500;
 }
 
-@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   .tlapse-hud {
     width: min(640px, calc(100vw - 16px));
     padding: 8px 10px;
@@ -8983,7 +9018,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
 }
 
 @media (max-width: 720px),
-  (max-height: 900px) and (max-width: 1400px) and (orientation: landscape) {
+  (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) and (orientation: landscape) {
   .celestial-sky-marker {
     width: 30px;
     height: 30px;
@@ -10067,7 +10102,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   border: 0;
 }
 
-@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   .vf-weather-panel__hours {
     gap: 3px;
   }
@@ -10121,7 +10156,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
-@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   /* Phone capture capsule: one icon row — never wrap into Free/Photo/Pano mess. */
   .vf-capture-capsule {
     max-width: min(100%, calc(100vw - 56px));
@@ -11545,7 +11580,7 @@ html[data-qa-hide-chrome='1'] .render-diag {
   font-size: 0.66rem;
 }
 
-@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   .immersive-dock {
     width: min(188px, calc(100vw - 20px));
   }
@@ -11591,6 +11626,23 @@ html[data-qa-hide-chrome='1'] .render-diag {
 .map-ui > * {
   pointer-events: auto;
   flex: 0 0 auto;
+}
+
+.map-ui.has-more::after {
+  content: '↓';
+  position: sticky;
+  bottom: 4px;
+  align-self: center;
+  flex: none;
+  margin-top: -36px;
+  width: 36px;
+  line-height: 26px;
+  text-align: center;
+  color: white;
+  background: #10141cf2;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px #ffffff42, 0 3px 12px #0008;
+  pointer-events: none;
 }
 
 .map-card {
@@ -13618,7 +13670,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   background: rgba(255, 255, 255, 0.28);
 }
 
-@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   :root {
     --map-ui-reserve: 0px;
     --timeline-dock-max: 100%;
@@ -14343,7 +14395,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
 
 /* —— Phone Operate terminal overrides (must win over earlier base rules) ——
    Keep in sync with OPERATE_PHONE_MQ / earlier @media (max-width: 720px). */
-@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   :root {
     /* Compact phone dock + grab handle. */
     --mobile-above-dock: calc(
@@ -14759,7 +14811,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
     align-items: center;
     justify-content: space-between;
     gap: var(--imm-phone-gap);
-    z-index: 10;
+    z-index: 34;
   }
 
   .immersive__top-bar__tools {
@@ -15749,7 +15801,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
  * run full height in the side gutters.
  * Keep in sync with OPERATE_PHONE_MQ landscape clause.
  */
-@media (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   .immersive {
     --imm-phone-top: max(6px, env(safe-area-inset-top, 0px));
     --imm-phone-gap: 5px;
@@ -15983,7 +16035,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
 }
 
 /* Phone rails and the spot card are bottom sheets: keep the toast off them. */
-@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   body:has(.my-spots-rail, .framings-rail, .my-events-rail, .spot-save-card) .app-toast-region {
     visibility: hidden;
   }
@@ -16179,7 +16231,7 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
 
 /* Phone + phone-landscape. After the base toast rules so these win.
    Keep the query in sync with OPERATE_PHONE_MQ. */
-@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   .app-toast {
     gap: 7px;
     padding: 8px 6px 8px 9px;
@@ -16616,4 +16668,134 @@ body:has([data-scene-settings-panel]) [data-toast-id="pl-site"] {
   }
   .map-controls-stack .map-compass__north { display: none; }
   .map-controls-stack .map-quick-actions-cluster { gap: 6px; }
+}
+
+/* Portal overlays live outside the app stacking context. */
+body:has(.spot-save-card-backdrop) .aurora-legend { visibility: hidden; }
+
+html.keyboard-open .spot-save-card-backdrop {
+  /* Some Android keyboards draw the suggestion strip over the viewport. */
+  --form-height: calc(var(--visible-height) - 28px);
+  top: var(--visible-top);
+  bottom: auto;
+  height: var(--form-height);
+  grid-template-rows: minmax(0, 1fr);
+}
+html.keyboard-open .spot-save-card {
+  max-height: var(--form-height);
+  overscroll-behavior: contain;
+}
+html.keyboard-open .map-card--spot-save { max-height: none; overflow: visible; }
+
+.vf-capture-capsule__phone-camera { display: none; }
+.immersive.immersive--tlapse-playing .immersive__hint { display: none; }
+@media (max-width: 440px) {
+  .vf-capture-capsule__phone-camera { display: flex; }
+  .vf-capture-capsule.is-compact .vf-capture-capsule__bar--pill .moon-preview-dock__rec { display: none; }
+  .immersive { --imm-phone-gap: 3px; }
+}
+@media (min-width: 390px) and (max-width: 440px) {
+  .immersive { --imm-phone-bar-h: clamp(34px, calc((100vw - 120px) / 8), 40px); }
+  .immersive .vf-capture-capsule.is-compact:not(.is-expanded) {
+    flex-basis: 76px;
+    width: 76px;
+  }
+  .immersive .vf-capture-capsule.is-compact:not(.is-expanded) .vf-capture-capsule__lens {
+    display: flex;
+    flex: none;
+    margin-left: 4px;
+  }
+  .vf-capture-capsule.is-compact .vf-capture-capsule__bar--pill :is(.vf-capture-capsule__detail,.vf-capture-capsule__dot) { display:none; }
+}
+
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
+  .immersive .vf-sky-panel.vf-sky-panel--float,
+  .vf-capture-capsule.is-compact .vf-camera-pop { background: rgba(15,18,24,.97); }
+  .immersive:has(.vf-sky-panel--float) .moon-preview-hud-tools { visibility: hidden; }
+}
+
+html.operate-phone-landscape {
+  .map-controls-stack { gap: 5px; }
+  .map-controls-stack > * { flex-shrink: 0; }
+  .map-controls-stack .pl-heatmap-control {
+    position: fixed;
+    left: max(14px, env(safe-area-inset-left));
+    bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .map-controls-stack .map-zoom-controls {
+    top: max(66px, env(safe-area-inset-top));
+    transform: none;
+  }
+  .pl-map-legend:not(.aurora-legend) {
+    left: 72px;
+    right: 72px;
+  }
+  &:has(.spot-action-marker--open) :is(.moon-timeline-dock,.moon-timeline-dock__collapsed) {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .map-address-search-sheet__panel { height: min(94%, 480px); }
+  .map-address-search-sheet.is-keyboard .map-address-search-sheet__panel { height: 100%; padding: 0; }
+  .map-address-search-sheet.is-keyboard .map-address-search-sheet__handle { display: none; }
+  .map-address-search-sheet.is-keyboard .map-address-search--sheet {
+    display: grid;
+    grid-template-columns: 35% minmax(0,1fr);
+    padding: 4px 12px;
+    align-items: start;
+  }
+  .map-address-search-sheet.is-keyboard .map-address-search__results { max-height: calc(var(--vv-height) - 8px); }
+  .map-address-search-sheet.is-keyboard .map-address-search__option { min-height: 36px; padding: 6px; }
+  .map-address-search-sheet.is-keyboard .map-address-search__section-label { display:none; }
+  .vf-capture-capsule.is-compact .vf-camera-pop {
+    max-height: calc(100dvh - 66px);
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .vf-camera-pop__presets { grid-template-columns: repeat(7,minmax(0,1fr)); }
+  .vf-camera-pop__head { position: sticky; top: -10px; background: #101319; z-index: 2; }
+  .vf-camera-pop.has-more .vf-camera-pop__title::after {
+    content: ' ↓';
+    color: var(--ui-accent);
+  }
+  .framings-rail .framings-panel__tools:not(:has(.framings-current)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+  }
+  .framings-panel__tools .library-filters { grid-column: 1 / -1; }
+  .framings-cal__day { aspect-ratio: auto; height: 32px; padding-bottom: 4px; }
+  .framings-cal__grid { row-gap: 1px; }
+  .sky-search-rail .framings-panel:has(.sky-events) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto minmax(0,1fr);
+    gap: 6px;
+  }
+  .sky-search-rail .sky-search-tabs { grid-column: 1 / -1; }
+  .sky-search-rail .sky-events { grid-column: 1 / -1; }
+  :is(.sky-search-rail,.framings-rail) .my-events-rail__header { padding-block: 4px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  html.keyboard-open .map-card--spot-save { padding: 4px 10px; }
+  html.keyboard-open .map-card--spot-save {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  html.keyboard-open .map-card--spot-save .map-card__header {
+    grid-area: 1 / 2;
+    padding: 0;
+    margin: 0;
+  }
+  html.keyboard-open .map-card--spot-save .map-card__title {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  html.keyboard-open .map-card--spot-save:has(#folder-save-card-title) .map-card__body {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  html.keyboard-open .spot-save-card__intro { display: none; }
+  html.keyboard-open .spot-save-card__field { padding: 4px 8px; gap: 2px; }
+  html.keyboard-open .spot-save-card__field textarea { min-height: 0; height: 32px; }
 }

@@ -264,8 +264,8 @@ export const en = {
       fieldDesc: 'Description',
       phTitle: 'e.g. Map frozen in 3D',
       phDesc: 'What happened? On which device / browser?',
-      dropTitle: 'Drop a screenshot here',
-      dropHint: 'Images only · max 10 MB · or click to choose',
+      dropTitle: 'Choose a screenshot',
+      dropHint: 'One image · 10 MB maximum',
       remove: 'Remove',
       captureFallback: 'Screenshot',
       send: 'Send',
@@ -340,7 +340,7 @@ export const en = {
         title: 'The viewfinder',
         body: 'At the top: focal length, sensor format and orientation. This is the optical frame of your composition. Click it to adjust.',
         bodyMobile:
-          'The pill at the top shows focal length, sensor and orientation. Tap it to open the viewfinder and its modes.',
+          'Tap the top-left camera button to adjust focal length or choose Photo, Pano or Timelapse.',
       },
       modes: {
         title: 'Shooting modes',
@@ -1347,7 +1347,7 @@ export const en = {
       manualHelp: 'To prioritize a subject, click the terrain or enter its distance. Check the colors to see whether the sky and the rest of the landscape are also sharp.',
       focusStackHelp: 'If the foreground is too close for a single shot, keep the framing fixed. Take one photo at each suggested distance and one for the stars, then blend them in editing.',
       stackEnough: 'Based on the detected terrain, one shot focused at infinity should be enough. Check for nearby objects on site.',
-      focusStack: 'Focus stacking', focusDistance: 'Distance (m)', focusPick: 'Click the terrain to set the distance',
+      focusStack: 'Focus stacking', focusDistance: 'Distance (m)', focusPick: 'Select a point on the terrain to set the distance',
       pickMiss: 'No terrain here. Try lower down.',
       skyFocus: 'Sky at infinity',
       sharp: 'Sharp', borderline: 'Borderline', soft: 'Soft',

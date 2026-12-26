@@ -114,8 +114,8 @@ function Cube({size=24,strokeWidth=2}={}){
     <path d="M12 22V12"/>
   </svg>
 }
-export function ForegroundTools({store,phone,share,onOpen,disabled}:{
-  store:ForegroundStore;phone:boolean;share:()=>void;onOpen:()=>void;disabled:boolean
+export function ForegroundTools({store,phone,grouped,share,onOpen,disabled}:{
+  store:ForegroundStore;phone:boolean;grouped:boolean;share:()=>void;onOpen:()=>void;disabled:boolean
 }){
   const {t,locale}=useLocale()
   const {panel,items,selected,pending,sizes,error}=useSyncExternalStore(store.subscribe,store.read)
@@ -193,7 +193,7 @@ export function ForegroundTools({store,phone,share,onOpen,disabled}:{
       document.removeEventListener('keydown',key,true)
     }
   },[open,panel,close,disabled,item,pending,limit,store,deleting])
-  const title=t(phone?'objects.more':'objects.title')
+  const title=t(grouped?'objects.more':'objects.title')
   const library=()=>store.update({panel:'library',pending:null,selected:null,error:null})
   const dismiss=<button type="button" className="fg-close" aria-label={t('common.close')} onClick={close}><CompactCloseIcon/></button>
   const h=item?.human
@@ -227,17 +227,18 @@ export function ForegroundTools({store,phone,share,onOpen,disabled}:{
     <button ref={trigger} type="button" className={'celestial-dock__toggle fg-toggle'+(open?' is-active':'')}
       aria-label={title} aria-expanded={open} title={title} onClick={()=>{
         if(open)return close()
-        onOpen()
-        if(phone)store.update({panel:'more'})
+        // Keep the framing rail open until a desktop tool is chosen.
+        if(phone||!grouped)onOpen()
+        if(grouped)store.update({panel:'more'})
         else library()
       }}>
-      {phone?<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      {grouped?<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         {[4,10,16].map(x=><circle key={x} cx={x} cy="10" r="1.6"/>)}</svg>:<Cube size={16} strokeWidth={1.6}/>}
     </button>
     {open&&overlay(<div ref={sheet} className={'fg-sheet '+(phone?'phone ':'')+(panel??(pending?'placing':'editing'))}
       role="group" aria-label={t('objects.title')}>
       {panel==='more'?<>
-        <button onClick={library}><Cube/>{t('objects.title')}</button>
+        <button onClick={()=>{if(!phone)onOpen();library()}}><Cube/>{t('objects.title')}</button>
         <button onClick={()=>{close();share()}}><ShareLinkIcon/>{t('immersive.share.shareView')}</button>
       </>:panel==='library'?<>
         <header><b>{t('objects.foreground')}</b>

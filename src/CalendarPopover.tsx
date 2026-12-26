@@ -23,6 +23,8 @@ type CalendarPopoverProps = {
   year: number
   month: number
   anchorRef: RefObject<HTMLElement | null>
+  collapsedDock?: HTMLElement | null
+  onNeedsSpace?: (value: boolean) => void
   onClose: () => void
   onMonthChange: (year: number, month: number) => void
   onSelectDate: (date: string) => void
@@ -103,6 +105,8 @@ export function CalendarPopover({
   month,
   days,
   anchorRef,
+  collapsedDock,
+  onNeedsSpace,
   placement = 'above',
   onClose,
   onMonthChange,
@@ -128,14 +132,33 @@ export function CalendarPopover({
   const prev = shiftMonth(year, month, -1)
   const next = shiftMonth(year, month, 1)
   const [pos, setPos] = useState<PopoverPos | null>(null)
+  const [compactBottom, setCompactBottom] = useState<number>()
+
+  // Measure against the expanded dock even when hidden, so gaining space
+  // from the pill never causes an expand/collapse loop.
+  useLayoutEffect(() => {
+    if (!onNeedsSpace) return
+    const panel = popover.current
+    const body = panel?.querySelector<HTMLElement>('.moon-cal')
+    if (!open || !panel || !body || pos?.bottom == null) {
+      onNeedsSpace(false)
+      setCompactBottom(undefined)
+      return
+    }
+    const fullHeight = panel.offsetHeight + body.scrollHeight - body.clientHeight
+    const compact = fullHeight + pos.bottom + 12 > window.innerHeight
+    onNeedsSpace(compact)
+    const pill = collapsedDock
+    setCompactBottom(compact && pill ? window.innerHeight - pill.getBoundingClientRect().top + 10 : undefined)
+  }, [open, pos, monthKey, appLocale, onNeedsSpace, collapsedDock])
 
   const readoutDay = byDate.get(selectedDate) ?? selectedDay
 
   useLayoutEffect(() => {
-    if (dateOnly && open && popover.current) {
+    if ((dateOnly || placement === 'above') && open && popover.current) {
       popover.current.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
     }
-  }, [dateOnly, open, !!pos])
+  }, [dateOnly, placement, open, !!pos])
 
   useLayoutEffect(() => {
     if (!open) {
@@ -202,13 +225,14 @@ export function CalendarPopover({
   }, [open, placement])
 
   if (!open || !pos) return null
+  const bottom = compactBottom ?? pos.bottom
 
   const style: CSSProperties = {
     left: pos.left,
     width: pos.width,
     maxHeight: pos.maxHeight,
-    ...(pos.bottom != null
-      ? { bottom: pos.bottom, top: 'auto', maxHeight: Math.max(0, window.innerHeight - pos.bottom - 12) }
+    ...(bottom != null
+      ? { bottom, top: 'auto', maxHeight: Math.max(0, window.innerHeight - bottom - 12) }
       : { top: pos.top }),
   }
 
@@ -217,6 +241,7 @@ export function CalendarPopover({
   return createPortal(
     <div
       ref={popover}
+      data-placement={placement}
       className={dateOnly ? 'moon-calendar-popover date-only' : 'moon-calendar-popover'}
       role="dialog"
       aria-label={label ?? t('common.calendar')}

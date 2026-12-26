@@ -1,4 +1,5 @@
 import { useT } from './i18n'
+import { useDialogFocus } from './useDialogFocus'
 
 type FolderSaveCardProps = {
   mode: 'create' | 'edit'
@@ -18,6 +19,7 @@ export function FolderSaveCard({
   onDelete,
 }: FolderSaveCardProps) {
   const t = useT()
+  const dialog = useDialogFocus<HTMLFormElement>(true, 'input')
   const title =
     mode === 'create'
       ? t('spots.folder.createTitle')
@@ -36,6 +38,7 @@ export function FolderSaveCard({
       }}
     >
       <form
+        ref={dialog}
         className="spot-save-card"
         role="dialog"
         aria-modal="true"
@@ -81,7 +84,6 @@ export function FolderSaveCard({
             <label className="spot-save-card__field">
               <span>{t('spots.folder.nameLabel')}</span>
               <input
-                autoFocus
                 value={name}
                 onChange={(event) => onNameChange(event.target.value)}
                 placeholder={t('spots.folder.placeholder')}

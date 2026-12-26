@@ -582,3 +582,21 @@
   font-size: 12px;
   line-height: 1.45;
 }
+
+/* The first-use dialog must keep its three rows separate on short screens. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .onboarding-intro-backdrop { padding: 8px; }
+  .onboarding-intro { height: calc(100svh - 16px); }
+  .onboarding-intro__top { padding: 8px 20px; }
+  .onboarding-intro__footer { padding: 8px 20px; }
+  .onboarding-intro__copy {
+    inset: 56px 0 64px;
+    max-width: none;
+    padding: 0 24px;
+    overflow: auto;
+    align-content: center;
+  }
+  .onboarding-intro__eyebrow { margin-bottom: 5px; }
+  .onboarding-intro__title { font-size: clamp(20px,7svh,30px); margin-bottom: 8px; }
+  .onboarding-intro__body { line-height: 1.35; font-size: 14px; }
+}

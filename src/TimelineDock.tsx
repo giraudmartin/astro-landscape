@@ -136,7 +136,7 @@ export function TimelineDock({
     setCompactFor(forceCompact)
     setCompactPeek(false)
   }
-  const showCollapsed = forceCompact ? !compactPeek : collapsed
+  const showCollapsed = !range && (forceCompact ? !compactPeek : collapsed)
   const dockRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const dock = dockRef.current
@@ -144,8 +144,7 @@ export function TimelineDock({
     const root = document.body
     const resize = () => {
       const height = dock.offsetHeight
-      const bottom = parseFloat(getComputedStyle(dock).bottom) || 0
-      root.style.setProperty('--tripod-dock-space', (height + bottom) + 'px')
+      root.style.setProperty('--timeline-height', height+'px')
       if (!phoneDock) return
       root.classList.toggle('storm-dock-fits', window.innerHeight-height >= 300)
       root.style.setProperty('--storm-dock-space', (height+24)+'px')
@@ -156,14 +155,16 @@ export function TimelineDock({
     resize()
     return () => {
       observer.disconnect()
+      root.style.removeProperty('--timeline-height')
       window.removeEventListener('resize',resize)
-      root.style.removeProperty('--tripod-dock-space')
-      if (!phoneDock) return
       root.classList.remove('storm-dock-fits')
       root.style.removeProperty('--storm-dock-space')
     }
   }, [phoneDock,showCollapsed])
   const [calendarOpen, setCalendarOpen] = useState(false)
+  const [calendarNeedsSpace, setCalendarNeedsSpace] = useState(false)
+  const minimizeForCalendar = calendarOpen && calendarNeedsSpace
+  const [calendarPill, setCalendarPill] = useState<HTMLDivElement | null>(null)
   const [jumpRequest, setJumpRequest] = useState(0)
   const [editingClock, setEditingClock] = useState(false)
   const [clockDraft, setClockDraft] = useState('12:00:00')
@@ -303,7 +304,6 @@ export function TimelineDock({
   }, [date]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyClockDraft = (nextClock: string) => {
-    setClockDraft(nextClock)
     const parts = nextClock.split(':').map(Number)
     if (parts.length < 2 || parts.some((n) => !Number.isFinite(n))) return
     const [h, m, s = 0] = parts
@@ -317,12 +317,12 @@ export function TimelineDock({
     setJumpRequest((n) => n + 1)
   }
 
-  if (showCollapsed) {
+  function collapsedDock() {
     const timeHm = playheadClock.slice(0, 5)
     const zoneLabel = showUtc ? t('timeline.utc') : t('timeline.local')
     return (
       <div
-        ref={dockRef}
+        ref={showCollapsed ? dockRef : setCalendarPill}
         className={[
           'moon-timeline-dock__collapsed',
           coveredByLegend ? 'is-legend-covered' : '',
@@ -337,7 +337,7 @@ export function TimelineDock({
           aria-label={t('timeline.show')}
           title={t('timeline.show')}
           tabIndex={coveredByLegend ? -1 : undefined}
-          onClick={expandTimeline}
+          onClick={showCollapsed ? expandTimeline : () => setCalendarOpen(false)}
         >
           <span className="moon-timeline-dock__collapsed-date">
             {formatDockDateShort(date)}
@@ -353,10 +353,14 @@ export function TimelineDock({
     )
   }
 
+  if (showCollapsed) return collapsedDock()
+
   return (
     <>
+      {minimizeForCalendar && collapsedDock()}
       <div
         ref={dockRef}
+        inert={minimizeForCalendar}
         className={[
           advanced
             ? 'moon-timeline-dock moon-timeline-dock--advanced'
@@ -370,6 +374,7 @@ export function TimelineDock({
         aria-label={t('timeline.region')}
         aria-hidden={coveredByLegend}
         style={
+          minimizeForCalendar ? { visibility: 'hidden' } :
           phoneDock && !coveredByLegend ? swipeCollapse.sheetStyle : undefined
         }
       >
@@ -466,11 +471,16 @@ export function TimelineDock({
                   aria-label={
                     showUtc ? t('timeline.setUtc') : t('timeline.setLocal')
                   }
-                  onChange={(event) => applyClockDraft(event.currentTarget.value)}
-                  onBlur={() => setEditingClock(false)}
+                  onChange={(event) => setClockDraft(event.currentTarget.value)}
+                  onBlur={(event) => {
+                    if (event.currentTarget.value !== playheadClock) applyClockDraft(event.currentTarget.value)
+                    setEditingClock(false)
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === 'Escape' || event.key === 'Enter') {
-                      setEditingClock(false)
+                      event.preventDefault()
+                      event.stopPropagation()
+                      if (event.key === 'Escape') event.currentTarget.value = playheadClock
                       event.currentTarget.blur()
                     }
                   }}
@@ -618,6 +628,8 @@ export function TimelineDock({
 
       <CalendarPopover
         open={calendarOpen}
+        collapsedDock={calendarPill}
+        onNeedsSpace={setCalendarNeedsSpace}
         selectedDate={date}
         selectedDay={toCalendarDay(dayInfo)}
         year={calYear}

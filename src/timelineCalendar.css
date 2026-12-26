@@ -189,7 +189,7 @@
     }
   }
 
-  @media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+  @media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
     .moon-timeline-dock::before {
       border-image-source: url("./assets/timeline-shadow-14.png");
       border-image-slice: 312;
@@ -676,6 +676,7 @@ html.map-dock-large .moon-timeline-dock__collapsed {
 }
 
 .moon-calendar-popover .moon-cal {
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -1593,7 +1594,7 @@ button.moon-preview-timeline__mark--button:hover .moon-preview-timeline__mark-do
   }
 }
 
-@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (max-width: 720px), (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   /*
    * Phone Operate dock:
    * 1) grab handle (swipe down to collapse — no chevron)
@@ -1943,7 +1944,7 @@ button.moon-preview-timeline__mark--button:hover .moon-preview-timeline__mark-do
 }
 
 /* Centered via `left` (no translateX): swipe-to-collapse sets an inline translateY. */
-@media (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) {
+@media (orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse)) {
   .moon-timeline-dock,
   .moon-timeline-dock--advanced,
   .moon-calendar-popover:not(.date-only) {
@@ -2014,3 +2015,22 @@ html.operate-phone-landscape .moon-timeline-dock--advanced {
   border-inline: 1.5px solid #154334;
 }
 .tl-edge:hover i, .tl-edge:focus-visible i, .tl-edge:active i { background: white; }
+
+/* Six weeks plus lunar details alongside the grid on a short display. */
+@media (max-height: 540px) and (min-width: 600px) {
+  html.operate-phone-landscape .moon-calendar-popover[data-placement="above"] {
+    padding: 8px;
+    .moon-calendar-popover__header { position: absolute; right: 10px; top: 10px; width: 30%; flex-direction: column; gap: 6px; }
+    .moon-cal { margin: 0; padding-right: 33%; }
+    .moon-cal__readout { position: absolute; right: 10px; width: 30%; top: 38%; margin: 0; }
+    .moon-cal__weekdays { margin-top: 3px; }
+    .moon-cal__grid {
+      --day: clamp(24px, calc((100dvh - 180px) / 6), 48px);
+      grid-template-rows: repeat(6,var(--day));
+      height: auto;
+      min-height: 0;
+      row-gap: 2px;
+    }
+    .moon-cal__cell { flex-direction: row; gap: 4px; height: auto; min-height: 0; }
+  }
+}

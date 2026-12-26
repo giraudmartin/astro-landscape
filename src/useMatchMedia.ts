@@ -27,18 +27,16 @@ export function useMatchMedia(query: string): boolean {
 
 /**
  * Short landscape phone / RDM / large-phone CSS (not portrait ≤720).
- * Height 900 catches iPad mini landscape + Safari chrome; width 1400 stays
- * under typical laptop full-height windows.
+ * Keep desktop controls on mouse-driven laptops from 1280px up.
  * Keep in sync with App.css / timelineCalendar.css and
  * `html.operate-phone-landscape` / `useOperatePhoneLandscape`.
  */
 export const OPERATE_PHONE_LANDSCAPE_MQ =
-  '(orientation: landscape) and (max-height: 900px) and (max-width: 1400px)'
+  '(orientation: landscape) and (max-height: 900px) and (max-width: 1400px) and ((max-width: 1279px) or (pointer: coarse))'
 
 /**
  * Phone band — portrait ≤720, or {@link OPERATE_PHONE_LANDSCAPE_MQ}.
- * Landscape must not require pointer:coarse (desktop responsive / some
- * WebViews report fine pointer and then miss every phone rule).
+ * Small WebViews can report a fine pointer even on a phone.
  */
 export const OPERATE_PHONE_MQ = `(max-width: 720px), ${OPERATE_PHONE_LANDSCAPE_MQ}`
 

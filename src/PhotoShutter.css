@@ -3,7 +3,7 @@
   inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
     max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   pointer-events: none;
-  z-index: 7;
+  z-index: 31;
 }
 .photo-shutter {
   position: absolute;
@@ -65,7 +65,7 @@
 .photo-shutter-area--portrait .photo-shutter {
   flex-direction: row;
   left: 50%;
-  top: min(76%, calc(100% - 193px));
+  top: min(76%, calc(100% - max(193px, var(--timeline-height, 0px) + 60px)));
   padding: 5px 4px 6px 15px;
   gap: 5px;
 }

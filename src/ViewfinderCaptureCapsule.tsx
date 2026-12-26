@@ -126,6 +126,19 @@ export function ViewfinderCaptureCapsule({
   /** Phone: collapsed LED+focal pill → expanded desktop-like capture bar. */
   const [barExpanded, setBarExpanded] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const panel = rootRef.current?.querySelector<HTMLElement>('.vf-camera-pop')
+    if (!compact || !settingsPanel || !panel) return
+    const update = () => panel.classList.toggle('has-more', panel.scrollHeight > panel.scrollTop + panel.clientHeight + 2)
+    const observer = new ResizeObserver(update)
+    observer.observe(panel)
+    for (const child of panel.children) observer.observe(child)
+    panel.addEventListener('scroll', update)
+    return () => {
+      observer.disconnect()
+      panel.removeEventListener('scroll', update)
+    }
+  }, [compact, settingsPanel])
   const frameModeRef = useRef(frameMode)
   frameModeRef.current = frameMode
   const showFullBar = !compact || barExpanded
@@ -350,6 +363,7 @@ export function ViewfinderCaptureCapsule({
           data-tour-anchor="vf-lens"
           onClick={openCameraFromPill}
         >
+          <span className="vf-capture-capsule__phone-camera"><CameraBodyIcon size={17} /></span>
           <span className="moon-preview-dock__rec" aria-hidden="true" />
           {lensSummary}
         </button>

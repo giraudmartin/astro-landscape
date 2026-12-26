@@ -173,7 +173,8 @@ export function MobileTopDrawer({
         role="dialog"
         aria-modal={open}
         aria-labelledby={titleId}
-        aria-hidden={progress < 0.05}
+        aria-hidden={!open}
+        inert={!open}
       >
         <h2 id={titleId} className="u-sr-only">
           {t('map.drawer.title')}

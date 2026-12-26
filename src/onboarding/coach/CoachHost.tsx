@@ -161,6 +161,7 @@ function MarkerActionIcon({ name }: { name: CoachMarkerAction }) {
 }
 
 export type CoachHostProps = {
+  plEnabled: boolean
   /**
    * Surface the user is on. Tips of the other scope are ignored (still unseen);
    * `null` (modals, terrain loading) holds every tip.
@@ -173,7 +174,7 @@ export type CoachHostProps = {
  * scrim, never an automatic action: triggers call `requestCoachTip(id)`.
  * Show-once: the first successful layout writes the tip as seen.
  */
-export function CoachHost({ scope }: CoachHostProps) {
+export function CoachHost({ scope, plEnabled }: CoachHostProps) {
   const t = useT()
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
   const isLaptop = useMatchMedia(OPERATE_LAPTOP_MQ)
@@ -221,6 +222,12 @@ export function CoachHost({ scope }: CoachHostProps) {
     },
     [showNextQueued],
   )
+
+  useEffect(() => {
+    if (plEnabled) return
+    queueRef.current = queueRef.current.filter(row => row.id !== 'pl')
+    if (active === 'pl') dismiss('lost')
+  }, [active, plEnabled, dismiss])
 
   /**
    * Drop the card. Seen state is already written on first paint, so a later

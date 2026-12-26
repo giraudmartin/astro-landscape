@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FloatType, NearestFilter, PerspectiveCamera, type WebGLRenderer, WebGLRenderTarget } from 'three'
+import { FloatType, Group, NearestFilter, PerspectiveCamera, Scene, type WebGLRenderer, WebGLRenderTarget } from 'three'
 import {
   createAstroSkyDome,
   renderImmersiveLightPollution,
@@ -44,6 +44,40 @@ describe('invertStereographicSt', () => {
 })
 
 describe('atmosphere lattice cache', () => {
+  it('switches back to the full shader at draw time for changed lighting and long exposures', () => {
+    const renderer = {
+      extensions: { has: () => true },
+      getRenderTarget: () => null, setRenderTarget: vi.fn(), render: vi.fn(),
+    } as unknown as WebGLRenderer
+    const sky = createAstroSkyDome(renderer)
+    const mat = sky.material
+    const draw = () => {
+      mat.onBeforeRender(renderer, new Scene(), new PerspectiveCamera(), sky.geometry, sky.mesh, new Group())
+      return mat.defines.DARK_GREEN_SKY
+    }
+    updateAstroSkyDome(sky, {
+      sunAltitudeDeg: -21, sunDirection: sunDirectionFromAltAz(-21, 0),
+      eyeElevationMslM: 450, airglowGreen: 0.02,
+    })
+    expect(draw()).toBe(1)
+    const version = mat.version
+    expect(draw()).toBe(1)
+    expect(mat.version).toBe(version)
+    for (const [key, value] of Object.entries({
+      uSunAltitude: -18, uMoonStrength: 0.01, uSolarLight: 0.8,
+      uAirglowRed: 0.001, uAirglowExposure: 31, uEyeElevM: 10001,
+      uAirglowTime: -7201, uAtmosphere: 0,
+    })) {
+      const uniform = mat.uniforms[key]!
+      const previous = uniform.value
+      uniform.value = value
+      expect(draw(), key).toBeUndefined()
+      uniform.value = previous
+      expect(draw()).toBe(1)
+    }
+    disposeSky(sky)
+  })
+
   it('keeps the original procedural path when float rendering is unavailable', () => {
     const renderer = { extensions: { has: () => false } } as unknown as WebGLRenderer
     const sky = createAstroSkyDome(renderer)
@@ -80,6 +114,24 @@ describe('atmosphere lattice cache', () => {
 })
 
 describe('LP shader wiring — post-frame fullscreen overlay', () => {
+  it('packs four offset samples without moving the original profile across north', () => {
+    const sky = createAstroSkyDome()
+    const n = LP_PROFILE_TEX_WIDTH
+    for (const peak of [0, 39, n - 1]) {
+      const profile = new Float32Array(n)
+      profile[peak] = 1
+      setLightPollutionProfile(sky, profile)
+      const data = sky.lightPollutionProfile.image.data as Uint8Array
+      for (let i = 0; i < n; i++) {
+        const red = (x: number) => data[((x + n) % n) * 4]
+        expect(data[i * 4 + 1]).toBe(red(i - 3))
+        expect(data[i * 4 + 2]).toBe(red(i + 3))
+        expect(data[i * 4 + 3]).toBe(red(i - 6))
+      }
+    }
+    disposeSky(sky)
+  })
+
   it('dims artificial glow only at night in naked-eye mode and restores the slider', () => {
     const sky = createAstroSkyDome()
     const amount = (sunAltitudeDeg: number, nakedEye: boolean) => {

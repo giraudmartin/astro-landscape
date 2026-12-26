@@ -244,11 +244,9 @@ const LIGHT_POLLUTION_GLSL = /* glsl */ `
 
     float t = 1.5 / 128.0;
     float c0 = texture2D(uLpProfile, vec2(az01, 0.5)).r;
-    float c1 = texture2D(uLpProfile, vec2(fract(az01 + t), 0.5)).r;
-    float c2 = texture2D(uLpProfile, vec2(fract(az01 - t + 1.0), 0.5)).r;
-    float c3 = texture2D(uLpProfile, vec2(fract(az01 + 3.0 * t), 0.5)).r;
-    float c4 = texture2D(uLpProfile, vec2(fract(az01 - 3.0 * t + 1.0), 0.5)).r;
-    float city = clamp(c0 * 0.4 + (c1 + c2) * 0.2 + (c3 + c4) * 0.1, 0.0, 1.0);
+    // All four off-centre taps share the same fractional texel position.
+    vec4 taps = texture2D(uLpProfile, vec2(fract(az01 + t), 0.5));
+    float city = clamp(c0 * 0.4 + (taps.r + taps.g) * 0.2 + (taps.b + taps.a) * 0.1, 0.0, 1.0);
     float blob = pow(city, 0.72);
     float dir = max(0.0, blob - uLpMean * 0.16);
 
@@ -285,7 +283,7 @@ export function geometricHorizonSin(eyeElevationMslM: number): number {
 }
 
 function createLightPollutionProfileTexture(): THREE.DataTexture {
-  // 128×1 RGBA (R=G=B=glow) — RedFormat alone sampled black on some paths.
+  // 128×1 RGBA (R=glow, GBA=shifted copies) — RedFormat alone sampled black on some paths.
   const data = new Uint8Array(LP_PROFILE_TEX_WIDTH * 4)
   const tex = new THREE.DataTexture(
     data,
@@ -400,6 +398,16 @@ export function createAstroSkyDome(renderer?: THREE.WebGLRenderer): AstroSkyDome
       ${SKY_OPTICS}
       flat varying vec3 vSunIrr;
       flat varying vec3 vTwilight;
+      // In astronomical darkness the twilight factors and all altitude
+      // ramps are constant. A single exposure sample is at the midpoint.
+      #ifdef DARK_GREEN_SKY
+        #define uSunAltitude (-20.0)
+        #define vTwilight vec3(0.02, 0.0, 1.0)
+        #define uAirglowRed 0.0
+        #define uAirglowExposure 0.0
+        #define uSolarLight 1.0
+        #define uMoonStrength 0.0
+      #endif
       float rayleighPhase(float cosTheta) {
         return 0.75 * (1.0 + cosTheta * cosTheta);
       }
@@ -420,15 +428,19 @@ export function createAstroSkyDome(renderer?: THREE.WebGLRenderer): AstroSkyDome
         vec2 f = fract(p);
         f = f * f * (3.0 - 2.0 * f);
         vec4 h;
-        #ifdef AG_CACHE
-          if (all(lessThan(abs(i), vec2(128.0)))) {
-            h = texelFetch(uAgCache, ivec2(i) + 128, 0);
-          } else
+        #ifdef DARK_GREEN_SKY
+          h = texelFetch(uAgCache, ivec2(i) + 128, 0);
+        #else
+          #ifdef AG_CACHE
+            if (all(lessThan(abs(i), vec2(128.0)))) {
+              h = texelFetch(uAgCache, ivec2(i) + 128, 0);
+            } else
+          #endif
+            {
+              h = vec4(agHash(i), agHash(i + vec2(1,0)),
+                agHash(i + vec2(0,1)), agHash(i + 1.0));
+            }
         #endif
-          {
-            h = vec4(agHash(i), agHash(i + vec2(1,0)),
-              agHash(i + vec2(0,1)), agHash(i + 1.0));
-          }
         return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
       }
 
@@ -604,6 +616,7 @@ export function createAstroSkyDome(renderer?: THREE.WebGLRenderer): AstroSkyDome
         }
         float atmo = clamp(uAtmosphere, 0.0, 1.0);
 
+        #ifndef DARK_GREEN_SKY
         if (atmo < 0.001) {
           // Full Rayleigh off: keep ground fill; sky only if airglow needs it.
           // Zodiacal / LP are separate additive meshes (above Milky Way).
@@ -615,6 +628,7 @@ export function createAstroSkyDome(renderer?: THREE.WebGLRenderer): AstroSkyDome
           gl_FragColor = vec4(mapped, 1.0);
           return;
         }
+        #endif
 
         // A faint nocturnal haze follows the sea limb and fades out by 10°.
         float haze = nightAg * (1.0 - smoothstep(0.0, sin(radians(10.0)), aboveHor));
@@ -634,6 +648,22 @@ export function createAstroSkyDome(renderer?: THREE.WebGLRenderer): AstroSkyDome
       }
     `,
   })
+  // Exposure can change between draws, including photo and panorama passes.
+  material.onBeforeRender = () => {
+    const u = material.uniforms
+    // Up to 10 km eye height, the 95 km layer intersects visible rays
+    // within 1520 km. Thus |green.xy / 190| <= 8. With |t| <= 7200 s
+    // the largest ripple coordinate is below 98, inside the ±127 cache.
+    const dark = !!cache && u.uEyeElevM.value <= 10000 &&
+      Math.abs(u.uAirglowTime.value) <= 7200 && u.uAtmosphere.value >= 0.001 &&
+      Math.fround(u.uSunAltitude.value) < -18 &&
+      u.uSolarLight.value === 1 && u.uMoonStrength.value === 0 &&
+      u.uAirglowRed.value === 0 && u.uAirglowExposure.value <= 30
+    if (dark === (material.defines.DARK_GREEN_SKY === 1)) return
+    if (dark) material.defines.DARK_GREEN_SKY = 1
+    else delete material.defines.DARK_GREEN_SKY
+    material.needsUpdate = true
+  }
   if (cache) material.addEventListener('dispose', () => cache.dispose())
   const mesh = new THREE.Mesh(geometry, material)
   mesh.frustumCulled = false
@@ -901,9 +931,13 @@ export function setLightPollutionProfile(
     const v = Math.round(Math.min(1, Math.max(0, blurred[i]! * invPeak)) * 255)
     const o = i * 4
     data[o] = v
-    data[o + 1] = v
-    data[o + 2] = v
-    data[o + 3] = 255
+  }
+  // At +1.5 texels these channels land at −1.5, +4.5 and −4.5.
+  // Keep R unchanged for stars, aurora and airglow. Wrap across north.
+  for (let i = 0; i < n; i++) {
+    data[i * 4 + 1] = data[((i + n - 3) % n) * 4]!
+    data[i * 4 + 2] = data[((i + 3) % n) * 4]!
+    data[i * 4 + 3] = data[((i + n - 6) % n) * 4]!
   }
   tex.needsUpdate = true
   sky.lightPollutionMaterial.uniforms.uLpMean.value = Math.min(

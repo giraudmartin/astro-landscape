@@ -134,7 +134,7 @@ const SKY_OPTICS = /* glsl */ `
       }
 `
 
-const SKY_VERTEX = /* glsl */ `
+export const SKY_VERTEX = /* glsl */ `
   #ifdef ATMOSPHERE_PASS
     ${SKY_OPTICS}
     uniform vec3 uSunDir;
@@ -204,7 +204,7 @@ const SKY_VERTEX = /* glsl */ `
   }
 `
 
-const SKY_RAY = /* glsl */ `
+export const SKY_RAY = /* glsl */ `
   uniform float uStelMode;
   varying vec2 vPlane;
   vec3 skyRay() {

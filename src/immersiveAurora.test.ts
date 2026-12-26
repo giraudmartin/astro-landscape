@@ -36,7 +36,7 @@ it('skips idle frames and disposes only resources owned by the aurora', () => {
   const time = Date.UTC(2026,11,11)
   const released:string[] = []
   for (const [name,resource] of Object.entries({
-    geometry:aurora.mesh.geometry, material:aurora.mesh.material,
+    material:aurora.mesh.material,
     texture:aurora.mesh.material.uniforms.field.value,
     profile:sky.lightPollutionProfile, sky:sky.geometry,
   })) resource.addEventListener('dispose',()=>released.push(name))
@@ -50,7 +50,8 @@ it('skips idle frames and disposes only resources owned by the aurora', () => {
   expect(aurora.update(settings,undefined,site,time,-20,0,false)).toBe(true)
   expect(aurora.mesh.visible).toBe(true)
   aurora.dispose()
-  expect(released.sort()).toEqual(['geometry','material','texture'])
+  expect(aurora.mesh.geometry).toBe(sky.geometry)
+  expect(released.sort()).toEqual(['material','texture'])
 })
 
 it('crossfades live grids without moving the curtains abruptly, skips blending in captures', () => {

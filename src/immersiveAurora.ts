@@ -1,6 +1,6 @@
 import * as T from 'three'
-import { STEL_FRAGMENT_GLSL, stelModeUniform } from './stelProjector'
-import { SKY_RADIUS_M, type AstroSkyDome } from './skyDome'
+import { stelModeUniform } from './stelProjector'
+import { SKY_RAY, SKY_VERTEX, type AstroSkyDome } from './skyDome'
 import { distantOval, ovalBoundary, magneticSite, size, type projectForecast } from './ovation'
 import { effectiveAurora, matchesForecast, type AuroraSettings } from './auroraSettings'
 import { forecastTransition, previewClock, sceneMotion } from './auroraMotion'
@@ -26,23 +26,19 @@ export function createAurora(sky: AstroSkyDome) {
     phaseSpan:{value:0}, drift:{value:0}, pulse:{value:0}, phase:{value:0}, kp:{value:0}, gain:{value:0}, axis:{value:new T.Vector3()},
   }
   const material = new T.ShaderMaterial({
-    uniforms:u, vertexShader:sky.zodiacalMaterial.vertexShader,
-    side:T.BackSide, transparent:true, depthWrite:false, toneMapped:false,
+    uniforms:u, vertexShader:SKY_VERTEX,
+    transparent:true, depthWrite:false, toneMapped:false,
     blending:T.AdditiveBlending,
     fragmentShader: `
-      #ifndef CLOUD_LIGHT
-      ${STEL_FRAGMENT_GLSL}
+      #ifdef CLOUD_LIGHT
+      varying vec3 vDir;
+      #else
+      ${SKY_RAY}
       #endif
       ${curtains}
-      varying vec3 vDir;
       uniform vec3 axis;
       uniform float gain, uLpBortle, uLightPollution, uLpIntensity, uEyeAdaptation;
       uniform sampler2D uLpProfile;
-      #if defined(USE_LOGARITHMIC_DEPTH_BUFFER) && !defined(CLOUD_LIGHT)
-        uniform float logDepthBufFC;
-        varying float vFragDepth;
-        varying float vIsPerspective;
-      #endif
       void main(){
         #ifdef CLOUD_LIGHT
         // Equal-area hemisphere. Black outside the horizon keeps mipmaps clean.
@@ -51,11 +47,7 @@ export function createAurora(sky: AstroSkyDome) {
         if(y<=0.) { gl_FragColor=vec4(0.); return; }
         vec3 r=vec3(disk.x*sqrt(1.+y),y,disk.y*sqrt(1.+y));
         #else
-        stelDiscardBow();
-        #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-          gl_FragDepth = vIsPerspective == 0.0 ? gl_FragCoord.z : log2(vFragDepth)*logDepthBufFC*.5;
-        #endif
-        vec3 r=normalize(vDir);
+        vec3 r=skyRay();
         if(r.y<=0.) discard;
         #endif
         vec3 ray=vec3(dot(r.xz,axis.yx),r.y,axis.z*dot(r.xz,vec2(axis.x,-axis.y)));
@@ -75,18 +67,11 @@ export function createAurora(sky: AstroSkyDome) {
           vec3 perceived=mix(vec3(light),eye,chroma);
           photo=mix(photo,perceived,uEyeAdaptation);
         }
-        #ifdef CLOUD_LIGHT
-        // Keep faint arc colours above the 8-bit map's quantisation floor.
         gl_FragColor=vec4(photo,1.);
-        #else
-        gl_FragColor=vec4(photo,1.);
-        #endif
       }`,
   })
-  // Only the ray direction is interpolated. The curtains themselves are
-  // evaluated per pixel, including in the water reflection pass.
-  const geometry = new T.SphereGeometry(SKY_RADIUS_M,192,128)
-  const mesh = new T.Mesh(geometry,material)
+  // Share the sky's screen triangle, projection and depth in both views.
+  const mesh = new T.Mesh(sky.geometry,material)
   mesh.frustumCulled = false
   mesh.visible = false
   mesh.renderOrder = sky.zodiacalMesh.renderOrder+0.01
@@ -215,7 +200,7 @@ export function createAurora(sky: AstroSkyDome) {
     },
     dispose() {
       lightQuad.geometry.dispose(); lightQuad.material.dispose(); lightMap.dispose()
-      geometry.dispose(); texture.dispose(); material.dispose()
+      texture.dispose(); material.dispose()
     },
   }
 }

@@ -93,18 +93,6 @@ async function bench() {
       for(let i=0;i<pixels.length;i+=4) if(pixels[i]+pixels[i+1]+pixels[i+2]>10) lit++
       results[key]={median:ms[15],p95:ms[28],triangles:r.info.render.triangles,lit}
       if(mode!=='off'){
-        const geometry=a.mesh.geometry
-        a.mesh.geometry=sky.geometry
-        draw(a,mode,33*20)
-        const ref=new Uint8Array(pixels.length)
-        gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,ref)
-        let diff=0,energy=0
-        for(let i=0;i<ref.length;i++) if(i%4!==3){
-          diff+=Math.abs(pixels[i]-ref[i])
-          energy+=ref[i]
-        }
-        results[key].relativeError=diff/energy
-        a.mesh.geometry=geometry
         // Same instant and camera, toggling only the shared sky adaptation.
         sky.material.uniforms.uEyeAdaptation.value=1
         draw(a,mode,33*20)
@@ -180,7 +168,8 @@ async function bench() {
   for(const [name,result] of Object.entries(report.render.results)){
     if(name.startsWith('off')) assert.equal(result.lit,0)
     else {
-      assert.ok(result.lit>100 && result.relativeError<.02,name)
+      assert.equal(result.triangles,1,name+' sky triangle')
+      assert.ok(result.lit>100,name)
       assert.ok(result.eyeBrightness>0 && result.eyeBrightness<1,name+' eye brightness')
       assert.ok(result.eyeChroma>0 && result.eyeChroma<1,name+' eye chroma')
     }

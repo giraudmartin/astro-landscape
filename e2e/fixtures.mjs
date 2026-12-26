@@ -47,7 +47,7 @@ export const test = base.extend({
 })
 export { expect }
 
-export async function openPlanner(page, data = {}) {
+export async function seedPlanner(page, data = {}) {
   await page.addInitScript(seed => {
     if (sessionStorage.getItem('prepared')) return
     sessionStorage.setItem('prepared', '1')
@@ -62,6 +62,10 @@ export async function openPlanner(page, data = {}) {
     'onboarding-coach-v1': { seen: ['save','framings','viewfinder','modes','quality','sky','weather','pl','spots','marker','alignment','foreground','panorama','timelapse'] },
     ...data,
   })
+}
+
+export async function openPlanner(page, data = {}) {
+  await seedPlanner(page, data)
   await page.goto('/', { waitUntil: 'domcontentloaded' })
   await expect(page.locator('.maplibregl-canvas').first()).toBeVisible()
 }

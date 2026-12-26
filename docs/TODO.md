@@ -4,6 +4,10 @@
 
 ## À faire
 
+### Paysage
+
+- [ ] Mesurer sur téléphone physique l’impact de la correction automatique du paysage sur la fluidité.
+
 ### Personnages
 
 - [ ] Vérifier les droits de diffusion du mannequin Fab et les mentions d’auteur avant publication.

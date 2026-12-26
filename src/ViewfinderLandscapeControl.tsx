@@ -25,10 +25,15 @@ type ViewfinderLandscapeControlProps = {
   contrast: number
   temperature: number
   tint: number
+  saturation: number
+  onSaturationChange: (value: number) => void
+  autoSatellite: boolean
+  onAutoSatelliteChange: (enabled: boolean) => void
   onBrightnessChange: (value: number) => void
   onContrastChange: (value: number) => void
   onTemperatureChange: (value: number) => void
   onTintChange: (value: number) => void
+  onReset: () => void
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onBack?: () => void
@@ -51,10 +56,15 @@ export function ViewfinderLandscapeControl({
   contrast,
   temperature,
   tint,
+  saturation,
+  onSaturationChange,
+  autoSatellite,
+  onAutoSatelliteChange,
   onBrightnessChange,
   onContrastChange,
   onTemperatureChange,
   onTintChange,
+  onReset,
   open: openProp,
   onOpenChange,
   onBack,
@@ -99,124 +109,145 @@ export function ViewfinderLandscapeControl({
           <WaterControl {...water} />
         </details>
       )}
-      <h3 className="vf-sky-panel__section-title">
-        {t('viewfinder.landscape.nightSoil')}
-      </h3>
-      <div className="vf-sky-panel__section-body">
+      <label className="vf-landscape-menu__field vf-landscape-menu__field--row">
+        <span className="vf-landscape-menu__label">{t('viewfinder.landscape.autoSatellite')}</span>
+        <input type="checkbox" checked={autoSatellite}
+          onChange={event => onAutoSatelliteChange(event.target.checked)} />
+      </label>
+      <fieldset disabled={autoSatellite} className="vf-landscape-adjustments">
         <label className="vf-landscape-menu__field">
           <span className="vf-landscape-menu__label">
-            <span>{t('viewfinder.landscape.brightness')}</span>
-            <span className="vf-landscape-menu__value">
-              {brightness.toFixed(2)}
-            </span>
+            <span>{t('viewfinder.landscape.saturation')}</span>
+            <span className="vf-landscape-menu__value">{saturation.toFixed(2)}</span>
           </span>
-          <input
-            type="range"
-            className="vf-landscape-menu__range"
-            min={GROUND_NIGHT_BRIGHTNESS_MIN}
-            max={GROUND_NIGHT_BRIGHTNESS_MAX}
-            step={0.05}
-            value={brightness}
-            style={rangeProgressStyle(
-              brightness,
-              GROUND_NIGHT_BRIGHTNESS_MIN,
-              GROUND_NIGHT_BRIGHTNESS_MAX,
-            )}
-            aria-label={t('viewfinder.landscape.brightnessAria')}
-            title={t('viewfinder.landscape.brightnessTip')}
-            onChange={(event) =>
-              onBrightnessChange(
-                clampGroundNightBrightness(Number(event.target.value)),
-              )
-            }
-          />
+          <input type="range" className="vf-landscape-menu__range"
+            min={0} max={2} step={0.01} value={saturation}
+            style={rangeProgressStyle(saturation, 0, 2)}
+            aria-label={t('viewfinder.landscape.saturation')}
+            onChange={event => onSaturationChange(Number(event.target.value))} />
         </label>
+        <h3 className="vf-sky-panel__section-title">
+          {t('viewfinder.landscape.nightSoil')}
+        </h3>
+        <div className="vf-sky-panel__section-body">
+          <label className="vf-landscape-menu__field">
+            <span className="vf-landscape-menu__label">
+              <span>{t('viewfinder.landscape.brightness')}</span>
+              <span className="vf-landscape-menu__value">
+                {brightness.toFixed(2)}
+              </span>
+            </span>
+            <input
+              type="range"
+              className="vf-landscape-menu__range"
+              min={GROUND_NIGHT_BRIGHTNESS_MIN}
+              max={GROUND_NIGHT_BRIGHTNESS_MAX}
+              step={0.01}
+              value={brightness}
+              style={rangeProgressStyle(
+                brightness,
+                GROUND_NIGHT_BRIGHTNESS_MIN,
+                GROUND_NIGHT_BRIGHTNESS_MAX,
+              )}
+              aria-label={t('viewfinder.landscape.brightnessAria')}
+              title={t('viewfinder.landscape.brightnessTip')}
+              onChange={(event) =>
+                onBrightnessChange(
+                  clampGroundNightBrightness(Number(event.target.value)),
+                )
+              }
+            />
+          </label>
 
-        <label className="vf-landscape-menu__field">
-          <span className="vf-landscape-menu__label">
-            <span>{t('viewfinder.landscape.contrast')}</span>
-            <span className="vf-landscape-menu__value">
-              {contrast.toFixed(2)}
+          <label className="vf-landscape-menu__field">
+            <span className="vf-landscape-menu__label">
+              <span>{t('viewfinder.landscape.contrast')}</span>
+              <span className="vf-landscape-menu__value">
+                {contrast.toFixed(2)}
+              </span>
             </span>
-          </span>
-          <input
-            type="range"
-            className="vf-landscape-menu__range"
-            min={GROUND_NIGHT_CONTRAST_MIN}
-            max={GROUND_NIGHT_CONTRAST_MAX}
-            step={0.05}
-            value={contrast}
-            style={rangeProgressStyle(
-              contrast,
-              GROUND_NIGHT_CONTRAST_MIN,
-              GROUND_NIGHT_CONTRAST_MAX,
-            )}
-            aria-label={t('viewfinder.landscape.contrastAria')}
-            title={t('viewfinder.landscape.contrastTip')}
-            onChange={(event) =>
-              onContrastChange(
-                clampGroundNightContrast(Number(event.target.value)),
-              )
-            }
-          />
-        </label>
+            <input
+              type="range"
+              className="vf-landscape-menu__range"
+              min={GROUND_NIGHT_CONTRAST_MIN}
+              max={GROUND_NIGHT_CONTRAST_MAX}
+              step={0.01}
+              value={contrast}
+              style={rangeProgressStyle(
+                contrast,
+                GROUND_NIGHT_CONTRAST_MIN,
+                GROUND_NIGHT_CONTRAST_MAX,
+              )}
+              aria-label={t('viewfinder.landscape.contrastAria')}
+              title={t('viewfinder.landscape.contrastTip')}
+              onChange={(event) =>
+                onContrastChange(
+                  clampGroundNightContrast(Number(event.target.value)),
+                )
+              }
+            />
+          </label>
 
-        <label className="vf-landscape-menu__field">
-          <span className="vf-landscape-menu__label">
-            <span>{t('viewfinder.landscape.temperature')}</span>
-            <span className="vf-landscape-menu__value">
-              {signedLabel(temperature)}
+          <label className="vf-landscape-menu__field">
+            <span className="vf-landscape-menu__label">
+              <span>{t('viewfinder.landscape.temperature')}</span>
+              <span className="vf-landscape-menu__value">
+                {signedLabel(temperature)}
+              </span>
             </span>
-          </span>
-          <input
-            type="range"
-            className="vf-landscape-menu__range"
-            min={GROUND_NIGHT_TEMPERATURE_MIN}
-            max={GROUND_NIGHT_TEMPERATURE_MAX}
-            step={0.05}
-            value={temperature}
-            style={rangeProgressStyle(
-              temperature,
-              GROUND_NIGHT_TEMPERATURE_MIN,
-              GROUND_NIGHT_TEMPERATURE_MAX,
-            )}
-            aria-label={t('viewfinder.landscape.temperatureAria')}
-            title={t('viewfinder.landscape.temperatureTip')}
-            onChange={(event) =>
-              onTemperatureChange(
-                clampGroundNightTemperature(Number(event.target.value)),
-              )
-            }
-          />
-        </label>
+            <input
+              type="range"
+              className="vf-landscape-menu__range"
+              min={GROUND_NIGHT_TEMPERATURE_MIN}
+              max={GROUND_NIGHT_TEMPERATURE_MAX}
+              step={0.01}
+              value={temperature}
+              style={rangeProgressStyle(
+                temperature,
+                GROUND_NIGHT_TEMPERATURE_MIN,
+                GROUND_NIGHT_TEMPERATURE_MAX,
+              )}
+              aria-label={t('viewfinder.landscape.temperatureAria')}
+              title={t('viewfinder.landscape.temperatureTip')}
+              onChange={(event) =>
+                onTemperatureChange(
+                  clampGroundNightTemperature(Number(event.target.value)),
+                )
+              }
+            />
+          </label>
 
-        <label className="vf-landscape-menu__field">
-          <span className="vf-landscape-menu__label">
-            <span>{t('viewfinder.landscape.tint')}</span>
-            <span className="vf-landscape-menu__value">
-              {signedLabel(tint)}
+          <label className="vf-landscape-menu__field">
+            <span className="vf-landscape-menu__label">
+              <span>{t('viewfinder.landscape.tint')}</span>
+              <span className="vf-landscape-menu__value">
+                {signedLabel(tint)}
+              </span>
             </span>
-          </span>
-          <input
-            type="range"
-            className="vf-landscape-menu__range"
-            min={GROUND_NIGHT_TINT_MIN}
-            max={GROUND_NIGHT_TINT_MAX}
-            step={0.05}
-            value={tint}
-            style={rangeProgressStyle(
-              tint,
-              GROUND_NIGHT_TINT_MIN,
-              GROUND_NIGHT_TINT_MAX,
-            )}
-            aria-label={t('viewfinder.landscape.tintAria')}
-            title={t('viewfinder.landscape.tintTip')}
-            onChange={(event) =>
-              onTintChange(clampGroundNightTint(Number(event.target.value)))
-            }
-          />
-        </label>
-      </div>
+            <input
+              type="range"
+              className="vf-landscape-menu__range"
+              min={GROUND_NIGHT_TINT_MIN}
+              max={GROUND_NIGHT_TINT_MAX}
+              step={0.01}
+              value={tint}
+              style={rangeProgressStyle(
+                tint,
+                GROUND_NIGHT_TINT_MIN,
+                GROUND_NIGHT_TINT_MAX,
+              )}
+              aria-label={t('viewfinder.landscape.tintAria')}
+              title={t('viewfinder.landscape.tintTip')}
+              onChange={(event) =>
+                onTintChange(clampGroundNightTint(Number(event.target.value)))
+              }
+            />
+          </label>
+          <button type="button" className="vf-sky-panel__reset" onClick={onReset}>
+            {t('viewfinder.landscape.reset')}
+          </button>
+        </div>
+      </fieldset>
     </section>
   )
 

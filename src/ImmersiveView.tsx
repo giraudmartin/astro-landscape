@@ -297,12 +297,10 @@ import {
   AIRGLOW_AUTO_WAVES,
   clampAirglowWaves,
   clampAtmosphereAmount,
-  clampGroundNightBrightness,
-  clampGroundNightContrast,
-  clampGroundNightTemperature,
-  clampGroundNightTint,
   clampLightPollutionAmount,
   clampZodiacalAmount,
+  DEFAULT_GROUND_NIGHT,
+  type GroundNight,
   groundAlbedoFromSky,
   groundDuskAmount,
   hexToRgb01,
@@ -398,6 +396,8 @@ type ImmersiveViewProps = {
    * rendering — used while the user is back on the orbit map.
    */
   active?: boolean
+  groundNight: GroundNight
+  onGroundNightChange: (value?: GroundNight) => void
   /**
    * Skip DEM/ortho — mount a flat disc instantly for sky / night testing.
    */
@@ -518,6 +518,8 @@ export function ImmersiveView({
   movePadSuppressed = false,
   onStripOpenChange,
   active = true,
+  groundNight,
+  onGroundNightChange,
   flatTerrain = false,
   terrainQuality: requestedTerrainQuality = DEFAULT_TERRAIN_QUALITY,
   framingsOpen = false,
@@ -973,34 +975,7 @@ export function ImmersiveView({
   eyeHeightRef.current = clampEyeHeightM(eyeHeightM)
   /** Draft while typing in the elevation field (`null` = show committed value). */
   const [eyeHeightDraft, setEyeHeightDraft] = useState<string | null>(null)
-  const [groundNightBrightness, setGroundNightBrightness] = useState(() =>
-    clampGroundNightBrightness(savedImmersive.groundNightBrightness),
-  )
-  const groundNightBrightnessRef = useRef(
-    clampGroundNightBrightness(savedImmersive.groundNightBrightness),
-  )
-  groundNightBrightnessRef.current = groundNightBrightness
-  const [groundNightContrast, setGroundNightContrast] = useState(() =>
-    clampGroundNightContrast(savedImmersive.groundNightContrast),
-  )
-  const groundNightContrastRef = useRef(
-    clampGroundNightContrast(savedImmersive.groundNightContrast),
-  )
-  groundNightContrastRef.current = groundNightContrast
-  const [groundNightTemperature, setGroundNightTemperature] = useState(() =>
-    clampGroundNightTemperature(savedImmersive.groundNightTemperature),
-  )
-  const groundNightTemperatureRef = useRef(
-    clampGroundNightTemperature(savedImmersive.groundNightTemperature),
-  )
-  groundNightTemperatureRef.current = groundNightTemperature
-  const [groundNightTint, setGroundNightTint] = useState(() =>
-    clampGroundNightTint(savedImmersive.groundNightTint),
-  )
-  const groundNightTintRef = useRef(
-    clampGroundNightTint(savedImmersive.groundNightTint),
-  )
-  groundNightTintRef.current = groundNightTint
+
   const [starMagLimit, setStarMagLimit] = useState(savedImmersive.starMagLimit)
   const [starZoomSpan, setStarZoomSpan] = useState(() =>
     clampStarZoomSpan(savedImmersive.starZoomSpan),
@@ -1040,6 +1015,11 @@ export function ImmersiveView({
   const [atmosphereAmount, setAtmosphereAmount] = useState(() =>
     clampAtmosphereAmount(savedImmersive.atmosphereAmount),
   )
+  const [autoSatellite, setAutoSatellite] = useState(savedImmersive.autoSatellite)
+  const [satelliteSettings, setSatelliteSettings] = useState(DEFAULT_GROUND_NIGHT)
+  const effectiveGround = autoSatellite ? satelliteSettings : groundNight
+  const groundNightRef = useRef(effectiveGround)
+  groundNightRef.current = effectiveGround
   const [moonlightEnabled, setMoonlightEnabled] = useState(savedImmersive.moonlightEnabled)
   const [showTrajectories, setShowTrajectories] = useState(
     savedImmersive.showTrajectories,
@@ -1314,10 +1294,6 @@ export function ImmersiveView({
         // Wheel/pinch zoom is session-only; always store the default FOV.
         stageVfovDeg: STAGE_VFOV_DEFAULT_DEG,
         eyeHeightM,
-        groundNightBrightness,
-        groundNightContrast,
-        groundNightTemperature,
-        groundNightTint,
         starMagLimit,
         starZoomSpan,
         starBrightness,
@@ -1325,6 +1301,7 @@ export function ImmersiveView({
         showMilkyWay,
         showTrajectories,
         atmosphereAmount,
+        autoSatellite,
         moonlightEnabled,
         airglowGreen,
         airglowRed,
@@ -1368,10 +1345,6 @@ export function ImmersiveView({
     panorama,
     timelapse,
     eyeHeightM,
-    groundNightBrightness,
-    groundNightContrast,
-    groundNightTemperature,
-    groundNightTint,
     starMagLimit,
     starZoomSpan,
     starBrightness,
@@ -1379,6 +1352,7 @@ export function ImmersiveView({
     showMilkyWay,
     showTrajectories,
     atmosphereAmount,
+    autoSatellite,
     moonlightEnabled,
     airglowGreen,
     airglowRed,
@@ -2459,10 +2433,10 @@ export function ImmersiveView({
 
       const groundTint = groundAlbedoFromSky(palette, alt, {
         atmosphereOn,
-        nightBrightness: groundNightBrightnessRef.current * (skyTogglesRef.current.nakedEye ? 0.12 : 1),
-        nightContrast: groundNightContrastRef.current,
-        nightTemperature: groundNightTemperatureRef.current,
-        nightTint: groundNightTintRef.current,
+        nightBrightness: groundNightRef.current.brightness * (skyTogglesRef.current.nakedEye ? 0.12 : 1),
+        nightContrast: groundNightRef.current.contrast,
+        nightTemperature: groundNightRef.current.temperature,
+        nightTint: groundNightRef.current.tint,
       })
 
       if (atmosphereOn) {
@@ -2512,7 +2486,10 @@ export function ImmersiveView({
       // Keep strength moderate (see groundAlbedoFromSky) so 4096 satellite
       // stays sharp, not mud / cream.
       if (landscapeMats.length > 0) {
+        const correction = 1 - groundNightRef.current.saturation
         for (const mat of landscapeMats) {
+          const satellite = mat.userData.satelliteCorrection
+          if (satellite) satellite.value = correction
           const moonLight = mat.userData.moonLight
           if (moonLight) moonLight.value.copy(cloudMoonDirection).multiplyScalar(groundMoon)
           if (mat.userData.isFlatTerrain) {
@@ -2793,6 +2770,7 @@ export function ImmersiveView({
       landscapeMat = terrain.mesh.material as
         | THREE.MeshBasicMaterial
         | THREE.MeshStandardMaterial
+      setSatelliteSettings(landscapeMat.userData.satelliteSettings ?? DEFAULT_GROUND_NIGHT)
       snapEyeToGround()
       const uniform = landscapeMat.userData.eyeHeight as
         | { value: number }
@@ -5232,6 +5210,7 @@ export function ImmersiveView({
     renderWeather,
     localHaloSource,
     atmosphereAmount,
+    autoSatellite,
     moonlightEnabled,
     airglowUserAdjusted,
     airglowGreen,
@@ -5239,10 +5218,7 @@ export function ImmersiveView({
     airglowWaves,
     zodiacalAmount,
     lightPollutionAmount,
-    groundNightBrightness,
-    groundNightContrast,
-    groundNightTemperature,
-    groundNightTint,
+    effectiveGround,
   ])
 
   // Target lock: re-aim whenever the playhead / selection / site changes.
@@ -5587,14 +5563,15 @@ export function ImmersiveView({
       },
     },
     landscape: {
-      brightness: groundNightBrightness,
-      contrast: groundNightContrast,
-      temperature: groundNightTemperature,
-      tint: groundNightTint,
-      onBrightnessChange: editLook(setGroundNightBrightness),
-      onContrastChange: editLook(setGroundNightContrast),
-      onTemperatureChange: editLook(setGroundNightTemperature),
-      onTintChange: editLook(setGroundNightTint),
+      ...effectiveGround,
+      autoSatellite,
+      onAutoSatelliteChange: setAutoSatellite,
+      onSaturationChange: editLook((saturation: number) => onGroundNightChange({ ...groundNight, saturation })),
+      onBrightnessChange: editLook((brightness: number) => onGroundNightChange({ ...groundNight, brightness })),
+      onContrastChange: editLook((contrast: number) => onGroundNightChange({ ...groundNight, contrast })),
+      onTemperatureChange: editLook((temperature: number) => onGroundNightChange({ ...groundNight, temperature })),
+      onTintChange: editLook((tint: number) => onGroundNightChange({ ...groundNight, tint })),
+      onReset: editLook(() => onGroundNightChange()),
     },
     sky: {
       atmosphereAmount,

@@ -53,10 +53,15 @@ type ViewfinderSceneSettingsControlProps = {
     contrast: number
     temperature: number
     tint: number
+    saturation: number
+    onSaturationChange: (value: number) => void
+    autoSatellite: boolean
+    onAutoSatelliteChange: (enabled: boolean) => void
     onBrightnessChange: (value: number) => void
     onContrastChange: (value: number) => void
     onTemperatureChange: (value: number) => void
     onTintChange: (value: number) => void
+    onReset: () => void
   }
   sky: {
     atmosphereAmount: number

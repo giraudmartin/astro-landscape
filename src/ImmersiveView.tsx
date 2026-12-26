@@ -19,6 +19,7 @@ import {
   type ReactNode,
 } from 'react'
 import * as THREE from 'three'
+import { createWaterDamage } from './waterDamage'
 import { readInitialShareLink } from './shareLinkSync'
 import { AuroraSkyControl, useAuroraForecast } from './AuroraSkyControl'
 import { useForecastTime } from './useForecastTime'
@@ -31,6 +32,7 @@ import {
   SCENE_MARK_INTERVAL_MS,
   clearSceneActive,
   createAdaptivePixelRatio,
+  createViewMotion,
   deviceGuardEnabled,
   markSceneActive,
   recordContextLost,
@@ -1989,8 +1991,13 @@ export function ImmersiveView({
     let renderUntil = 0
     let airglowTimer = 0
     let waterTimer = 0
+    let waveWake = false
+    let waterDamage: ReturnType<typeof createWaterDamage> | undefined
+    let retainedSkyPhase = 0
+    const savedWaveScissor = new THREE.Vector4()
     let wakeLoop = () => {}
     const invalidate = (settleMs = RENDER_SETTLE_MS) => {
+      waveWake = false
       renderUntil = Math.max(renderUntil, performance.now() + settleMs)
       wakeLoop()
     }
@@ -2277,7 +2284,9 @@ export function ImmersiveView({
     let roll = 0
 
     const lookDirection = new THREE.Vector3()
-    const applyCamera = () => {
+    // A tile upload or an animated layer requests a redraw, not a camera move.
+    const motion = touchRenderer && adaptiveDpr ? createViewMotion(() => wakeLoop()) : null
+    const applyCamera = (drag = false) => {
       const yawRad = (yaw * Math.PI) / 180
       const pitchRad = (pitch * Math.PI) / 180
       const look = lookDirection.set(
@@ -2295,7 +2304,7 @@ export function ImmersiveView({
       if (roll !== 0) {
         camera.rotateZ((roll * Math.PI) / 180)
       }
-      invalidate()
+      invalidate(motion && drag ? 0 : RENDER_SETTLE_MS)
     }
 
     const applySky = (utcMs: number) => {
@@ -3589,11 +3598,27 @@ export function ImmersiveView({
     let bufferWidth = 0
     let bufferHeight = 0
     let bufferPending = false
+    let portraitZoom: { portrait: number; landscape: number } | null = null
     const resize = () => {
       if (reviewLock.current) return
       const w = host.clientWidth || 1
       const h = host.clientHeight || 1
       if (w === bufferWidth && h === bufferHeight) return
+      // On a phone rotation, avoid wrapping the edges behind the observer.
+      // Change only the finder zoom, never the lens, photo or manual pinch range.
+      if (touchRenderer && bufferHeight && !stripWantedRef.current &&
+          !timelapsePreviewLookLockedRef.current && getStageProjection() === 'stereographic') {
+        if (bufferWidth <= bufferHeight && w > h) {
+          const landscape = 720 / Math.PI * Math.atan(h / w)
+          portraitZoom = stageFov > landscape ? { portrait: stageFov, landscape } : null
+          if (portraitZoom) stageFov = landscape
+        } else if (w <= h && portraitZoom) {
+          if (stageFov === portraitZoom.landscape) stageFov = portraitZoom.portrait
+          portraitZoom = null
+        }
+        stageVfovLiveRef.current = stageFov
+        setStageVfovDeg(stageFov)
+      }
       bufferWidth = w
       bufferHeight = h
       bufferPending = true
@@ -3605,7 +3630,7 @@ export function ImmersiveView({
     const requestRatio = (ratio: number) => {
       requestedRatio = ratio
       bufferPending = true
-      invalidate()
+      invalidate(0)
     }
     // Keep the learned resolution through pointer gestures.
     const applyBufferSize = () => {
@@ -3658,7 +3683,8 @@ export function ImmersiveView({
       stageFov = applyStageProjection(camera, pinchStartFov * ratio)
       stageVfovLiveRef.current = stageFov
       setStageVfovDeg(stageFov)
-      invalidate()
+      motion?.mark()
+      invalidate(motion ? 48 : RENDER_SETTLE_MS)
     }
 
     const onPointerDown = (event: PointerEvent) => {
@@ -3752,13 +3778,14 @@ export function ImmersiveView({
       lookRef.current = { yaw, pitch, roll }
       if (dx !== 0 || dy !== 0) {
         dragLookPending = true
-        invalidate()
+        motion?.mark()
+        invalidate(motion ? 48 : RENDER_SETTLE_MS)
       }
       // Manual look breaks target follow (timeline lock).
       if (dx !== 0 || dy !== 0) unlockTargetFollowRef.current()
     }
     const onPointerUp = (event: PointerEvent) => {
-      invalidate()
+      invalidate(motion ? 48 : RENDER_SETTLE_MS)
       activePointers.delete(event.pointerId)
       if (lookPointerId === event.pointerId) lookPointerId = null
       if (activePointers.size < 2) {
@@ -3797,6 +3824,7 @@ export function ImmersiveView({
         return
       }
       const factor = event.deltaY > 0 ? 1.12 : 0.9
+      motion?.mark()
       stageFov = applyStageProjection(camera, stageFov * factor)
       stageVfovLiveRef.current = stageFov
       setStageVfovDeg(stageFov)
@@ -3906,6 +3934,7 @@ export function ImmersiveView({
         }
       },
       setLook: (nextYaw, nextPitch, nextRoll = 0) => {
+        if (yaw !== nextYaw || pitch !== nextPitch || roll !== nextRoll) motion?.mark()
         yaw = ((nextYaw % 360) + 360) % 360
         pitch = Math.max(LOOK_PITCH_MIN, Math.min(LOOK_PITCH_MAX, nextPitch))
         if (stripWantedRef.current) stripSessionRef.current?.setLook(yaw, pitch, host.clientHeight)
@@ -3926,8 +3955,8 @@ export function ImmersiveView({
         stageFov = applyStageProjection(camera, vfovDeg)
         stageVfovLiveRef.current = stageFov
         setStageVfovDeg(stageFov)
-        if (stageFov !== previousFov) invalidate()
-        else invalidate()
+        if (stageFov !== previousFov) motion?.mark()
+        invalidate()
       },
       setEyeHeight: (meters) => {
         const h = clampEyeHeightM(meters)
@@ -4216,6 +4245,7 @@ export function ImmersiveView({
         : null
 
     let lastPanAt = -Infinity
+    let adaptTimer = 0
     let lastWalkFrame = performance.now()
     const syncTargetSkyMarker = (
       utc: number,
@@ -4369,6 +4399,13 @@ export function ImmersiveView({
         gl.deleteSync(oldest)
         pendingVolumeFrames.shift()
       }
+      // Resume at the learned motion resolution on the very first drag frame.
+      if (touchRenderer && adaptiveDpr && !qaPixelRatioPinned && !stripWantedRef.current &&
+          motion?.active() && requestedRatio !== adaptiveDpr.ratio) {
+        requestedRatio = adaptiveDpr.ratio
+        bufferPending = true
+        adaptiveDpr.reset()
+      }
       applyBufferSize()
       const walkTime = performance.now()
       const frameMs = walkTime - lastWalkFrame
@@ -4411,7 +4448,7 @@ export function ImmersiveView({
         dragLookPending = false
         setYawDeg(yaw)
         setPitchDeg(pitch)
-        applyCamera()
+        applyCamera(true)
       }
       if (lastCull !== diag.frustumCulling) {
         lastCull = diag.frustumCulling
@@ -4461,8 +4498,13 @@ export function ImmersiveView({
       if (adapt && (walking || (lookPointerId == null && walkTime - lastPanAt > 250))) {
         adaptBusy = adapt(camera.position.x, camera.position.y, camera.position.z)
       } else if (adapt && lookPointerId == null) {
-        // Resumes 250 ms after the pan: keep frames coming until then.
-        adaptBusy = true
+        // Wake once for terrain refinement instead of spinning until its deadline.
+        if (!adaptTimer) {
+          adaptTimer = window.setTimeout(() => {
+            adaptTimer = 0
+            wakeLoop()
+          }, Math.ceil(251 - (walkTime - lastPanAt)))
+        }
       }
       const captureUtc = lock?.utc ?? (stripWantedRef.current
         ? stripSessionRef.current?.captureTime(requestedSkyUtc) ?? requestedSkyUtc
@@ -4690,8 +4732,11 @@ export function ImmersiveView({
         cloudTimeSec += Math.max(0, weatherDt) * clouds.weather.wind
         clouds.cloudTimeSec = cloudTimeSec
       }
+      const waveOnly = waveWake
+      waveWake = false
       const waterAnimating = prepareWater(camera, !useCubemap, clouds) || auroraAnimating
       if (useCubemap) {
+        waterDamage?.reset()
         stereoPass.setAtlasPreview(atlasOn)
         const stage = Number(camera.userData.stageVfovDeg) || stageFov
         stereoPass.render(renderer, scene, camera, stage)
@@ -4707,36 +4752,69 @@ export function ImmersiveView({
         const volumeActive = localHaloPass.isActive(haloTuning, clouds?.weather)
         localHaloDebugRef.current.active = volumeActive
         cloudsAnimating = !timelapsePreviewLookLockedRef.current && !!clouds?.weather.animateClouds && clouds.weather.wind > 0
-        if (volumeActive) localHaloPass.begin(renderer)
-        renderer.render(scene, camera)
-        renderMeteors()
-        const overlay = renderImmersiveLightPollution(sky, renderer, camera)
-        if (volumeActive) {
-          const volumePasses = localHaloPass.end(
-            renderer,
-            camera,
-            localHaloTerrainFrame(),
-            haloTuning,
-            clouds,
-            !!clouds?.cloudExposure && timelapsePreviewLookLockedRef.current,
-          )
-          renderDiagLiveRef.current.stats.passes = 1 + overlay + volumePasses
-          renderDiagLiveRef.current.stats.path = weatherWantsVolumePass(
-            weatherLive,
-          )
-            ? 'direct-weather'
-            : 'direct-local-halo'
-          const submitted = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-          if (submitted) pendingVolumeFrames.push(submitted)
-        } else {
-          // Only the colour buffer survives for review and thumbnails. After
-          // the last overlay, tile GPUs can drop depth instead of storing it.
-          // Never invalidate a halo, reflection or capture render target.
-          if (renderer.getRenderTarget() === null && renderer.autoClear && renderer.autoClearDepth) {
-            gl.invalidateFramebuffer(gl.FRAMEBUFFER, transientDepth)
+        // A wave only changes opaque terrain colour. The mirror has already
+        // rendered at its normal size and cadence, before applying this clip.
+        const canRetain = mobileTerrain && waveOnly && waterAnimating && !auroraAnimating &&
+          !cloudsAnimating && !walking && !adaptBusy && !preparing && nowMs >= renderUntil &&
+          !lock && !photoRequest.current && !frameJob.current && !meteorSettings.current &&
+          !timelapsePreviewLookLockedRef.current && !stripWantedRef.current &&
+          !motion?.active() && !renderer.getScissorTest() && !renderer.getRenderTarget() &&
+          activeTerrain?.ready && activeTerrain.materials.every(m => m.depthTest && m.depthWrite)
+        if (canRetain) waterDamage ??= createWaterDamage(renderer)
+        else waterDamage?.reset()
+        const region = canRetain && waterDamage?.region(camera, nowMs, AIRGLOW_REFRESH_MS)
+        if (region) {
+          // Match the retained sky exactly until the next idle airglow update.
+          sky.material.uniforms.uAirglowTime.value = retainedSkyPhase
+          renderer.getScissor(savedWaveScissor)
+          const ratio = renderer.getPixelRatio()
+          renderer.setScissor(0, 0, region.z / ratio, region.w / ratio)
+          renderer.setScissorTest(true)
+        } else retainedSkyPhase = skyPhaseSec
+        try {
+          if (volumeActive) localHaloPass.begin(renderer)
+          if (region && volumeActive) {
+            // The offscreen target has its own scissor in physical pixels.
+            renderer.state.scissor(region)
+            renderer.state.setScissorTest(true)
           }
-          renderDiagLiveRef.current.stats.passes = 1 + overlay
-          renderDiagLiveRef.current.stats.path = 'direct'
+          renderer.render(scene, camera)
+          renderMeteors()
+          const overlay = renderImmersiveLightPollution(sky, renderer, camera)
+          if (canRetain && !region) waterDamage?.probe()
+          if (volumeActive) {
+            const volumePasses = localHaloPass.end(
+              renderer,
+              camera,
+              localHaloTerrainFrame(),
+              haloTuning,
+              clouds,
+              !!clouds?.cloudExposure && timelapsePreviewLookLockedRef.current,
+            )
+            renderDiagLiveRef.current.stats.passes = 1 + overlay + volumePasses
+            renderDiagLiveRef.current.stats.path = weatherWantsVolumePass(
+              weatherLive,
+            )
+              ? 'direct-weather'
+              : 'direct-local-halo'
+            const submitted = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+            if (submitted) pendingVolumeFrames.push(submitted)
+          } else {
+            // Only the colour buffer survives for review and thumbnails. After
+            // the last overlay, tile GPUs can drop depth instead of storing it.
+            // Never invalidate a halo, reflection or capture render target.
+            if (renderer.getRenderTarget() === null && renderer.autoClear && renderer.autoClearDepth) {
+              gl.invalidateFramebuffer(gl.FRAMEBUFFER, transientDepth)
+            }
+            renderDiagLiveRef.current.stats.passes = 1 + overlay
+            renderDiagLiveRef.current.stats.path = 'direct'
+          }
+        } finally {
+          if (region) {
+            renderer.setScissorTest(false)
+            renderer.setScissor(savedWaveScissor)
+            sky.material.uniforms.uAirglowTime.value = skyPhaseSec
+          }
         }
       }
       if (qaQuery && qaTimerExt) {
@@ -4817,7 +4895,18 @@ export function ImmersiveView({
           (!regionPreload || regionPreload.warm) &&
           !timelapsePreviewLookLockedRef.current
         const dt = now - dprLastFrameAt
-        if (touchRenderer && steady && (animating || waterAnimating || now < renderUntil) &&
+        // Water and airglow redraw even when the camera is still.
+        // Keep these frames sharp and out of the motion timing window.
+        const moving = walking || motion?.active()
+        if (motion && !moving && !stripWantedRef.current && !timelapsePreviewLookLockedRef.current) {
+          adaptiveDpr.reset()
+          if (requestedRatio !== nativePixelRatio) {
+            requestedRatio = nativePixelRatio
+            bufferPending = true
+            raf = window.requestAnimationFrame(tick)
+            return
+          }
+        } else if (touchRenderer && steady && moving &&
             requestedRatio !== adaptiveDpr.ratio) {
           requestRatio(adaptiveDpr.ratio)
           adaptiveDpr.reset()
@@ -4857,15 +4946,11 @@ export function ImmersiveView({
         // Input can wake the camera immediately between wave frames.
         raf = 0
         window.clearTimeout(waterTimer)
-        waterTimer = window.setTimeout(wakeRenderLoop, mobileTerrain ? 32 : 20)
-        return
-      }
-      // Draw one sharp still without losing the measured motion budget.
-      if (touchRenderer && adaptiveDpr && activeTerrain?.ready && !qaPixelRatioPinned &&
-          requestedRatio < nativePixelRatio && !stripWantedRef.current) {
-        requestedRatio = nativePixelRatio
-        bufferPending = true
-        raf = window.requestAnimationFrame(tick)
+        waterTimer = window.setTimeout(() => {
+          if (raf || disposed || !activeRef.current) return
+          waveWake = true
+          wakeRenderLoop()
+        }, mobileTerrain ? 32 : 20)
         return
       }
       raf = 0
@@ -5001,6 +5086,9 @@ export function ImmersiveView({
       wakeRenderLoopRef.current = () => {}
       renderThumbRef.current = null
       stopRenderRequests()
+      waterDamage?.dispose()
+      motion?.dispose()
+      window.clearTimeout(adaptTimer)
       window.clearTimeout(airglowTimer)
       window.clearTimeout(waterTimer)
       if (import.meta.env.DEV) {

@@ -34,10 +34,41 @@ export function PhotoViewport({ source, mask, preview, toggle, pick, depthAt }: 
   const lastTap = useRef(0)
   const timer = useRef<number | undefined>(undefined)
   useLayoutEffect(() => () => window.clearTimeout(timer.current), [])
+  const fitted = view.scale === 1
   useLayoutEffect(() => {
     if (!source || !canvas.current) return
     const ctx = canvas.current.getContext('2d')!
     const {width:w, height:h} = source
+    const target = canvas.current
+    // CSS minification can skip entire rows of a one-pixel trail. Filter in
+    // two-to-one steps at fit, keeping the full source for zoom and export.
+    if (fitted && !mask && viewport.current) {
+      const area = viewport.current
+      let lastScale = 0
+      const draw = () => {
+        const scale = Math.min(1, devicePixelRatio * Math.min(area.clientWidth / w, area.clientHeight / h))
+        if (scale <= 0 || scale === lastScale) return
+        lastScale = scale
+        target.width = Math.round(w * scale)
+        target.height = Math.round(h * scale)
+        let input = source
+        while (input.width > 2 * target.width && target.width > 0) {
+          const half = document.createElement('canvas')
+          half.width = Math.ceil(input.width / 2)
+          half.height = Math.ceil(input.height / 2)
+          half.getContext('2d')!.drawImage(input, 0, 0, half.width, half.height)
+          input = half
+        }
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(input, 0, 0, target.width, target.height)
+      }
+      const observer = new ResizeObserver(draw)
+      observer.observe(area)
+      draw()
+      return () => observer.disconnect()
+    }
+    target.width = w
+    target.height = h
     ctx.save()
     ctx.clearRect(0,0,w,h)
     if (mask && preview === 'shift') {
@@ -83,7 +114,7 @@ export function PhotoViewport({ source, mask, preview, toggle, pick, depthAt }: 
       }
     }
     ctx.restore()
-  }, [source, mask, preview])
+  }, [source, mask, preview, fitted])
 
   // Both hover and click use the transformed image, excluding letterboxing.
   function imagePoint(x: number, y: number) {
@@ -166,7 +197,7 @@ export function PhotoViewport({ source, mask, preview, toggle, pick, depthAt }: 
         timer.current = window.setTimeout(toggle, 300)
       }
     }}>
-    {source ? <canvas ref={canvas} width={source.width} height={source.height}
+    {source ? <canvas ref={canvas}
       style={{ transform: 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')' }} />
       : <p>{source === null ? t('viewfinder.tlapse.failed') : '…'}</p>}
     {depthAt && reading && <span className="tl-photo__distance" style={{left:reading.x, top:reading.y}}>

@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   CRASH_CAP_MS,
   clearQualityCaps,
   clearSceneActive,
   consumeCrashMarker,
   createAdaptivePixelRatio,
+  createViewMotion,
   isSoftwareRendererName,
   lowerTerrainQuality,
   markSceneActive,
@@ -159,6 +160,17 @@ describe('device guard', () => {
     expect(dpr.ratio).toBe(2)
   })
 
+  it('keeps the previous zero-based p95 boundary, including ties at 25 ms', () => {
+    for (const slow of [4, 5, 6]) {
+      const dpr = createAdaptivePixelRatio(2)
+      let next = null
+      for (let i = 0; i < 100; i++) {
+        next = dpr.frame(i < slow ? 26 : 25, i * 2000 / 99)
+      }
+      expect(next).toBe(slow >= 5 ? 1.75 : null)
+    }
+  })
+
   it('starts mobile at 1.5 and earns higher resolution on sustained fast frames', () => {
     const dpr = createAdaptivePixelRatio(2, 1.5)
     expect(dpr.ratio).toBe(1.5)
@@ -179,4 +191,27 @@ describe('device guard', () => {
     expect(seen).toEqual([1.25, 1])
     expect(dpr.ratio).toBe(1)
   })
+})
+
+it('wakes once after the last camera movement and cancels on teardown', () => {
+  vi.useFakeTimers()
+  try {
+    const wake = vi.fn()
+    const motion = createViewMotion(wake)
+    motion.mark()
+    vi.advanceTimersByTime(110)
+    motion.mark()
+    vi.advanceTimersByTime(149)
+    expect(motion.active()).toBe(true)
+    expect(wake).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(motion.active()).toBe(false)
+    expect(wake).toHaveBeenCalledTimes(1)
+    motion.mark()
+    motion.dispose()
+    vi.advanceTimersByTime(500)
+    expect(wake).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
 })

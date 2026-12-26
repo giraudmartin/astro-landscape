@@ -131,3 +131,17 @@
   .photo-shutter__housing::after { transition: none; }
 }
 html[data-qa-hide-chrome='1'] .photo-shutter-area { display: none; }
+
+/* Keep progress above the centred release and clear of the pitch scale. */
+@media (orientation: portrait) and (max-width: 760px) {
+  .immersive:has(.photo-shutter-area--portrait) .immersive__hint:has(> .immersive__refining) {
+    bottom: max(calc(24% + 50px), calc(250px + env(safe-area-inset-bottom, 0px)));
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100% - 116px);
+    padding: 5px 9px;
+    background: #10141ce6;
+    border-radius: 9px;
+  }
+}

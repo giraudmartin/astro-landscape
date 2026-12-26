@@ -345,9 +345,18 @@ export function createAdaptivePixelRatio(maxRatio: number, initialRatio = maxRat
   let lastRaiseAt = -Infinity
   let raiseBlockedUntil = -Infinity
 
-  const p95 = (from: number) => {
-    const dts = samples.filter((s) => s.at >= from).map((s) => s.dt).sort((a, b) => a - b)
-    return dts.length ? dts[Math.min(dts.length - 1, Math.floor(dts.length * 0.95))]! : 0
+  // The value at zero-based rank floor(0.95 * n) exceeds the limit
+  // exactly when at most that many samples are at or below it.
+  const p95Above = (from: number, limit: number) => {
+    let count = 0
+    let within = 0
+    for (let i = samples.length - 1; i >= 0; i--) {
+      const sample = samples[i]!
+      if (sample.at < from) break
+      count++
+      if (sample.dt <= limit) within++
+    }
+    return count > 0 && within <= Math.floor(count * 0.95)
   }
 
   return {
@@ -369,14 +378,14 @@ export function createAdaptivePixelRatio(maxRatio: number, initialRatio = maxRat
       while (samples.length && samples[0]!.at < now - 5_000) samples.shift()
       const span = samples.length > 1 ? now - samples[0]!.at : 0
       if (now - lastChangeAt < 2_000 || span < 2_000) return null
-      if (index < steps.length - 1 && p95(now - 2_000) > 25) {
+      if (index < steps.length - 1 && p95Above(now - 2_000, 25)) {
         if (now - lastRaiseAt < 10_000) raiseBlockedUntil = now + 120_000
         index++
         lastChangeAt = now
         samples = []
         return steps[index]!
       }
-      if (index > 0 && span >= 4_900 && now >= raiseBlockedUntil && p95(now - 5_000) <= 18) {
+      if (index > 0 && span >= 4_900 && now >= raiseBlockedUntil && !p95Above(now - 5_000, 18)) {
         index--
         lastChangeAt = now
         lastRaiseAt = now
@@ -384,6 +393,33 @@ export function createAdaptivePixelRatio(maxRatio: number, initialRatio = maxRat
         return steps[index]!
       }
       return null
+    },
+  }
+}
+
+/** One trailing wake, even when the last gesture frame put the renderer to sleep. */
+export function createViewMotion(wake: () => void) {
+  let until = -Infinity
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const settle = () => {
+    const remaining = until - performance.now()
+    if (remaining > 0) {
+      timer = setTimeout(settle, Math.ceil(remaining))
+      return
+    }
+    timer = undefined
+    wake()
+  }
+  return {
+    active: () => performance.now() < until,
+    mark() {
+      until = performance.now() + 150
+      timer ??= setTimeout(settle, 150)
+    },
+    dispose() {
+      clearTimeout(timer)
+      timer = undefined
+      until = -Infinity
     },
   }
 }

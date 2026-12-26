@@ -106,8 +106,8 @@ export function TimelapsePhoto({ source, plan, focal, close, npf, onPoseChange, 
       onKeyDown={event => event.stopPropagation()}>
       {!clean && <header>
         <div className="review-body">
-          <strong>{plan.cameraModel || plan.megapixels + ' MP'} · {focal} mm</strong>
-          <small>{source && source.width + ' × ' + source.height + ' px'}</small>
+          <strong>{plan.cameraModel || t('viewfinder.camera.sensor') + ' ' + plan.megapixels + ' MP'} · {focal} mm</strong>
+          <small>{source && 'PNG · ' + source.width + ' × ' + source.height + ' px'}</small>
         </div>
         <nav>
           {(['single','focus','stack'] as const).map(id => <button key={id} type="button"

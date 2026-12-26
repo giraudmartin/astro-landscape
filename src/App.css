@@ -16606,3 +16606,14 @@ body:has([data-scene-settings-panel]) [data-toast-id="pl-site"] {
   content: "!";
   color: #ffd190;
 }
+
+/* Keep the saved-framing button above the timeline on short portrait screens. */
+@media (orientation: portrait) and (max-height: 665px) and (max-width: 600px) {
+  .map-controls-stack {
+    --map-control-size: 38px;
+    --map-control-stack-gap: 6px;
+    top: max(8px, env(safe-area-inset-top, 0px));
+  }
+  .map-controls-stack .map-compass__north { display: none; }
+  .map-controls-stack .map-quick-actions-cluster { gap: 6px; }
+}

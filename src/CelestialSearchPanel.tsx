@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,18 +16,41 @@ import {
   searchCelestialObjects,
   typeLabel,
   type CelestialObject,
-  type SearchHit,
+  constellationLabel,
+  computeDayVisibility,
 } from './celestialObjects'
 import { readRecentCelestialIds, rememberCelestialId } from './celestialObjects/recent'
 import { useLocale } from './i18n'
 import { SkyEventsPanel } from './SkyEventsPanel'
+import { CelestialTargetCard } from './CelestialTargetCard'
 import type { MeteorControl } from './useMeteorShowers'
 import './skySearch.css'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 import { MobileRailChrome } from './MobileRailChrome'
-import { CalendarIcon, CompactCloseIcon, ConstellationsIcon, ChevronRightIcon } from './psIcons'
+import { CalendarIcon, CompactCloseIcon, ConstellationsIcon } from './psIcons'
+
+import { AltitudeCurve, DirectionFilter, SkyBearing } from './SkySearchPreview'
+import { searchPreview } from './skySearch'
+import { civilClockFromUtc, civilDateFromUtc } from './timeZone'
+
+const defaults = [
+  'body:moon','body:venus','body:mars','body:jupiter','body:saturn','body:sun',
+  'dso:NGC0224','dso:NGC1976','dso:NGC6523','dso:NGC6611','dso:Mel022','gc:sgr-a',
+]
+const commonNames: Record<string,[string,string]> = {
+  M8:['Lagune','Lagoon'], M16:['Aigle','Eagle'], M31:['Andromède','Andromeda'],
+  M42:['Orion','Orion'], M45:['Pléiades','Pleiades'],
+}
+
+function resultName(object:CelestialObject,fr:boolean) {
+  const name = celestialObjectDisplayName(object)
+  const common = commonNames[name]
+  return common ? name+' · '+common[fr?0:1] : name
+}
 
 type CelestialSearchPanelProps = {
+  horizon: Float32Array | null
+  elevationM: number
   railWidthPx: number
   onRailWidthChange: (width:number)=>void
   startWithEvents: boolean
@@ -41,13 +65,14 @@ type CelestialSearchPanelProps = {
 export function CelestialSearchPanel({
   railWidthPx, onRailWidthChange,
   startWithEvents,
-  meteors, onEvent,
+  meteors, onEvent, horizon, elevationM,
   open,
   onOpenChange,
   onSelect,
   selectedId,
 }: CelestialSearchPanelProps) {
   const { t,locale } = useLocale()
+  const [sector,setSector] = useState(0)
   const [events,setEvents] = useState(startWithEvents)
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
   const listId = useId()
@@ -62,16 +87,44 @@ export function CelestialSearchPanel({
     null,
   )
   const [activeIndex, setActiveIndex] = useState(-1)
+  const [preview,setPreview] = useState<CelestialObject|null>(null)
+  const resultsRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const returnTo = useRef<{buttonId:string; list:number; body:number}|null>(null)
+
+  function showDetails(object:CelestialObject,button:HTMLButtonElement) {
+    returnTo.current = {buttonId:button.id,list:resultsRef.current?.scrollTop ?? 0,body:bodyRef.current?.scrollTop ?? 0}
+    setPreview(object)
+  }
+
+  useLayoutEffect(()=>{
+    if (!open) { returnTo.current = null; return }
+    if (preview) {
+      bodyRef.current?.scrollTo(0,0)
+    } else if (returnTo.current) {
+      const {buttonId,list,body} = returnTo.current
+      resultsRef.current?.scrollTo(0,list)
+      bodyRef.current?.scrollTo(0,body)
+      document.getElementById(buttonId)?.focus({preventScroll:true})
+      returnTo.current = null
+    }
+  },[open,preview])
 
   useEffect(() => {
     if (!open) return
     setRecentIds(readRecentCelestialIds())
+  },[open])
+
+  useEffect(() => {
+    if (!open) return
     const onKey = (event:globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') onOpenChange(false)
+      if (event.key !== 'Escape') return
+      if (preview) setPreview(null)
+      else onOpenChange(false)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open, onOpenChange])
+  }, [open, onOpenChange, preview])
 
   useEffect(() => {
     if (open && !isPhone && !events) inputRef.current?.focus({preventScroll:true})
@@ -79,6 +132,8 @@ export function CelestialSearchPanel({
 
   useEffect(() => {
     if (!open) {
+      setPreview(null)
+      setSector(0)
       setQuery('')
       setActiveIndex(-1)
       return
@@ -105,19 +160,28 @@ export function CelestialSearchPanel({
   }, [open, index])
 
   const showRecent = !query.trim()
-  const hits = useMemo<Pick<SearchHit, 'object' | 'matchedOn'>[]>(() => {
-    if (!index) return []
-    if (!showRecent) return searchCelestialObjects(index, query, 12)
-    const ids = recentIds.length ? recentIds : ['body:moon','body:venus','body:mars','body:jupiter','body:saturn','body:sun']
-    return ids.flatMap((id) => {
-      const entry = index.find(({ object }) => object.id === id)
-      return entry ? [{ object: entry.object, matchedOn: '' }] : []
-    })
-  }, [index, query, recentIds, showRecent])
+  const {utc,lat,lon} = meteors
+  const site = {lat,lon,elevationM}
+  const fr = locale==='fr'
+  const candidates = useMemo(()=>{
+    if (!index || !open || events) return []
+    if (!showRecent) return searchCelestialObjects(index,query,sector ? index.length : 12)
+    const entries = index.filter(({object})=>recentIds.includes(object.id) || defaults.includes(object.id))
+    return entries.map(({object})=>({object,matchedOn:''}))
+  },[index,open,events,query,showRecent,recentIds,sector])
 
+  const ids = showRecent ? recentIds : null
+  const {hits,featured} = useMemo(()=>searchPreview(candidates,ids,{lat,lon,elevationM},utc,sector,horizon),
+    [candidates,ids,lat,lon,elevationM,utc,sector,horizon])
+
+  const target = featured?.object
+  const date = target ? civilDateFromUtc(utc,site) : ''
+  const culmination = useMemo(()=>target
+    ? computeDayVisibility(target,date,lat,lon,elevationM).culmination?.datetimeLocal
+    : null,[target,date,lat,lon,elevationM])
   useEffect(() => {
-    setActiveIndex(hits.length ? 0 : -1)
-  }, [hits])
+    setActiveIndex(!showRecent && hits.length ? 0 : -1)
+  }, [candidates,hits.length,showRecent])
 
   const pick = (object: CelestialObject) => {
     rememberCelestialId(object.id)
@@ -137,7 +201,7 @@ export function CelestialSearchPanel({
       document.getElementById(`${listId}-${next}`)?.scrollIntoView({block:'nearest'})
     } else if (event.key === 'Enter') {
       event.preventDefault()
-      const hit = hits[activeIndex] ?? hits[0]
+      const hit = hits[activeIndex] ?? featured ?? hits[0]
       if (hit) pick(hit.object)
     }
   }
@@ -148,7 +212,7 @@ export function CelestialSearchPanel({
         className="library-filters sky-search-form"
         onSubmit={(event) => {
           event.preventDefault()
-          const hit = hits[activeIndex] ?? hits[0]
+          const hit = hits[activeIndex] ?? featured ?? hits[0]
           if (hit) pick(hit.object)
         }}
       >
@@ -171,6 +235,7 @@ export function CelestialSearchPanel({
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={onKeyDown}
         />
+        <DirectionFilter value={sector} onChange={setSector}/>
       </form>
 
       {status === 'loading' ? (
@@ -181,16 +246,28 @@ export function CelestialSearchPanel({
           {t('celestial.search.error')}
         </p>
       ) : null}
-      {status === 'ready' && query.trim() && !hits.length ? (
+      {status === 'ready' && !featured && !hits.length ? (
         <p className="celestial-search__hint">{t('common.searchNoResultsDot')}</p>
       ) : null}
 
-      {hits.length ? (
-        <div className="framings-panel__scroll sky-results">
-          <section className="framings-night">
+      {hits.length || featured ? (
+        <div ref={resultsRef} className="framings-panel__scroll sky-results">
+          {featured?.position && <button id={listId+'-featured'} className="sky-feature" type="button" onClick={e=>showDetails(featured.object,e.currentTarget)}>
+            <span className="sky-kicker"><strong>{fr?'À la une':'Featured'}</strong>{civilClockFromUtc(utc,site).slice(0,5)}</span>
+            <span className="sky-heading">
+              <span><strong className="framings-item__name">{resultName(featured.object,fr)}</strong>
+                <span className="sky-caption">{[typeLabel(featured.object.type),constellationLabel(featured.object.constellation?.replace(/^Se[12]$/,'Ser'))].filter(Boolean).join(' · ')}</span>
+              </span>
+              <SkyBearing alt={featured.position.altitudeDeg} az={featured.position.azimuthDeg}/>
+            </span>
+            <AltitudeCurve target={featured.object} utc={utc} {...site} large/>
+            <span className="sky-foot"><span>{culmination && (fr?'Culmination':'Transit')+' · '+culmination}</span>
+              <strong>{fr?'Voir la fiche':'Details'} ›</strong></span>
+          </button>}
+          {!!hits.length && <section className="framings-night">
             {showRecent ? (
               <header className="framings-night__header"><h3 id={`${listId}-recent`}>
-                {recentIds.length ? t('map.searchRecent') : locale==='fr'?'Système solaire':'Solar system'}
+                {recentIds.length ? t('map.searchRecent') : fr?'Autres cibles':'Other targets'}
               </h3><small>{hits.length}</small></header>
             ) : null}
             <ul
@@ -212,11 +289,11 @@ export function CelestialSearchPanel({
                       aria-selected={active}
                       className="framings-item__row sky-object"
                       onMouseEnter={() => setActiveIndex(i)}
-                      onClick={() => pick(hit.object)}
+                      onClick={e => showDetails(hit.object,e.currentTarget)}
                     >
                       <span className="framings-item__details">
                         <span className="framings-item__name">
-                          {celestialObjectDisplayName(hit.object)}
+                          {resultName(hit.object,fr)}
                         </span>
                         <span className="framings-item__meta">
                           <span className="framings-item__type">
@@ -239,19 +316,30 @@ export function CelestialSearchPanel({
                           ) : null}
                         </span>
                       </span>
-                      <ChevronRightIcon />
+                      {hit.position && <>
+                        <AltitudeCurve target={hit.object} utc={utc} {...site}/>
+                        <SkyBearing az={hit.position.azimuthDeg} alt={hit.position.altitudeDeg} blocked={hit.blocked}/>
+                      </>}
                     </button>
                   </li>
                 )
               })}
             </ul>
-          </section>
+          </section>}
         </div>
       ) : null}
     </>
   )
 
-  const searchBody = <>
+  const searchBody = preview ? <>
+    <button className="sky-back" type="button" autoFocus onClick={()=>setPreview(null)}>
+      ‹ {t('celestial.target.backToResults')}
+    </button>
+    <div className="framings-panel__scroll">
+      <CelestialTargetCard object={preview} date={civilDateFromUtc(utc,site)} playheadUtcMs={utc}
+        {...site} onPick={()=>pick(preview)}/>
+    </div>
+  </> : <>
     <nav className="framings-panel__display sky-search-tabs" aria-label={t('immersive.searchCelestial')}>
       <button className={events?'framings-panel__display-btn':'framings-panel__display-btn is-active'}
         aria-pressed={!events} onClick={()=>setEvents(false)}>
@@ -282,7 +370,7 @@ export function CelestialSearchPanel({
             <CompactCloseIcon size={16}/>
           </button>
         </header>
-        <div className="my-events-rail__body"><div className="framings-panel">{searchBody}</div></div>
+        <div className="my-events-rail__body" ref={bodyRef}><div className="framings-panel">{searchBody}</div></div>
       </MobileRailChrome>
     </aside>, document.querySelector('.app') ?? document.body
   )

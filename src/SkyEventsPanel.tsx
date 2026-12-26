@@ -1,3 +1,5 @@
+import { inDirection } from './skySearch'
+import { AltitudeCurve, DirectionFilter, SkyBearing } from './SkySearchPreview'
 import { useMemo, useState } from 'react'
 import { useLocale } from './i18n'
 import { inSeason, showerEvents, skyEvents, type SkyEvent } from './skyEvents'
@@ -21,6 +23,7 @@ export function SkyEventsPanel({control,onChoose}:{control:MeteorControl,onChoos
   const fr = locale==='fr'
   const [year,setYear] = useState(new Date(utc).getUTCFullYear())
   const [query,filter] = useState('')
+  const [sector,setSector] = useState(0)
   const currentYear = new Date(utc).getUTCFullYear()
   const events = useMemo(()=>{
     const list = skyEvents(year,lat,lon)
@@ -48,15 +51,49 @@ export function SkyEventsPanel({control,onChoose}:{control:MeteorControl,onChoos
     const alt = pos?.altitudeDeg ?? e.altitude
     if (alt>0) aim.current?.(pos?.azimuthDeg ?? e.azimuth,alt)
   }
-  const matches = events.filter(e=>normalize([label(e),...categories[e.kind],e.shower?'étoiles filantes pluie':''].join(' ')).includes(normalize(query.trim())))
+  const matches = events.filter(e=>inDirection(e.azimuth,sector) && normalize([label(e),...categories[e.kind],e.shower?'étoiles filantes pluie':''].join(' ')).includes(normalize(query.trim())))
   const current = matches.filter(e=>inSeason(e,utc))
   const upcoming = matches.filter(e=>!inSeason(e,utc) && e.peak>=utc && new Date(e.peak).getUTCFullYear()===year)
   const next = matches.filter(e=>!inSeason(e,utc) && new Date(e.peak).getUTCFullYear()>year)
   const past = matches.filter(e=>!inSeason(e,utc) && e.peak<utc)
+  const featured = [...current,...upcoming].find(e=>e.altitude>0 && e.time>=utc)
+  function eventRow(e:SkyEvent,large=false) {
+    const s = e.shower && season(e.shower,e.peak)
+    const type = categories[e.kind][fr?0:1]
+    const detail = s ? date(s.start+43200000)+' – '+date(s.end-43200000)
+      : (e.kind==='supermoon'?' < 360 000 km · ':e.kind==='conjunction'?type+' · ':'')+date(e.time)+' · '+civilClockFromUtc(e.time,place).slice(0,5)
+    const active = visible && !!e.shower && selected === e.shower && inSeason(e,utc)
+    const stamp = date(e.time)+' · '+civilClockFromUtc(e.time,place).slice(0,5)
+    const peak = date(e.peak)+' · '+civilClockFromUtc(e.peak,place).slice(0,5)
+    return <div key={e.kind+e.peak} className={(large?'sky-feature ':'')+'sky-event'+(active?' is-active':'')}>
+      {large && <div className="sky-kicker"><strong>{fr?'À la une':'Featured'}</strong>{stamp}</div>}
+      <div className="sky-heading">
+        <div className="framings-item__details">
+          <strong className="framings-item__name">{label(e)}</strong>
+          {(!large || s || e.kind==='conjunction') && <span className="sky-caption">{large && !s ? type : detail}</span>}
+          {s && <span className="sky-caption">{fr?'Pic idéal':'Ideal peak'} · {s.zhr}{s.enhanced?'+':''} {fr?'météores/h':'meteors/h'}
+            {s.year>2027 || s.year<2026 ? (fr?' · projection':' · projected') : ''}</span>}
+          {s && !large && <span className="sky-caption">{e.altitude<=0 ? (fr?'Non visible ici au pic':'Not visible here at peak') : stamp}</span>}
+        </div>
+        {!large && e.altitude>0 && <AltitudeCurve target={e} utc={e.time} {...place} elevationM={0}/>}
+        {e.altitude>0 && <SkyBearing alt={e.altitude} az={e.azimuth}/>}
+      </div>
+      {large && <AltitudeCurve large target={e} utc={e.time} {...place} elevationM={0}/>}
+      <div className="sky-actions">
+        {large && <span>{fr?'Pic':'Peak'} · {peak}</span>}
+        {inSeason(e,utc) && e.shower && <button className="library-toggle" data-active={active}
+          onClick={()=>active ? select(undefined) : visit(e,true)}>
+          {active ? (fr?'Désactiver':'Disable') : (fr?'Activer':'Enable')}
+        </button>}
+        <button className="library-toggle" disabled={e.altitude<=0} onClick={()=>visit(e)}>{s?(fr?'Voir le pic':'View peak'):(fr?'Voir':'View')}</button>
+      </div>
+    </div>
+  }
   return <>
     <div className="library-filters sky-search-form">
       <input type="search" className="celestial-search__input" value={query} onChange={e=>filter(e.target.value)}
         placeholder={fr?'Perséides, éclipse, Jupiter…':'Perseids, eclipse, Jupiter…'} aria-label={fr?'Filtrer les événements':'Filter events'}/>
+      <DirectionFilter value={sector} onChange={setSector}/>
     </div>
     <div className="library-filter-row">
       <div className="framings-cal__nav sky-year">
@@ -67,31 +104,10 @@ export function SkyEventsPanel({control,onChoose}:{control:MeteorControl,onChoos
     </div>
     <div className="framings-panel__scroll sky-events" key={year+query}>
       {!matches.length && <p className="celestial-search__hint">{t('common.searchNoResultsDot')}</p>}
-      {[current,upcoming,next,past].map((group,i)=>group.length ? <section key={i} className="framings-night">
+      {featured && eventRow(featured,true)}
+      {[current,upcoming,next,past].map(list=>list.filter(e=>e!==featured)).map((group,i)=>group.length ? <section key={i} className="framings-night">
         <header className="framings-night__header"><h3>{(fr?['En cours','À venir','Pluies de '+(year+1),'Passés']:['In progress','Upcoming','Showers in '+(year+1),'Past'])[i]}</h3><small>{group.length}</small></header>
-        {group.map(e=>{
-          const s = e.shower && season(e.shower,e.peak)
-          const type = categories[e.kind][fr?0:1]
-          const detail = s ? date(s.start+43200000)+' – '+date(s.end-43200000)
-            : (e.kind==='supermoon'?' < 360 000 km · ':e.kind==='conjunction'?type+' · ':'')+date(e.time)+' · '+civilClockFromUtc(e.time,place).slice(0,5)+' · '+Math.round(e.altitude)+'°'
-          const active = visible && !!e.shower && selected === e.shower && inSeason(e,utc)
-          return <div key={e.kind+e.peak} className={active ? 'framings-item sky-event is-active' : 'framings-item sky-event'}>
-            <div className="framings-item__details">
-              <strong className="framings-item__name">{label(e)}</strong>
-              <span className="framings-item__meta"><span className="framings-item__type">{detail}</span></span>
-              {s && <small className="framings-item__planning">{fr?'Pic idéal':'Ideal peak'} · {s.zhr}{s.enhanced?'+':''} {fr?'météores/h':'meteors/h'}
-                {s.year>2027 || s.year<2026 ? (fr?' · projection':' · projected') : ''}</small>}
-              {s && <small className="framings-item__planning">{e.altitude<=0 ? (fr?'Non visible ici au pic':'Not visible here at peak') : (fr?'Nuit du pic · ':'Peak night · ')+date(e.time)+' · '+Math.round(e.altitude)+'°'}</small>}
-            </div>
-            <div className="library-row-actions sky-actions">
-              {i===0 && e.shower && <button className="library-toggle" data-active={active}
-                onClick={()=>active ? select(undefined) : visit(e,true)}>
-                {active ? (fr?'Désactiver':'Disable') : (fr?'Activer':'Enable')}
-              </button>}
-              <button className="library-toggle" disabled={e.altitude<=0} onClick={()=>visit(e)}>{s?(fr?'Voir le pic':'View peak'):(fr?'Voir':'View')}</button>
-            </div>
-          </div>
-        })}
+        {group.map(e=>eventRow(e))}
       </section>:null)}
       <p className="framings-panel__hint">{fr?'Heures locales et hauteurs estimées, hors relief et météo. Pluies automatiques à ±3 jours du pic.':'Local times and estimated altitudes excluding terrain and weather. Automatic showers within 3 days of peak.'}</p>
       <p className="framings-panel__hint"><a href="https://www.imo.net" target="_blank" rel="noreferrer">International Meteor Organization (IMO)</a> · 2026–27

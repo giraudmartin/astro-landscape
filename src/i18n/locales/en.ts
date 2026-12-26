@@ -1686,6 +1686,8 @@ export const en = {
       unlock: 'Stop tracking the celestial target',
       lock: 'Track the celestial target',
       center: 'Center on target',
+      openView: 'Open in viewfinder',
+      backToResults: 'Back to results',
       skyMarker: 'Celestial target: {name}',
       skyMarkerLocked: 'Locked celestial target: {name}',
     },

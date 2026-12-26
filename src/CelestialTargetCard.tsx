@@ -9,6 +9,7 @@ import {
 } from './celestialObjects'
 import { useT } from './i18n'
 import { CalendarIcon } from './psIcons'
+import { AltitudeCurve } from './SkySearchPreview'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 
 type CelestialTargetCardProps = {
@@ -18,6 +19,10 @@ type CelestialTargetCardProps = {
   lat: number
   lon: number
   elevationM: number
+} & ({
+  onPick: () => void
+} | {
+  onPick?: never
   canCenter: boolean
   targetLocked: boolean
   onToggleTargetLock: () => void
@@ -25,7 +30,7 @@ type CelestialTargetCardProps = {
   onClose: () => void
   onMinimize: () => void
   onFind?: () => void
-}
+})
 
 function formatDeg(value: number, digits = 1): string {
   const sign = value >= 0 ? '+' : '−'
@@ -92,21 +97,8 @@ function TargetLockIcon() {
   )
 }
 
-export function CelestialTargetCard({
-  object,
-  date,
-  playheadUtcMs,
-  lat,
-  lon,
-  elevationM,
-  canCenter,
-  targetLocked,
-  onToggleTargetLock,
-  onCenter,
-  onClose,
-  onMinimize,
-  onFind,
-}: CelestialTargetCardProps) {
+export function CelestialTargetCard(props: CelestialTargetCardProps) {
+  const { object, date, playheadUtcMs, lat, lon, elevationM } = props
   const t = useT()
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
   const info = useMemo(
@@ -120,12 +112,12 @@ export function CelestialTargetCard({
     info.position != null && info.position.altitudeDeg < 0
   const pitchClamped =
     info.position != null && Math.abs(info.position.altitudeDeg) > 85
-  const canAim = canCenter && info.position != null && !pitchClamped
+  const canAim = !props.onPick && props.canCenter && info.position != null && !pitchClamped
 
   const card = (
     <aside
       className={
-        isPhone ? 'celestial-target celestial-target--sheet' : 'celestial-target'
+        props.onPick ? 'sky-preview' : isPhone ? 'celestial-target celestial-target--sheet' : 'celestial-target'
       }
       aria-label={t('celestial.target.aria')}
     >
@@ -137,12 +129,13 @@ export function CelestialTargetCard({
           <h2 className="celestial-target__name">{celestialObjectDisplayName(object)}</h2>
           {ids ? <p className="celestial-target__ids">{ids}</p> : null}
         </div>
+        {!props.onPick && <>
         <button
           type="button"
           className="celestial-target__close"
           aria-label={t('celestial.target.minimize')}
           title={t('celestial.target.minimize')}
-          onClick={onMinimize}
+          onClick={props.onMinimize}
         >
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
             <path d="M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -153,7 +146,7 @@ export function CelestialTargetCard({
           className="celestial-target__close"
           aria-label={t('celestial.target.close')}
           title={t('celestial.target.close')}
-          onClick={onClose}
+          onClick={props.onClose}
         >
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
             <path
@@ -165,6 +158,7 @@ export function CelestialTargetCard({
             />
           </svg>
         </button>
+        </>}
       </header>
 
       <dl className="celestial-target__grid">
@@ -200,6 +194,7 @@ export function CelestialTargetCard({
       </dl>
 
       <section className="celestial-target__vis" aria-label={t('celestial.target.visAria')}>
+        {info.position && <AltitudeCurve target={object} utc={playheadUtcMs} lat={lat} lon={lon} elevationM={elevationM} large/>}
         <p className="celestial-target__vis-status">
           {visibilityStatusLabel(info.visibility.status, t)}
         </p>
@@ -247,27 +242,32 @@ export function CelestialTargetCard({
         </p>
       ) : null}
 
+      {props.onPick ? (
+        <button type="button" className="celestial-target__center sky-preview-select" onClick={props.onPick}>
+          {t('celestial.target.openView')}
+        </button>
+      ) : <>
       <div className="celestial-target__actions">
         <button
           type="button"
           className={
-            targetLocked
+            props.targetLocked
               ? 'celestial-target__lock is-locked'
               : 'celestial-target__lock'
           }
-          disabled={!canAim && !targetLocked}
-          aria-pressed={targetLocked}
+          disabled={!canAim && !props.targetLocked}
+          aria-pressed={props.targetLocked}
           title={
-            targetLocked
+            props.targetLocked
               ? t('celestial.target.unlockTitle')
               : t('celestial.target.lockTitle')
           }
           aria-label={
-            targetLocked
+            props.targetLocked
               ? t('celestial.target.unlock')
               : t('celestial.target.lock')
           }
-          onClick={onToggleTargetLock}
+          onClick={props.onToggleTargetLock}
         >
           <TargetLockIcon />
         </button>
@@ -275,22 +275,23 @@ export function CelestialTargetCard({
           type="button"
           className="celestial-target__center"
           disabled={!canAim}
-          onClick={onCenter}
+          onClick={props.onCenter}
         >
           {t('celestial.target.center')}
         </button>
       </div>
-      {onFind && (
+      {props.onFind && (
         <div className="alignment-entry">
-          <button type="button" onClick={onFind}>
+          <button type="button" onClick={props.onFind}>
             <CalendarIcon />{t('alignment.title')}
           </button>
         </div>
       )}
+      </>}
     </aside>
   )
 
-  if (!isPhone) return card
+  if (props.onPick || !isPhone) return card
   if (typeof document === 'undefined') return null
   // Body, not `.immersive`: that host is z-index 5, so the sheet stayed under
   // the map-dock info button (z-index 10) on the phone half map.

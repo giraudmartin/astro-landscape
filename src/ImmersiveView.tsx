@@ -1470,17 +1470,19 @@ export function ImmersiveView({
   const stripProjection = savedEditor?.projection ?? chosenProjection ??
     (cropTop > 80 || cropBottom < -80 ? 'equirectangular' : 'mercator')
   const reviewView = useRef<PanoStripView | null>(null)
-  const [reviewProfile,setReviewProfile] = useState<number[]|null>(null)
+  const needsProfile = stripOpen || celestialSearchOpen
+  const [reviewProfile,setReviewProfile] = useState<Float32Array|null>(null)
   useEffect(() => {
     let current=true
     setReviewProfile(null)
-    if(stripOpen && terrainReady && !flatTerrain) {
+    if(needsProfile && terrainReady && !flatTerrain) {
       void getImmersiveCommands()?.horizonProfile().then(profile=>{
-        if(current && profile) setReviewProfile(Array.from(profile))
+        if(current && profile) setReviewProfile(profile)
       })
     }
     return ()=>{current=false}
-  }, [stripOpen,terrainReady,flatTerrain,observerLat,observerLon])
+  }, [needsProfile,terrainReady,flatTerrain,observerLat,observerLon,eyeHeightM])
+  const stripProfile = useMemo(()=>stripOpen && reviewProfile ? Array.from(reviewProfile) : null,[stripOpen,reviewProfile])
   const captureReview = useRef<{utc:number; ready:(source:HTMLCanvasElement)=>void}|null>(null)
   const simulateTime = useCallback((utc:number|null,ready?:(source:HTMLCanvasElement)=>void) => {
     captureReview.current = ready && utc!==null ? {utc,ready} : null
@@ -5750,7 +5752,7 @@ export function ImmersiveView({
         />}
         {showReview && <PanoReview geometry={reviewGeometry} width={size.w} height={size.h}
           omitted={omissions} interval={timelapse.intervalS} pose={timelapse.poseS}
-          lat={observerLat} lon={observerLon} focal={focalMm} utc={skyUtcMs} profile={reviewProfile} onSimulate={simulateTime}
+          lat={observerLat} lon={observerLon} focal={focalMm} utc={skyUtcMs} profile={stripProfile} onSimulate={simulateTime}
           saved={savedEditor} onView={presentReview} onClose={() => setPreferStrip(false)}
           onApply={(omitted, draft, reframe) => {
             setFollowPano(false)
@@ -6179,6 +6181,7 @@ export function ImmersiveView({
             </svg>
           </button>
           <CelestialSearchPanel
+            horizon={reviewProfile} elevationM={observerElevation}
             railWidthPx={railWidthPx}
             onRailWidthChange={onRailWidthChange}
             startWithEvents={startWithEvents}

@@ -1697,6 +1697,8 @@ export const fr = {
       unlock: 'Arrêter le suivi de la cible céleste',
       lock: 'Suivre la cible céleste',
       center: 'Centrer sur la cible',
+      openView: 'Ouvrir dans le viseur',
+      backToResults: 'Retour aux résultats',
       skyMarker: 'Cible céleste : {name}',
       skyMarkerLocked: 'Cible céleste verrouillée : {name}',
     },

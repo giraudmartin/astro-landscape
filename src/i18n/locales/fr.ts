@@ -1485,6 +1485,9 @@ export const fr = {
     landscape: {
       title: 'Paysage',
       settingsTitle: 'Réglages du paysage',
+      reset: 'Réinitialiser les réglages',
+      saturation: 'Saturation',
+      autoSatellite: 'Correction automatique',
       nightSoil: 'Sol nuit',
       buildings: 'Bâtiments 3D',
       buildingQuality: 'Qualité des bâtiments',

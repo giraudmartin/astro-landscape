@@ -67,6 +67,29 @@ describe('personal library', () => {
   const spot = createPersonalSpot({ name: ' North ', lat: 45, lon: -1 })
   const folder = createPersonalSpotFolder({ name: 'Coast' })
 
+  it('ignores legacy global ground settings', () => {
+    localStorage.setItem(APP_SETTINGS_STORAGE_KEY, JSON.stringify({
+      immersive: { groundNightBrightness: 0, groundNightTint: 2 },
+    }))
+    expect(loadAppSettings().immersive).not.toHaveProperty('groundNightBrightness')
+    expect(loadAppSettings().immersive).not.toHaveProperty('groundNightTint')
+  })
+
+  it('restores and resets night ground independently for each spot', () => {
+    const groundNight = { saturation: 0.8, brightness: 0, contrast: 1.2, temperature: -1, tint: 0.5 }
+    const other = createPersonalSpot({ name: 'South', lat: -20, lon: 45 })
+    savePersonalSpotsState({ folders: [], spots: [{ ...spot, groundNight }, other] })
+    const { spots } = loadPersonalSpotsState()
+    expect(spots.find(s => s.id === spot.id)?.groundNight).toEqual(groundNight)
+    expect(spots.find(s => s.id === other.id)?.groundNight).toBeUndefined()
+    savePersonalSpotsState({ folders: [], spots: spots.map(s => ({
+      ...s, groundNight: s.id === spot.id ? undefined : groundNight,
+    })) })
+    const restored = loadPersonalSpotsState().spots
+    expect(restored.find(s => s.id === spot.id)?.groundNight).toBeUndefined()
+    expect(restored.find(s => s.id === other.id)?.groundNight).toEqual(groundNight)
+  })
+
   it('preserves unknown altitude across a save and reload', () => {
     savePersonalSpotsState({ folders: [folder], spots: [spot] })
     expect(loadPersonalSpotsState()).toEqual({ folders: [folder], spots: [spot] })

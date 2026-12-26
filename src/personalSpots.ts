@@ -1,3 +1,4 @@
+import { readGroundNight, type GroundNight } from './skyLighting'
 import * as maplibregl from 'maplibre-gl'
 import type { Map as MapLibreMap, Marker } from 'maplibre-gl'
 
@@ -11,6 +12,7 @@ export type PersonalSpotFolder = {
 }
 
 export type PersonalSpot = {
+  groundNight?: GroundNight
   id: string
   name: string
   lat: number
@@ -122,6 +124,7 @@ function normalizeStoredSpot(value: unknown): PersonalSpot | null {
     bearingDeg: Number.isFinite(bearingDeg) ? bearingDeg : 0,
     pitchDeg: Number.isFinite(pitchDeg) ? pitchDeg : 55,
     createdAtIso,
+    groundNight: readGroundNight(row.groundNight),
     folderId,
     visible,
   }

@@ -356,3 +356,24 @@ export function groundAlbedoFromSky(
     b: Math.max(0, Math.min(1.6, b)),
   }
 }
+
+export const DEFAULT_GROUND_NIGHT = {
+  saturation: 1,
+  brightness: GROUND_NIGHT_BRIGHTNESS_DEFAULT,
+  contrast: GROUND_NIGHT_CONTRAST_DEFAULT,
+  temperature: GROUND_NIGHT_TEMPERATURE_DEFAULT,
+  tint: GROUND_NIGHT_TINT_DEFAULT,
+}
+export type GroundNight = typeof DEFAULT_GROUND_NIGHT
+
+export function readGroundNight(value: unknown): GroundNight | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const row = value as GroundNight
+  return {
+    saturation: Number.isFinite(row.saturation) ? Math.min(2, Math.max(0, row.saturation)) : 1,
+    brightness: clampGroundNightBrightness(row.brightness),
+    contrast: clampGroundNightContrast(row.contrast),
+    temperature: clampGroundNightTemperature(row.temperature),
+    tint: clampGroundNightTint(row.tint),
+  }
+}

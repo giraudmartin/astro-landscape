@@ -50,16 +50,8 @@ import {
   clampAirglowAmount,
   clampAirglowWaves,
   clampAtmosphereAmount,
-  clampGroundNightBrightness,
-  clampGroundNightContrast,
-  clampGroundNightTemperature,
-  clampGroundNightTint,
   clampLightPollutionAmount,
   clampZodiacalAmount,
-  GROUND_NIGHT_BRIGHTNESS_DEFAULT,
-  GROUND_NIGHT_CONTRAST_DEFAULT,
-  GROUND_NIGHT_TEMPERATURE_DEFAULT,
-  GROUND_NIGHT_TINT_DEFAULT,
   LIGHT_POLLUTION_AMOUNT_DEFAULT,
   ZODIACAL_AMOUNT_DEFAULT,
 } from './skyLighting'
@@ -120,17 +112,6 @@ export type ImmersiveSettings = {
   stageVfovDeg: number
   /** Camera height above the spot ground, metres. */
   eyeHeightM: number
-  /**
-   * Dusk/night ground brightness multiplier (1 = default curve).
-   * Daytime albedo is unchanged.
-   */
-  groundNightBrightness: number
-  /** Dusk/night ground contrast (1 = default). */
-  groundNightContrast: number
-  /** Dusk/night ground temperature −2…+2 (0 = neutral). */
-  groundNightTemperature: number
-  /** Dusk/night ground tint −2…+2 (green ↔ violet). */
-  groundNightTint: number
   /** Normal-mode wide-field magnitude before zoom and light pollution. */
   starMagLimit: number
   /**
@@ -147,6 +128,7 @@ export type ImmersiveSettings = {
   showTrajectories: boolean
   /** Rayleigh sky amount 0…1 (replaces the old on/off Atmo toggle). */
   atmosphereAmount: number
+  autoSatellite: boolean
   moonlightEnabled: boolean
   /** Independent OI emission strengths, each 0…1. */
   airglowGreen: number
@@ -245,10 +227,6 @@ export const DEFAULT_IMMERSIVE_SETTINGS: ImmersiveSettings = {
   projection: 'stereographic',
   stageVfovDeg: STAGE_VFOV_DEFAULT_DEG,
   eyeHeightM: TRIPOD_HEIGHT_M,
-  groundNightBrightness: GROUND_NIGHT_BRIGHTNESS_DEFAULT,
-  groundNightContrast: GROUND_NIGHT_CONTRAST_DEFAULT,
-  groundNightTemperature: GROUND_NIGHT_TEMPERATURE_DEFAULT,
-  groundNightTint: GROUND_NIGHT_TINT_DEFAULT,
   starMagLimit: STAR_MAG_TELE_DEFAULT,
   starZoomSpan: STAR_ZOOM_SPAN_DEFAULT,
   starBrightness: STAR_BRIGHTNESS_DEFAULT,
@@ -256,6 +234,7 @@ export const DEFAULT_IMMERSIVE_SETTINGS: ImmersiveSettings = {
   showMilkyWay: true,
   showTrajectories: true,
   atmosphereAmount: ATMOSPHERE_AMOUNT_DEFAULT,
+  autoSatellite: true,
   moonlightEnabled: true,
   airglowGreen: AIRGLOW_AMOUNT_DEFAULT,
   airglowRed: AIRGLOW_AMOUNT_DEFAULT,
@@ -441,29 +420,6 @@ function normalizeImmersive(value: unknown): ImmersiveSettings {
     eyeHeightM: clampEyeHeightM(
       Number(row.eyeHeightM ?? DEFAULT_IMMERSIVE_SETTINGS.eyeHeightM),
     ),
-    groundNightBrightness: clampGroundNightBrightness(
-      Number(
-        row.groundNightBrightness ??
-          DEFAULT_IMMERSIVE_SETTINGS.groundNightBrightness,
-      ),
-    ),
-    groundNightContrast: clampGroundNightContrast(
-      Number(
-        row.groundNightContrast ??
-          DEFAULT_IMMERSIVE_SETTINGS.groundNightContrast,
-      ),
-    ),
-    groundNightTemperature: clampGroundNightTemperature(
-      Number(
-        row.groundNightTemperature ??
-          DEFAULT_IMMERSIVE_SETTINGS.groundNightTemperature,
-      ),
-    ),
-    groundNightTint: clampGroundNightTint(
-      Number(
-        row.groundNightTint ?? DEFAULT_IMMERSIVE_SETTINGS.groundNightTint,
-      ),
-    ),
     // Keep custom densities from older saves. The old default (0) now starts at 7.
     starMagLimit: clampStarMagLimit(Number(row.starMagLimit ??
       (Number(row.starMagDepth) > 0 ? 4 + 1.25 * Number(row.starMagDepth) : STAR_MAG_TELE_DEFAULT))),
@@ -492,6 +448,7 @@ function normalizeImmersive(value: unknown): ImmersiveSettings {
             : DEFAULT_IMMERSIVE_SETTINGS.atmosphereAmount),
       ),
     ),
+    autoSatellite: row.autoSatellite !== false,
     moonlightEnabled: row.moonlightEnabled !== false,
     airglowGreen: clampAirglowAmount(Number(row.airglowGreen ?? amount * (1 - redShare))),
     airglowRed: clampAirglowAmount(Number(row.airglowRed ?? amount * redShare)),

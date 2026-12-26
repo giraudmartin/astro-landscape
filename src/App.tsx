@@ -1,3 +1,4 @@
+import { DEFAULT_GROUND_NIGHT, type GroundNight } from './skyLighting'
 import { TimelineRangeProvider } from './TimelineRangeContext'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { matchesForecast } from './auroraSettings'
@@ -149,7 +150,7 @@ import {
   getImmersiveCommands,
   getImmersiveView,
 } from './immersiveViewBridge'
-import { tripodDistanceM, nearbyFramingSpot, savedSpotAt, useTripodPosition, useTripodSavedSpot } from './useTripodSavedSpot'
+import { SAME_SPOT_M, tripodDistanceM, nearbyFramingSpot, savedSpotAt, useTripodPosition, useTripodSavedSpot } from './useTripodSavedSpot'
 import './App.css'
 import './timelineCalendar.css'
 
@@ -969,6 +970,30 @@ export default function App() {
     setMySpotsOpen(true)
   }, [switchAlignment])
 
+  const immersive = mode === 'ground' && spot != null
+  const tripodSavedSpot = useTripodSavedSpot(personalSpots, immersive, selectedPersonalSpotId)
+  // A parked scene can outlive a visit. Only saved spots keep their edits.
+  const [draftGround, setDraftGround] = useState<GroundNight>()
+  useEffect(() => {
+    setDraftGround(undefined)
+  }, [mode, spot?.lat, spot?.lon, tripodSavedSpot?.id])
+
+  const changeGroundNight = (groundNight: GroundNight | undefined) => {
+    if (!tripodSavedSpot) {
+      setDraftGround(groundNight)
+      return
+    }
+    setPersonalSpots(rows => rows.map(row =>
+      row.id === tripodSavedSpot.id ? { ...row, groundNight } : row,
+    ))
+  }
+
+  const groundForNewSpot = useCallback((position: { lat: number; lon: number }) => {
+    const view = getImmersiveView()
+    return mode === 'ground' && view && tripodDistanceM(position, view.lat, view.lon) <= SAME_SPOT_M
+      ? draftGround : undefined
+  }, [mode, draftGround])
+
   const commitPendingSave = useCallback(() => {
     if (!pendingSave) return
     const saved = createPersonalSpot({
@@ -981,6 +1006,7 @@ export default function App() {
       bearingDeg: pendingSave.bearingDeg,
       pitchDeg: pendingSave.pitchDeg,
     })
+    saved.groundNight = groundForNewSpot(saved)
     setPersonalSpots((prev) => upsertPersonalSpot(prev, saved))
     track('spot_save')
     setPendingSave(null)
@@ -1002,7 +1028,7 @@ export default function App() {
     }
     setMySpotsOpen(true)
     selectPersonalSpot(saved)
-  }, [pendingSave, pendingSaveName, personalSpots.length, selectPersonalSpot, t, mode, showSpotInImmersiveRail])
+  }, [groundForNewSpot, pendingSave, pendingSaveName, personalSpots.length, selectPersonalSpot, t, mode, showSpotInImmersiveRail])
 
   const commitEditingSpot = useCallback(() => {
     if (!editingSpot) return
@@ -1190,7 +1216,6 @@ export default function App() {
     [personalSpotFolders],
   )
 
-  const immersive = mode === 'ground' && spot != null
   const mapColumn = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const column = mapColumn.current
@@ -1212,7 +1237,6 @@ export default function App() {
   const showMapPl = !immersive && plHeatmapEnabled
   const forecastTime = showMapAurora ? auroraLegend?.validAt : undefined
   const confirmAuroraTime = forecastTime != null && !scrubbingMapTime && !matchesForecast(playheadUtcMs, forecastTime)
-  const tripodSavedSpot = useTripodSavedSpot(personalSpots, immersive, selectedPersonalSpotId)
   useEffect(() => {
     const previewVisible = isPhone ? !framingsOpen : framingsOpen
     if (immersive || mySpotsOpen || !previewVisible || framingsEditor) setMapPreview(null)
@@ -1382,6 +1406,7 @@ export default function App() {
             name: draft.newSpotName, lat: draft.lat, lon: draft.lon,
             heightM: draft.heightM, bearingDeg: draft.view.bearingDeg,
           }) : null
+      if (newSpot) newSpot.groundNight = groundForNewSpot(newSpot)
       const linked = newSpot ?? personalSpots.find(s => s.id === draft.attachId)
       if (draft.id) {
         const { id, name } = draft
@@ -1420,7 +1445,7 @@ export default function App() {
       setFramingsEditor(null)
       setFramingsOpen(true)
     },
-    [personalSpots, savingFraming, commitFramings],
+    [personalSpots, savingFraming, commitFramings, groundForNewSpot],
   )
 
   const editFraming = useCallback((framing: PersonalFraming) => {
@@ -2021,6 +2046,8 @@ export default function App() {
           }
         >
           <ImmersiveView
+            groundNight={(tripodSavedSpot ? tripodSavedSpot.groundNight : draftGround) ?? DEFAULT_GROUND_NIGHT}
+            onGroundNightChange={changeGroundNight}
             meteorControl={meteors}
             celestialSearchOpen={immersive && skySearchOpen}
             setCelestialSearchOpen={toggleSkySearch}

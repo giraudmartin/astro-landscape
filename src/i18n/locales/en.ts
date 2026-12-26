@@ -1475,6 +1475,9 @@ export const en = {
     landscape: {
       title: 'Landscape',
       settingsTitle: 'Landscape settings',
+      reset: 'Reset adjustments',
+      saturation: 'Saturation',
+      autoSatellite: 'Automatic correction',
       nightSoil: 'Night ground',
       buildings: '3D buildings',
       buildingQuality: 'Building quality',

@@ -1,3 +1,4 @@
+import { attachSatelliteCorrection, sampleSatellite } from './satelliteCorrection'
 import { phoneSupportsHighTerrain } from './deviceGuard'
 import * as THREE from 'three'
 import { computeVertexNormalsExact } from './vertexNormals'
@@ -2958,6 +2959,7 @@ async function buildTerrainLodRing(input: {
     polygonOffsetUnits: 2,
   })
   material.userData.isOrthoTerrain = true
+  attachSatelliteCorrection(material)
   // Overlap bands ? hard outer*0.995 left black gaps between LOD rings on pan.
   attachRadiusBandDiscard(material, ring.innerM * 0.88, ring.outerM)
   attachOffshoreImageryRepair(material, input.baseElev)
@@ -3123,6 +3125,7 @@ async function buildDetailTerrainDisc(input: {
     polygonOffsetUnits: 1,
   })
   material.userData.isOrthoTerrain = true
+  attachSatelliteCorrection(material)
   attachRadiusBandDiscard(
     material,
     input.innerRadiusM * 0.88,
@@ -3837,6 +3840,7 @@ export async function refineTargetTerrain(input: TargetInput) {
   }
   const material = new THREE.MeshBasicMaterial({ map: atlas?.map ?? null, color: ring.material.color })
   material.userData.isOrthoTerrain = true
+  attachSatelliteCorrection(material)
   attachOffshoreImageryRepair(material, terrain.baseElevationM)
   attachOrthoSlopeShade(material)
   // Target patches can arrive between sky updates. Inherit the ring's live light.
@@ -4293,6 +4297,8 @@ async function buildLocalTerrain(
   material.userData.atlasWeights = atlasWeights
   material.userData.atlasUniforms = atlasUniforms
   material.userData.isOrthoTerrain = true
+  attachSatelliteCorrection(material)
+  material.userData.satelliteSettings = previewTexture ? sampleSatellite(previewTexture.image) : undefined
   const atlasEpoch = { value: 0 }
   const previousCompile = material.onBeforeCompile
   material.onBeforeCompile = (shader, renderer) => {
@@ -4595,6 +4601,7 @@ async function buildLocalTerrain(
     }
     if (fullMap) {
       const prev = material.map
+      if (!previewTexture) material.userData.satelliteSettings = sampleSatellite(fullMap.image)
       material.map = fullMap
       fullTexture = fullMap
       material.color.set(0xffffff)

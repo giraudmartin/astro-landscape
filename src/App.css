@@ -9507,6 +9507,17 @@ html[data-qa-hide-chrome='1'] .photo-frame {
 }
 
 /* Landscape night settings — menu under the Paysage trigger */
+.vf-landscape-adjustments {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.vf-landscape-adjustments:disabled { opacity: 0.72; }
+.vf-landscape-adjustments:disabled :is(input, button) { cursor: not-allowed; }
+
 .vf-landscape-menu {
   position: absolute;
   top: calc(100% + 8px);

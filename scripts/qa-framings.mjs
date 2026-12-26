@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 const out = 'artifacts/framings'
 await mkdir(out, { recursive: true })
 const browser = await chromium.launch({ channel: 'chromium', args: ['--enable-unsafe-swiftshader'] })
-const server = await createServer({ logLevel:'silent', server: { port: 5194, host: '127.0.0.1' } })
+const server = await createServer({ logLevel:'silent', server: { hmr: false, port: 5194, host: '127.0.0.1' } })
 try {
   await server.listen()
   for (const mobile of [false, true]) {
@@ -40,6 +40,10 @@ try {
     const snap = label => page.screenshot({path:out+'/'+name+'-'+label+'.png'})
     const click = selector => page.locator(selector).click()
     const open = () => click('.immersive__framings-btn')
+    const afterMove = async () => {
+      assert.equal(await page.locator('.framings-rail').isVisible(), !mobile)
+      if (mobile) await open()
+    }
     const selectField = async (field, text) => {
       const group = page.locator('[data-field="'+field+'"]')
       await group.locator('button[aria-haspopup]').click()
@@ -135,7 +139,9 @@ try {
       await page.waitForSelector('.library-cone')
       await page.waitForTimeout(900)
       await snap('preview')
-      await page.getByText('Retour à la liste',{exact:true}).click()
+      assert.equal(await page.locator('.framings-rail').isVisible(), !mobile)
+      await page.locator('.library-map-preview button').first().click()
+      await page.waitForSelector('.library-cone',{state:'detached'})
       await click('.framings-item__edit:not(.library-preview)')
       await selectField('status','Planifié')
       await click('.framings-form button[type=submit]')
@@ -174,6 +180,11 @@ try {
       await page.waitForSelector('.framings-return')
       await page.waitForTimeout(500)
       await snap('return')
+      if (!mobile) {
+        const button = await page.locator('.framings-return').boundingBox()
+        const stage = await page.locator('.immersive__canvas').boundingBox()
+        assert.ok(Math.abs(button.x + button.width / 2 - stage.x - stage.width / 2) < 1)
+      }
       assert.match(await clock(), /03:00/)
       const lock = page.locator('[data-frame-lock]')
       const assertLocked = () => page.waitForSelector('[data-frame-lock][aria-pressed="true"]', {state:'attached',timeout:5000})
@@ -187,7 +198,7 @@ try {
       }
       const lockedLook = await page.evaluate(()=>window.__astroQaImmersive.getLook())
       await page.evaluate(()=>window.__astroQaImmersive.setLook(134, 18))
-      await open()
+      await afterMove()
       await page.waitForTimeout(600)
       assert.equal(await page.evaluate(()=>window.__astroQaImmersive.getLook().yaw),134)
       assert.equal(await page.locator('.framings-current__restore').isDisabled(),true)
@@ -287,6 +298,14 @@ try {
       await click('.framings-item__row')
       await page.locator('[role=dialog] .spot-save-card__cancel').click()
       assert.equal(await update.isEnabled(), true)
+      if (!mobile) {
+        await restore.click()
+        await page.waitForFunction(lat => Math.abs(window.__astroQaImmersive.getMapView().lat - lat) < 1e-8, saved.lat)
+        await page.waitForSelector('.framings-current__restore:disabled')
+        await page.waitForTimeout(500)
+        await moveTripod(saved.lat + 0.00009)
+        await page.waitForSelector('.framings-current__update:enabled')
+      }
       const closePanel = async () => {
         if (mobile) await page.locator('.framings-rail .mobile-rail-backdrop').click({position:{x:10,y:15}})
         else await open()
@@ -454,7 +473,7 @@ try {
       assert.equal(await clock(),originTime)
       await snap('restored')
       assert.ok(Math.abs(restored.yaw-origin.yaw)<0.1 && Math.abs(restored.pitch-origin.pitch)<0.1)
-      await open()
+      await afterMove()
       await filter()
       await choose('Ce spot')
       await page.waitForSelector('.framings-empty')
@@ -478,7 +497,7 @@ try {
       assert.equal(await page.locator('dialog[open]').count(),0)
       await page.waitForSelector('.framings-return')
       await page.waitForTimeout(500)
-      await open()
+      await afterMove()
       assert.match(await page.locator('.framings-rail__spot').innerText(),/47\.00010/)
       assert.equal(await page.locator('.framings-current__location').count(),0)
       assert.match(await page.locator('.framings-current strong').getAttribute('title'), /Col/)
@@ -513,7 +532,7 @@ try {
           loader: window.sawLoader,
         }))
         assert.deepEqual(state, {sameCanvas:true,region:47.0001,loader:false})
-        await open()
+        await afterMove()
       }
       // View two sites side by side, then line them up behind one another.
       await closePanel()

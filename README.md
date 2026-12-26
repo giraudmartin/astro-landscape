@@ -13,6 +13,13 @@ npm run dev
 
 Opens on **http://localhost:5180** (away from Sadr3D Horizon’s 5173–5175 / 3000).
 
+## Tests
+
+After installing dependencies, run `npx playwright install chromium` once.
+Run `npm run test:all` for lint, Vitest, the production build and Playwright.
+Open the browser report with `npm run test:report`. See [Guide de test](docs/TESTS.md)
+for individual commands, logs and troubleshooting.
+
 Optional VIIRS COG for Bortle / PL heatmap (gitignored):  
 `public/light-pollution/viirs-vnl-2024-500m.cog.tif` — see `.env.example` and `docs/LIGHT_POLLUTION.md`.
 

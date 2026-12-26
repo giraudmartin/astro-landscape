@@ -84,11 +84,17 @@ export function createPersonalSpotFolder(input: {
   }
 }
 
+// Older saves may contain numeric strings. Missing values must not turn into 0.
+function storedNumber(value: unknown): number {
+  if (typeof value === 'number') return value
+  return typeof value === 'string' && value.trim() ? Number(value) : NaN
+}
+
 function normalizeStoredSpot(value: unknown): PersonalSpot | null {
   if (!value || typeof value !== 'object') return null
   const row = value as Record<string, unknown>
-  const lat = Number(row.lat)
-  const lon = Number(row.lon)
+  const lat = storedNumber(row.lat)
+  const lon = storedNumber(row.lon)
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null
   const name =
@@ -96,10 +102,10 @@ function normalizeStoredSpot(value: unknown): PersonalSpot | null {
       ? row.name.trim()
       : 'Spot sans nom'
   const id = typeof row.id === 'string' && row.id ? row.id : newId('spot')
-  const elevRaw = Number(row.heightM)
+  const elevRaw = storedNumber(row.heightM)
   const heightM = Number.isFinite(elevRaw) ? elevRaw : null
-  const bearingDeg = Number(row.bearingDeg)
-  const pitchDeg = Number(row.pitchDeg)
+  const bearingDeg = storedNumber(row.bearingDeg)
+  const pitchDeg = storedNumber(row.pitchDeg)
   const createdAtIso =
     typeof row.createdAtIso === 'string' && row.createdAtIso
       ? row.createdAtIso

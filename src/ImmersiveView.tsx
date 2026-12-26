@@ -1937,7 +1937,7 @@ export function ImmersiveView({
     let lastWire: boolean | undefined
     let lastCull: boolean | null = null
 
-    const sky = createAstroSkyDome()
+    const sky = createAstroSkyDome(renderer)
     scene.add(sky.mesh)
     const aurora = createAurora(sky)
     scene.add(aurora.mesh)

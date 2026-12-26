@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PerspectiveCamera, type WebGLRenderer } from 'three'
+import { FloatType, NearestFilter, PerspectiveCamera, type WebGLRenderer, WebGLRenderTarget } from 'three'
 import {
   createAstroSkyDome,
   renderImmersiveLightPollution,
@@ -40,6 +40,42 @@ describe('invertStereographicSt', () => {
     expect(rx).toBeCloseTo(nx, 4)
     expect(ry).toBeCloseTo(ny, 4)
     expect(rz).toBeCloseTo(nz, 4)
+  })
+})
+
+describe('atmosphere lattice cache', () => {
+  it('keeps the original procedural path when float rendering is unavailable', () => {
+    const renderer = { extensions: { has: () => false } } as unknown as WebGLRenderer
+    const sky = createAstroSkyDome(renderer)
+    expect(sky.material.defines.AG_CACHE).toBeUndefined()
+    expect(sky.material.uniforms.uAgCache.value).toBeNull()
+    disposeSky(sky)
+  })
+
+  it('bakes once, restores the previous target and releases the cache with the sky', () => {
+    const previous = new WebGLRenderTarget(1, 1)
+    const setRenderTarget = vi.fn<(target: WebGLRenderTarget) => void>()
+    const render = vi.fn()
+    const renderer = {
+      extensions: { has: (name: string) => name === 'EXT_color_buffer_float' },
+      getRenderTarget: () => previous, setRenderTarget, render,
+    } as unknown as WebGLRenderer
+    const sky = createAstroSkyDome(renderer)
+    const target = setRenderTarget.mock.calls[0]![0]
+    const dispose = vi.spyOn(target, 'dispose')
+    expect(target.texture.type).toBe(FloatType)
+    expect(target.texture.magFilter).toBe(NearestFilter)
+    expect(sky.material.uniforms.uAgCache.value).toBe(target.texture)
+    expect(setRenderTarget).toHaveBeenLastCalledWith(previous)
+    for (const t of [0, 900, 150000]) {
+      updateAstroSkyDome(sky, { sunAltitudeDeg: -25, sunDirection: sunDirectionFromAltAz(-25, 0),
+        eyeElevationMslM: 450, airglowGreen: 0.02, airglowTimeSec: t })
+      expect(sky.material.uniforms.uAirglowTime.value).toBe(t)
+    }
+    expect(render).toHaveBeenCalledOnce()
+    disposeSky(sky)
+    expect(dispose).toHaveBeenCalledOnce()
+    previous.dispose()
   })
 })
 

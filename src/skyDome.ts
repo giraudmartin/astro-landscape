@@ -110,12 +110,89 @@ export function invertStereographicSt(
 // All three passes use the actual camera (also for mirrors and photo crops).
 export const SKY_RADIUS_M = 360_000
 
+const AIRGLOW_HASH = /* glsl */ `
+      float agHash(vec2 p) {
+        vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+      }
+`
+
+const SKY_OPTICS = /* glsl */ `
+      const vec3 BETA_R = vec3(5.8e-6, 13.5e-6, 33.1e-6);
+      const vec3 BETA_M = vec3(21e-6);
+      const float MIE_G = 0.76;
+      const float H_R = 8400.0;
+      const float H_M = 1200.0;
+      const vec3 SUN_RAD = vec3(20.0, 18.5, 16.0);
+      const float EARTH_R = 6371000.0;
+
+      float opticalAirMass(float cosElev) {
+        float c = clamp(cosElev, 0.0, 1.0);
+        float ang = acos(c) * 57.2957795;
+        return 1.0 / (c + 0.15 * pow(max(0.001, 93.885 - ang), -1.253));
+      }
+`
+
 const SKY_VERTEX = /* glsl */ `
+  #ifdef ATMOSPHERE_PASS
+    ${SKY_OPTICS}
+    uniform vec3 uSunDir;
+    uniform float uSunAltitude;
+    flat varying vec3 vSunIrr;
+    flat varying vec3 vTwilight;
+  #endif
   varying vec2 vPlane;
   #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
     uniform float logDepthBufFC;
   #endif
   void main() {
+    #ifdef ATMOSPHERE_PASS
+      float sunCos = normalize(uSunDir).y;
+      float mSun = sunCos > 0.002
+        ? opticalAirMass(clamp(sunCos, 0.002, 1.0))
+        : opticalAirMass(0.002) + (-sunCos) * 22.0;
+
+      vec3 tSunR = exp(-BETA_R * H_R * mSun);
+      vec3 tSunM = exp(-BETA_M * H_M * mSun);
+      vSunIrr = SUN_RAD * tSunR * tSunM;
+
+      float alt = uSunAltitude;
+      float dayFactor = 1.0;
+      float beltFactor = 0.0;
+      float coolZenith = 0.0;
+      if (alt >= 6.0) {
+        dayFactor = 1.0;
+      } else if (alt >= 0.0) {
+        float t = clamp((6.0 - alt) / 6.0, 0.0, 1.0);
+        float midPeak = sin(t * 3.14159265);
+        beltFactor = t * 0.15;
+        coolZenith = t * 0.25 + midPeak * 0.35;
+      } else if (alt >= -4.0) {
+        float t = clamp((-alt) / 4.0, 0.0, 1.0);
+        dayFactor = 1.0 - t * 0.25;
+        beltFactor = 0.15 + t * 0.85;
+        coolZenith = 0.25 + t * 0.55;
+      } else if (alt >= -8.0) {
+        float t = clamp((-alt - 4.0) / 4.0, 0.0, 1.0);
+        dayFactor = 0.75 * (1.0 - t * 0.45);
+        beltFactor = 1.0 - t;
+        coolZenith = 0.8 + t * 0.15;
+      } else if (alt >= -12.0) {
+        float t = clamp((-alt - 8.0) / 4.0, 0.0, 1.0);
+        dayFactor = 0.4 * (1.0 - t * 0.7);
+        beltFactor = 0.0;
+        coolZenith = 0.95;
+      } else if (alt >= -18.0) {
+        float t = clamp((-alt - 12.0) / 6.0, 0.0, 1.0);
+        dayFactor = 0.12 * (1.0 - t);
+        coolZenith = 1.0;
+      } else {
+        dayFactor = 0.02;
+        coolZenith = 1.0;
+      }
+      vTwilight = vec3(dayFactor, beltFactor, coolZenith);
+    #endif
     vPlane = (position.xy + projectionMatrix[2].xy)
       / vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
     // Past the terrain. Fixed depth lets the GPU reject mountains before
@@ -225,14 +302,51 @@ function createLightPollutionProfileTexture(): THREE.DataTexture {
   return tex
 }
 
+// A texel stores the four original lattice hashes, not a resampled sky.
+// Use the same GLSL arithmetic on the same GPU, including negative cells.
+function createAirglowCache(renderer: THREE.WebGLRenderer, geometry: THREE.BufferGeometry) {
+  if (!renderer.extensions.has('EXT_color_buffer_float')) return null
+  const target = new THREE.WebGLRenderTarget(256, 256, {
+    type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+    depthBuffer: false, generateMipmaps: false,
+  })
+  const bake = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false,
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: /* glsl */ `
+      ${AIRGLOW_HASH}
+      void main() {
+        vec2 i = floor(gl_FragCoord.xy) - 128.0;
+        gl_FragColor = vec4(agHash(i), agHash(i + vec2(1,0)),
+          agHash(i + vec2(0,1)), agHash(i + 1.0));
+      }`,
+  })
+  const quad = new THREE.Mesh(geometry, bake)
+  quad.frustumCulled = false
+  const previous = renderer.getRenderTarget()
+  try {
+    renderer.setRenderTarget(target)
+    renderer.render(quad, new THREE.Camera())
+  } catch (error) {
+    target.dispose()
+    throw error
+  } finally {
+    renderer.setRenderTarget(previous)
+    bake.dispose()
+  }
+  return target
+}
+
 /** Physical sky dome — same Rayleigh/Mie shader as Photo Sightline. */
-export function createAstroSkyDome(): AstroSkyDome {
+export function createAstroSkyDome(renderer?: THREE.WebGLRenderer): AstroSkyDome {
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([
     -1, -1, 0,  3, -1, 0,  -1, 3, 0,
   ], 3))
   const lightPollutionProfile = createLightPollutionProfileTexture()
+  const cache = renderer && createAirglowCache(renderer, geometry)
   const material = new THREE.ShaderMaterial({
+    defines: cache ? { ATMOSPHERE_PASS: 1, AG_CACHE: 1 } : { ATMOSPHERE_PASS: 1 },
     side: THREE.FrontSide,
     // Depth-test so real terrain can occlude the dome; never write depth.
     depthWrite: false,
@@ -251,6 +365,7 @@ export function createAstroSkyDome(): AstroSkyDome {
       uAirglowGreen: { value: 0 },
       uAirglowRed: { value: 0 },
       uAirglowWaves: { value: 0.55 },
+      uAgCache: { value: cache?.texture ?? null },
       uAirglowTime: { value: 0 },
       uAirglowExposure: { value: 0 },
       uGroundColor: {
@@ -282,20 +397,9 @@ export function createAstroSkyDome(): AstroSkyDome {
       uniform vec3 uGroundColor;
       uniform vec3 uSeaColor;
 
-      const vec3 BETA_R = vec3(5.8e-6, 13.5e-6, 33.1e-6);
-      const vec3 BETA_M = vec3(21e-6);
-      const float MIE_G = 0.76;
-      const float H_R = 8400.0;
-      const float H_M = 1200.0;
-      const vec3 SUN_RAD = vec3(20.0, 18.5, 16.0);
-      const float EARTH_R = 6371000.0;
-
-      float opticalAirMass(float cosElev) {
-        float c = clamp(cosElev, 0.0, 1.0);
-        float ang = acos(c) * 57.2957795;
-        return 1.0 / (c + 0.15 * pow(max(0.001, 93.885 - ang), -1.253));
-      }
-
+      ${SKY_OPTICS}
+      flat varying vec3 vSunIrr;
+      flat varying vec3 vTwilight;
       float rayleighPhase(float cosTheta) {
         return 0.75 * (1.0 + cosTheta * cosTheta);
       }
@@ -307,18 +411,25 @@ export function createAstroSkyDome(): AstroSkyDome {
         return 1.5 * num / max(den, 1e-6);
       }
 
-      float agHash(vec2 p) {
-        vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
-        q += dot(q, q.yzx + 33.33);
-        return fract((q.x + q.y) * q.z);
-      }
-
+      ${AIRGLOW_HASH}
+      #ifdef AG_CACHE
+        uniform highp sampler2D uAgCache;
+      #endif
       float agNoise(vec2 p) {
         vec2 i = floor(p);
         vec2 f = fract(p);
         f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(agHash(i), agHash(i + vec2(1,0)), f.x),
-                   mix(agHash(i + vec2(0,1)), agHash(i + 1.0), f.x), f.y);
+        vec4 h;
+        #ifdef AG_CACHE
+          if (all(lessThan(abs(i), vec2(128.0)))) {
+            h = texelFetch(uAgCache, ivec2(i) + 128, 0);
+          } else
+        #endif
+          {
+            h = vec4(agHash(i), agHash(i + vec2(1,0)),
+              agHash(i + vec2(0,1)), agHash(i + 1.0));
+          }
+        return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
       }
 
       // Ray intersection with a thin spherical emission layer, in km.
@@ -348,63 +459,28 @@ export function createAstroSkyDome(): AstroSkyDome {
         float sunCos = s.y;
         float cosTheta = clamp(dot(v, s), -1.0, 1.0);
 
-        float mView = opticalAirMass(viewCos);
-        float mSun = sunCos > 0.002
-          ? opticalAirMass(clamp(sunCos, 0.002, 1.0))
-          : opticalAirMass(0.002) + (-sunCos) * 22.0;
-
-        vec3 tSunR = exp(-BETA_R * H_R * mSun);
-        vec3 tSunM = exp(-BETA_M * H_M * mSun);
-        vec3 sunIrr = SUN_RAD * tSunR * tSunM;
-
-        float phaseR = rayleighPhase(cosTheta);
-        float phaseM = miePhase(cosTheta);
-        vec3 tViewR = exp(-BETA_R * H_R * mView);
-        vec3 tViewM = exp(-BETA_M * H_M * mView);
-        float mieAmt = 0.08 * (0.35 + 0.65 * smoothstep(0.2, 0.95, cosTheta));
-        vec3 rgb = sunIrr * phaseR * (1.0 - tViewR)
-          + sunIrr * phaseM * (1.0 - tViewM) * mieAmt;
-
-        float alt = uSunAltitude;
-        float dayFactor = 1.0;
-        float beltFactor = 0.0;
-        float coolZenith = 0.0;
-        if (alt >= 6.0) {
-          dayFactor = 1.0;
-        } else if (alt >= 0.0) {
-          float t = clamp((6.0 - alt) / 6.0, 0.0, 1.0);
-          float midPeak = sin(t * 3.14159265);
-          beltFactor = t * 0.15;
-          coolZenith = t * 0.25 + midPeak * 0.35;
-        } else if (alt >= -4.0) {
-          float t = clamp((-alt) / 4.0, 0.0, 1.0);
-          dayFactor = 1.0 - t * 0.25;
-          beltFactor = 0.15 + t * 0.85;
-          coolZenith = 0.25 + t * 0.55;
-        } else if (alt >= -8.0) {
-          float t = clamp((-alt - 4.0) / 4.0, 0.0, 1.0);
-          dayFactor = 0.75 * (1.0 - t * 0.45);
-          beltFactor = 1.0 - t;
-          coolZenith = 0.8 + t * 0.15;
-        } else if (alt >= -12.0) {
-          float t = clamp((-alt - 8.0) / 4.0, 0.0, 1.0);
-          dayFactor = 0.4 * (1.0 - t * 0.7);
-          beltFactor = 0.0;
-          coolZenith = 0.95;
-        } else if (alt >= -18.0) {
-          float t = clamp((-alt - 12.0) / 6.0, 0.0, 1.0);
-          dayFactor = 0.12 * (1.0 - t);
-          coolZenith = 1.0;
-        } else {
-          dayFactor = 0.02;
-          coolZenith = 1.0;
+        vec3 sunIrr = vSunIrr;
+        vec3 rgb = vec3(0.0);
+        // At night the zenith tint fully replaces scattering above this band.
+        if (vTwilight.z < 1.0 || elevN < 0.32) {
+          float mView = opticalAirMass(viewCos);
+          float phaseR = rayleighPhase(cosTheta);
+          float phaseM = miePhase(cosTheta);
+          vec3 tViewR = exp(-BETA_R * H_R * mView);
+          vec3 tViewM = exp(-BETA_M * H_M * mView);
+          float mieAmt = 0.08 * (0.35 + 0.65 * smoothstep(0.2, 0.95, cosTheta));
+          rgb = sunIrr * phaseR * (1.0 - tViewR)
+            + sunIrr * phaseM * (1.0 - tViewM) * mieAmt;
         }
+        float alt = uSunAltitude;
+        float dayFactor = vTwilight.x;
+        float beltFactor = vTwilight.y;
+        float coolZenith = vTwilight.z;
         rgb *= dayFactor;
 
         vec3 vh = normalize(vec3(v.x, 0.0, v.z) + vec3(1e-4));
         vec3 sh = normalize(vec3(s.x, 0.0, s.z) + vec3(1e-4));
         float toward = clamp(dot(vh, sh) * 0.5 + 0.5, 0.0, 1.0);
-        float anti = pow(1.0 - toward, 1.6);
 
         if (coolZenith > 0.01) {
           float nightAmt = 1.0 - smoothstep(-2.0, 2.0, alt);
@@ -431,6 +507,7 @@ export function createAstroSkyDome(): AstroSkyDome {
         // beneath the belt. Lower the arch away from the antisolar point.
         if (beltFactor > 0.0 && alt < 0.5) {
           float strength = beltFactor * (1.0 - smoothstep(-0.5, 0.5, alt));
+          float anti = pow(1.0 - toward, 1.6);
           float edge = max(-sunCos, 0.0) * (0.45 + 0.55 * anti);
           float h = elevN - edge;
           float rose = smoothstep(-0.025, 0.065, h);
@@ -465,22 +542,28 @@ export function createAstroSkyDome(): AstroSkyDome {
         float nightAg = smoothstep(10.0, 18.0, -alt);
         vec3 airglowRgb = vec3(0.0);
         if (agAmt > 0.001 && nightAg > 0.001 && elevN > 0.0) {
-          vec3 green = agLayer(v, 95.0);
-          vec3 red = agLayer(v, 250.0);
+          vec3 green = uAirglowGreen > 0.0 ? agLayer(v, 95.0) : vec3(0.0);
+          vec3 red = uAirglowRed > 0.0 ? agLayer(v, 250.0) : vec3(0.0);
           int samples = int(clamp(ceil(uAirglowExposure/30.),1.,6.));
           vec2 variation = vec2(0.);
-          for (int j=0; j<6; ++j) {
+          if (uAirglowWaves == 0.0) {
+            variation = vec2(float(samples));
+          } else for (int j=0; j<6; ++j) {
             if (j >= samples) break;
             float t = uAirglowTime + ((float(j)+.5)/float(samples)-.5)*uAirglowExposure;
-            vec2 g = green.xy / 190.0 + vec2(3.2, 1.5) + t * vec2(0.0007, -0.0004);
-            vec2 r = red.xy / 410.0 + vec2(-4.3, 7.1) + t * vec2(-0.0003, 0.0005);
-
-            // Broad patches modulate narrower, tilted wave fronts.
-            float warp = agNoise(g * 0.68);
-            float folds = agNoise(vec2(g.x + g.y * 0.4, g.y * 3.4 - g.x + warp * 2.8));
-            float ripples = agNoise(vec2(g.x * 1.7, g.y * 7.2 - g.x * 2.3 + folds));
-            float greenField = 0.48 * warp + 0.36 * folds + 0.16 * ripples;
-            float redField = 0.65 * agNoise(r) + 0.35 * agNoise(r * 2.6 + 4.1);
+            float greenField = 0.0, redField = 0.0;
+            if (uAirglowGreen > 0.0) {
+              vec2 g = green.xy / 190.0 + vec2(3.2, 1.5) + t * vec2(0.0007, -0.0004);
+              // Broad patches modulate narrower, tilted wave fronts.
+              float warp = agNoise(g * 0.68);
+              float folds = agNoise(vec2(g.x + g.y * 0.4, g.y * 3.4 - g.x + warp * 2.8));
+              float ripples = agNoise(vec2(g.x * 1.7, g.y * 7.2 - g.x * 2.3 + folds));
+              greenField = 0.48 * warp + 0.36 * folds + 0.16 * ripples;
+            }
+            if (uAirglowRed > 0.0) {
+              vec2 r = red.xy / 410.0 + vec2(-4.3, 7.1) + t * vec2(-0.0003, 0.0005);
+              redField = 0.65 * agNoise(r) + 0.35 * agNoise(r * 2.6 + 4.1);
+            }
             variation += mix(vec2(1.0),
               0.12 + 1.85 * smoothstep(vec2(0.15), vec2(0.85), vec2(greenField, redField)),
               uAirglowWaves);
@@ -551,6 +634,7 @@ export function createAstroSkyDome(): AstroSkyDome {
       }
     `,
   })
+  if (cache) material.addEventListener('dispose', () => cache.dispose())
   const mesh = new THREE.Mesh(geometry, material)
   mesh.frustumCulled = false
   // Draw after terrain so depth-test keeps mountains in front of the sky.

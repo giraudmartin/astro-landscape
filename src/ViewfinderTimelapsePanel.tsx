@@ -1,3 +1,4 @@
+import { usePanelCoach } from './onboarding/coach/useCoachTrigger'
 import type { RailScene } from './railScene'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { npfLimits } from './npf'
@@ -231,6 +232,7 @@ export function ViewfinderTimelapsePanel({
   const { t, locale } = useLocale()
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = openProp ?? uncontrolledOpen
+  usePanelCoach('timelapse', open && !!range)
   const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
     const value = typeof next === 'function' ? next(open) : next
     onOpenChange?.(value)
@@ -309,7 +311,7 @@ export function ViewfinderTimelapsePanel({
   const popupBody = (
     <div
       id={panelId}
-      className="vf-camera-pop vf-tlapse-pop"
+      className="vf-camera-pop vf-tlapse-pop" data-tour-anchor="timelapse"
       role="dialog"
       aria-label={t('viewfinder.tlapse.title')}
     >

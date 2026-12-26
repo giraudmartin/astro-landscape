@@ -1,3 +1,4 @@
+import { usePanelCoach } from './onboarding/coach/useCoachTrigger'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   clampPanoramaCount,
@@ -89,6 +90,7 @@ export function ViewfinderPanoramaPanel({
   const t = useT()
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = openProp ?? uncontrolledOpen
+  usePanelCoach('panorama', open)
   const setOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
     const value = typeof next === 'function' ? next(open) : next
     onOpenChange?.(value)
@@ -269,7 +271,7 @@ export function ViewfinderPanoramaPanel({
   const popupBody = (
     <div
       id={panelId}
-      className="vf-camera-pop vf-pano-pop"
+      className="vf-camera-pop vf-pano-pop" data-tour-anchor="panorama"
       role="dialog"
       aria-label={t('viewfinder.pano.title')}
     >

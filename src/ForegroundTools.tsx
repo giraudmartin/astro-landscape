@@ -1,3 +1,4 @@
+import { usePanelCoach } from './onboarding/coach/useCoachTrigger'
 import {lazy,Suspense,useState,useEffect,useRef,useSyncExternalStore,type CSSProperties} from 'react'
 import {ConfirmCard} from './ConfirmCard'
 import {createPortal} from 'react-dom'
@@ -124,6 +125,7 @@ export function ForegroundTools({store,phone,grouped,share,onOpen,disabled}:{
   const personal=(id:ModelId)=>models.find(m=>m.id===id)
   const titleOf=(id:ModelId)=>isLocal(id)?personal(id)?.name??t('imports.missing'):t(`objects.${id}`)
   const browsing=panel==='library'
+  usePanelCoach('foreground', browsing)
   useEffect(()=>{
     let active=true
     const refresh=()=>listModels().then(rows=>{
@@ -164,7 +166,7 @@ export function ForegroundTools({store,phone,grouped,share,onOpen,disabled}:{
   useEffect(()=>{
     if(!open||disabled||deleting)return
     function outside(e:PointerEvent){
-      if(!(e.target instanceof Element)||sheet.current?.contains(e.target)||trigger.current?.contains(e.target))return
+      if(!(e.target instanceof Element)||e.target.closest('.coach-card')||sheet.current?.contains(e.target)||trigger.current?.contains(e.target))return
       if(!panel&&e.target.closest('.immersive__canvas'))return
       close()
     }
@@ -235,7 +237,7 @@ export function ForegroundTools({store,phone,grouped,share,onOpen,disabled}:{
       {grouped?<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         {[4,10,16].map(x=><circle key={x} cx={x} cy="10" r="1.6"/>)}</svg>:<Cube size={16} strokeWidth={1.6}/>}
     </button>
-    {open&&overlay(<div ref={sheet} className={'fg-sheet '+(phone?'phone ':'')+(panel??(pending?'placing':'editing'))}
+    {open&&overlay(<div ref={sheet} data-tour-anchor={browsing ? "foreground" : undefined} className={'fg-sheet '+(phone?'phone ':'')+(panel??(pending?'placing':'editing'))}
       role="group" aria-label={t('objects.title')}>
       {panel==='more'?<>
         <button onClick={()=>{if(!phone)onOpen();library()}}><Cube/>{t('objects.title')}</button>

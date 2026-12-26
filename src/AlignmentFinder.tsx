@@ -1,3 +1,4 @@
+import { usePanelCoach } from './onboarding/coach/useCoachTrigger'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { MobileRailChrome } from './MobileRailChrome'
@@ -428,6 +429,7 @@ export function AlignmentFinder(props: Props) {
   const spot = mode === 'spot' || mode === 'collapsed'
   // The sky picker temporarily takes over this same rail.
   const visible = !!mode && mode !== 'collapsed' && !skySearchOpen && (controls.docked || !pickingGround)
+  usePanelCoach('alignment', visible)
   const dialog = useRef<HTMLDialogElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [compact, setCompact] = useState(false)
@@ -481,7 +483,7 @@ export function AlignmentFinder(props: Props) {
       <span role="status">{t('findSpot.pick')}</span>
       <button onClick={() => onPickingGround(false)}>{t('findSpot.cancel')}</button>
     </div>}
-    <dialog ref={dialog} className={['my-events-rail alignment', isPhone && 'is-phone',
+    <dialog ref={dialog} data-tour-anchor="alignment" className={['my-events-rail alignment', isPhone && 'is-phone',
       previewing && 'is-previewing', spot && 'is-spot'].filter(Boolean).join(' ')}
       aria-labelledby="alignment-title"
       onKeyDown={event => {

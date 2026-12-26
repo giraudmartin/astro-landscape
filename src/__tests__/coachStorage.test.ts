@@ -9,6 +9,7 @@ import {
 import {
   COACH_TIP_IDS,
   coachTipIdsForScope,
+  isPanelTip,
 } from '../onboarding/coach/coachTips'
 import { markImmersiveTourSeen } from '../onboarding/immersiveTourStorage'
 import { markOnboardingTourSeen } from '../onboarding/tourStorage'
@@ -71,14 +72,18 @@ describe('coachStorage', () => {
   it('migrates the old immersive tour to immersive tips only', () => {
     markImmersiveTourSeen()
     expect([...readSeenCoachTips()].sort()).toEqual(
-      coachTipIdsForScope('immersive').sort(),
+      coachTipIdsForScope('immersive').filter(id => !isPanelTip(id)).sort(),
     )
   })
 
-  it('migrates both old tours to every tip', () => {
+  it('keeps new panel tips available after both legacy tours', () => {
     markOnboardingTourSeen()
     markImmersiveTourSeen()
-    expect([...readSeenCoachTips()].sort()).toEqual([...COACH_TIP_IDS].sort())
+    expect([...readSeenCoachTips()].sort()).toEqual(COACH_TIP_IDS.filter(id => !isPanelTip(id)).sort())
+    expect(hasSeenCoachTip('alignment')).toBe(false)
+    markCoachTipSeen('alignment')
+    expect(hasSeenCoachTip('alignment')).toBe(true)
+    expect(hasSeenCoachTip('panorama')).toBe(false)
   })
 
   it('reset after migration sticks', () => {

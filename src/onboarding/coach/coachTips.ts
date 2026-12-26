@@ -4,7 +4,9 @@
  * marked seen and never returns (until Settings → Replay guidance).
  */
 
-export type CoachTipId =
+export const PANEL_TIPS = ['alignment', 'foreground', 'panorama', 'timelapse'] as const
+export type PanelTipId = (typeof PANEL_TIPS)[number]
+export type CoachTipId = PanelTipId
   | 'marker'
   | 'spots'
   | 'framings'
@@ -35,6 +37,10 @@ export type CoachTipDef = {
 }
 
 export const COACH_TIPS: Readonly<Record<CoachTipId, CoachTipDef>> = {
+  alignment: { id: 'alignment', scope: 'immersive', anchor: 'alignment', side: 'left', gap: 14 },
+  foreground: { id: 'foreground', scope: 'immersive', anchor: 'foreground', side: 'left', gap: 14 },
+  panorama: { id: 'panorama', scope: 'immersive', anchor: 'panorama', side: 'right', gap: 14 },
+  timelapse: { id: 'timelapse', scope: 'immersive', anchor: 'timelapse', side: 'right', gap: 14 },
   // Immersive spoke reaches ~92px right of the pin center (App.css radial).
   marker: {
     id: 'marker',
@@ -115,7 +121,12 @@ export const COACH_TIP_IDS: readonly CoachTipId[] = [
   'sky',
   'weather',
   'save',
+  ...PANEL_TIPS,
 ]
+
+export function isPanelTip(id: CoachTipId): id is PanelTipId {
+  return PANEL_TIPS.some(tip => tip === id)
+}
 
 export function coachTipIdsForScope(scope: CoachScope): CoachTipId[] {
   return COACH_TIP_IDS.filter((id) => COACH_TIPS[id].scope === scope)

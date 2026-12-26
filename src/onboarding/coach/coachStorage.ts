@@ -4,6 +4,7 @@ import {
   COACH_TIP_IDS,
   coachTipIdsForScope,
   isCoachTipId,
+  isPanelTip,
   type CoachTipId,
 } from './coachTips'
 
@@ -49,7 +50,7 @@ export function readSeenCoachTips(): Set<CoachTipId> {
   if (raw == null) {
     const migrated = new Set<CoachTipId>([
       ...(hasSeenOnboardingTour() ? coachTipIdsForScope('map') : []),
-      ...(hasSeenImmersiveTour() ? coachTipIdsForScope('immersive') : []),
+      ...(hasSeenImmersiveTour() ? coachTipIdsForScope('immersive').filter(id => !isPanelTip(id)) : []),
     ])
     if (migrated.size > 0) write(migrated)
     return migrated

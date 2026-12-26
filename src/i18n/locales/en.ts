@@ -302,75 +302,86 @@ export const en = {
         actions: {
           street: {
             label: 'Street View',
-            hint: 'Opens Google Street View at ground level. Check access and terrain.',
+            hint: 'Check ground access.',
           },
           immersive: {
             label: 'Immersive',
-            hint: '3D immersive view with terrain to plan your shots.',
+            hint: 'Explore the terrain in 3D.',
           },
           skyFlat: {
             label: 'Flat sky',
-            hint: 'Same view, but without the ground. Useful to test the sky alone.',
+            hint: 'See the sky without terrain.',
           },
           edit: {
             label: 'Edit',
-            hint: 'Rename or adjust the saved spot.',
+            hint: 'Rename or adjust your spot.',
           },
         },
       },
       spots: {
         title: 'My spots',
-        body: 'Find, rename or hide your saved locations. To create one, right-click the map (Control-click on Mac).',
-        bodyMobile:
-          'Find, rename or hide your saved locations. To create one, long-press the map.',
+        body: 'Right-click the map (Control-click on Mac) to create a spot. Drag it into a folder to organize it.',
+        bodyMobile: 'Press and hold the map to create a spot. Browse your spots by folder here.',
       },
       framings: {
         title: 'My framings',
-        body: 'Your saved compositions (date, time, viewpoint). Click a framing to replay the scene. The Mirador comes with an example.',
-        bodyMobile:
-          'Your saved compositions (date, time, viewpoint). Tap a framing to replay the scene. The Mirador comes with an example.',
+        body: 'Click a framing to restore the viewpoint, focal length and time of the scene.',
+        bodyMobile: 'Tap a framing to restore the viewpoint, focal length and time of the scene.',
       },
       pl: {
         title: 'Light pollution',
-        body: 'Shows the light-pollution heatmap on the map. The darkest areas give the best skies.',
-        bodyMobile:
-          'Shows the light-pollution heatmap on the map. The darkest areas give the best skies.',
+        body: 'Look for Bortle class 1 or 2 on the map to find the darkest skies.',
+        bodyMobile: 'Look for Bortle class 1 or 2 on the map to find the darkest skies.',
       },
       viewfinder: {
-        title: 'The viewfinder',
-        body: 'At the top: focal length, sensor format and orientation. This is the optical frame of your composition. Click it to adjust.',
-        bodyMobile:
-          'Tap the top-left camera button to adjust focal length or choose Photo, Pano or Timelapse.',
+        title: 'Viewfinder',
+        body: 'Click the focal length at the top to set the lens, sensor and frame orientation.',
+        bodyMobile: 'Tap the top left button to adjust the focal length or switch modes.',
       },
       modes: {
         title: 'Shooting modes',
-        body: 'Free to explore without a frame. Photo for a camera viewfinder. Pano for a multi-shot sweep. Timelapse to plan and preview the sequence.',
-        bodyMobile:
-          'Free to explore without a frame. Photo for a camera viewfinder. Pano for a multi-shot sweep. Timelapse to plan and preview the sequence.',
+        body: 'Explore in Free mode. In Photo, lock the frame and check focus. Choose Pano to stitch multiple shots or Timelapse to simulate a sequence.',
+        bodyMobile: 'Explore in Free mode. In Photo, lock the frame and check focus. Choose Pano to stitch multiple shots or Timelapse to simulate a sequence.',
       },
       quality: {
         title: 'Terrain quality',
-        body: 'Pick the terrain resolution. Finer detail means a heavier download. Lower it if the scene takes long to load.',
-        bodyMobile:
-          'Pick the terrain resolution. Finer detail means a heavier download. Lower it if the scene takes long to load.',
+        body: 'Increase resolution for sharper ridgelines. Lower it to download less data.',
+        bodyMobile: 'Increase resolution for sharper ridgelines. Lower it to download less data.',
       },
       sky: {
-        title: 'Sky and mood',
-        body: 'Light pollution, atmosphere, moonlight, airglow and zodiacal light. Tune them to match the night you are planning.',
-        bodyMobile:
-          'Light pollution, atmosphere, moonlight, airglow and zodiacal light. Tune them to match the night you are planning.',
+        title: 'Sky and atmosphere',
+        body: 'Adjust light pollution and moonlight. Fine-tune the sky color with separate green and red airglow controls.',
+        bodyMobile: 'Adjust light pollution and moonlight. Fine-tune the sky color with separate green and red airglow controls.',
       },
       weather: {
         title: 'Weather',
-        body: 'Turn on the simulation to see clouds in the scene. In Forecast mode they follow Open-Meteo for the timeline date and time. In Custom mode you set each layer yourself. Clouds also interact with light pollution.',
-        bodyMobile:
-          'Turn on the simulation to see clouds in the scene. In Forecast mode they follow Open-Meteo for the timeline date and time. In Custom mode you set each layer yourself.',
+        body: 'In Forecast mode, move the timeline to see the clouds change. Choose Custom to adjust each layer yourself.',
+        bodyMobile: 'In Forecast mode, move the timeline to see the clouds change. Choose Custom to adjust each layer yourself.',
       },
       save: {
         title: 'Save a framing',
-        body: 'Save keeps the current composition (orientation, focal length, date and time). It needs Photo, Pano or Timelapse mode. You find it again in Framings, on the map as well as here.',
-        bodyMobile:
-          'Save keeps the current composition (orientation, focal length, date and time). It needs Photo, Pano or Timelapse mode. You find it again in Framings, on the map as well as here.',
+        body: 'In Photo, Pano or Timelapse, save your composition to reopen it in Framings. Exporting creates a separate file.',
+        bodyMobile: 'In Photo, Pano or Timelapse, save your composition to reopen it in Framings. Exporting creates a separate file.',
+      },
+      alignment: {
+        title: 'Alignment',
+        body: 'Choose a sky object and a landmark. Find when they line up from your position or where to stand at the selected time.',
+        bodyMobile: 'Choose a sky object and a landmark. Find when they line up from your position or where to stand at the selected time.',
+      },
+      foreground: {
+        title: '3D foreground',
+        body: 'Choose a model, then place it on the ground within 3 km. Drag it to move it.',
+        bodyMobile: 'Choose a model, then place it on the ground within 3 km. Drag it to move it.',
+      },
+      panorama: {
+        title: 'Panorama',
+        body: 'Use the rectangle tool to outline the area in the viewfinder. The shot grid is calculated automatically.',
+        bodyMobile: 'Use the rectangle tool to outline the area in the viewfinder. The shot grid is calculated automatically.',
+      },
+      timelapse: {
+        title: 'Timelapse',
+        body: 'Set the start and end on the timeline. The interval runs from the start of one exposure to the start of the next.',
+        bodyMobile: 'Set the start and end on the timeline. The interval runs from the start of one exposure to the start of the next.',
       },
     },
     slides: {

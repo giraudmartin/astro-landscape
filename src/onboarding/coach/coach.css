@@ -285,3 +285,6 @@
     display: none;
   }
 }
+
+/* The phone object library sits above the regular immersive controls. */
+.coach-card[aria-labelledby="coach-card-title-foreground"] { z-index: 1201; }

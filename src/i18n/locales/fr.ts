@@ -304,75 +304,86 @@ export const fr = {
         actions: {
           street: {
             label: 'Street View',
-            hint: 'Ouvre Google Street View au sol, pour voir l’accès et le terrain.',
+            hint: 'Repère les accès au sol.',
           },
           immersive: {
             label: 'Immersif',
-            hint: 'Vue immersive en 3D avec le relief pour planifier tes photos.',
+            hint: 'Explore le relief en 3D.',
           },
           skyFlat: {
             label: 'Ciel plat',
-            hint: 'La même vue, mais sans le sol : utile pour tester le ciel seul.',
+            hint: 'Observe le ciel sans relief.',
           },
           edit: {
             label: 'Modifier',
-            hint: 'Renomme ou ajuste le spot enregistré.',
+            hint: 'Renomme ou ajuste ton spot.',
           },
         },
       },
       spots: {
         title: 'Mes spots',
-        body: 'Retrouve, renomme ou masque tes points enregistrés. Pour en créer un, clic droit sur la carte (Ctrl+clic sur Mac).',
-        bodyMobile:
-          'Retrouve, renomme ou masque tes points enregistrés. Pour en créer un, appui long sur la carte.',
+        body: 'Crée un spot par clic droit sur la carte (Ctrl + clic sur Mac). Glisse-le dans un dossier pour le classer.',
+        bodyMobile: 'Fais un appui long sur la carte pour créer un spot. Retrouve tes spots par dossier ici.',
       },
       framings: {
         title: 'Mes cadrages',
-        body: 'Tes compositions sauvegardées (date, heure, point de vue). Clique sur un cadrage pour rejouer la scène. Le Mirador en a un d’exemple.',
-        bodyMobile:
-          'Tes compositions sauvegardées (date, heure, point de vue). Touche un cadrage pour rejouer la scène. Le Mirador en a un d’exemple.',
+        body: 'Clique sur un cadrage pour retrouver le point de vue, la focale et l’heure de la scène.',
+        bodyMobile: 'Touche un cadrage pour retrouver le point de vue, la focale et l’heure de la scène.',
       },
       pl: {
         title: 'Pollution lumineuse',
-        body: 'Affiche la heatmap de pollution lumineuse sur la carte. Les zones les plus sombres donnent les meilleurs ciels.',
-        bodyMobile:
-          'Affiche la heatmap de pollution lumineuse sur la carte. Les zones les plus sombres donnent les meilleurs ciels.',
+        body: 'Repère les zones de classe 1 ou 2 sur l’échelle de Bortle pour trouver les ciels les plus sombres.',
+        bodyMobile: 'Repère les zones de classe 1 ou 2 sur l’échelle de Bortle pour trouver les ciels les plus sombres.',
       },
       viewfinder: {
         title: 'Le viseur',
-        body: 'En haut : focale, format de capteur et orientation. C’est le cadre optique de ta composition. Clique dessus pour le régler.',
-        bodyMobile:
-          'Touche le bouton en haut à gauche pour régler la focale ou choisir Photo, Pano ou Timelapse.',
+        body: 'Clique sur la focale en haut pour régler l’objectif, le capteur et l’orientation du cadre.',
+        bodyMobile: 'Touche le bouton en haut à gauche pour régler la focale ou changer de mode.',
       },
       modes: {
-        title: 'Les modes de prise de vue',
-        body: 'Libre pour explorer sans cadre. Photo pour un viseur d’appareil. Pano pour un balayage multi-prises. Timelapse pour planifier et prévisualiser la séquence.',
-        bodyMobile:
-          'Libre pour explorer sans cadre. Photo pour un viseur d’appareil. Pano pour un balayage multi-prises. Timelapse pour planifier et prévisualiser la séquence.',
+        title: 'Modes de prise de vue',
+        body: 'Explore en Libre. En Photo, verrouille ton cadre et vérifie la netteté. Choisis Pano pour assembler plusieurs vues ou Timelapse pour simuler une séquence.',
+        bodyMobile: 'Explore en Libre. En Photo, verrouille ton cadre et vérifie la netteté. Choisis Pano pour assembler plusieurs vues ou Timelapse pour simuler une séquence.',
       },
       quality: {
         title: 'Qualité du relief',
-        body: 'Choisis la résolution du terrain. Plus c’est fin, plus le téléchargement est lourd. Baisse-la si la scène met du temps à charger.',
-        bodyMobile:
-          'Choisis la résolution du terrain. Plus c’est fin, plus le téléchargement est lourd. Baisse-la si la scène met du temps à charger.',
+        body: 'Augmente la résolution pour affiner les crêtes. Réduis-la pour charger moins de données.',
+        bodyMobile: 'Augmente la résolution pour affiner les crêtes. Réduis-la pour charger moins de données.',
       },
       sky: {
         title: 'Ciel et ambiance',
-        body: 'Pollution lumineuse, atmosphère, lumière de la Lune, luminescence nocturne et lumière zodiacale. Ajuste-les pour coller à la nuit que tu prépares.',
-        bodyMobile:
-          'Pollution lumineuse, atmosphère, lumière de la Lune, luminescence nocturne et lumière zodiacale. Ajuste-les pour coller à la nuit que tu prépares.',
+        body: 'Ajuste la pollution lumineuse et la lumière de la Lune. Pour affiner la couleur du ciel, règle séparément les lueurs verte et rouge.',
+        bodyMobile: 'Ajuste la pollution lumineuse et la lumière de la Lune. Pour affiner la couleur du ciel, règle séparément les lueurs verte et rouge.',
       },
       weather: {
         title: 'Météo',
-        body: 'Active la simulation pour voir les nuages dans la scène. En mode Prévisions, ils suivent Open-Meteo pour la date et l’heure de la frise horaire. En mode Personnalisée, tu règles toi-même chaque couche. Les nuages interagissent aussi avec la pollution lumineuse.',
-        bodyMobile:
-          'Active la simulation pour voir les nuages dans la scène. En mode Prévisions, ils suivent Open-Meteo pour la date et l’heure de la frise horaire. En mode Personnalisée, tu règles toi-même chaque couche.',
+        body: 'En Prévisions, déplace la frise pour voir évoluer les nuages. En mode Personnalisée, règle chaque couche toi-même.',
+        bodyMobile: 'En Prévisions, déplace la frise pour voir évoluer les nuages. En mode Personnalisée, règle chaque couche toi-même.',
       },
       save: {
-        title: 'Enregistre un cadrage',
-        body: 'Enregistrer garde la composition actuelle (orientation, focale, date et heure). Il faut être en Photo, Pano ou Timelapse. Tu la retrouves ensuite dans Cadrages, sur la carte comme ici.',
-        bodyMobile:
-          'Enregistrer garde la composition actuelle (orientation, focale, date et heure). Il faut être en Photo, Pano ou Timelapse. Tu la retrouves ensuite dans Cadrages, sur la carte comme ici.',
+        title: 'Enregistrer un cadrage',
+        body: 'En Photo, Pano ou Timelapse, garde ta composition pour la rouvrir dans Cadrages. L’export crée un fichier séparé.',
+        bodyMobile: 'En Photo, Pano ou Timelapse, garde ta composition pour la rouvrir dans Cadrages. L’export crée un fichier séparé.',
+      },
+      alignment: {
+        title: 'Alignement',
+        body: 'Choisis un astre et un repère au sol. Trouve quand ils s’alignent depuis ta position ou où te placer à l’heure choisie.',
+        bodyMobile: 'Choisis un astre et un repère au sol. Trouve quand ils s’alignent depuis ta position ou où te placer à l’heure choisie.',
+      },
+      foreground: {
+        title: 'Premier plan 3D',
+        body: 'Choisis un modèle, puis désigne un point au sol à moins de 3 km. Glisse l’objet pour le déplacer.',
+        bodyMobile: 'Choisis un modèle, puis désigne un point au sol à moins de 3 km. Glisse l’objet pour le déplacer.',
+      },
+      panorama: {
+        title: 'Panorama',
+        body: 'Avec l’outil rectangle, trace la zone à couvrir dans le viseur. La grille de prises se calcule automatiquement.',
+        bodyMobile: 'Avec l’outil rectangle, trace la zone à couvrir dans le viseur. La grille de prises se calcule automatiquement.',
+      },
+      timelapse: {
+        title: 'Timelapse',
+        body: 'Fixe le début et la fin sur la frise. L’intervalle sépare le début de deux poses successives.',
+        bodyMobile: 'Fixe le début et la fin sur la frise. L’intervalle sépare le début de deux poses successives.',
       },
     },
     slides: {

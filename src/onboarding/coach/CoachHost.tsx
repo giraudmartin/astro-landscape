@@ -30,6 +30,7 @@ import {
   COACH_MARKER_ACTIONS,
   COACH_TIPS,
   isCoachTipId,
+  isPanelTip,
   type CoachMarkerAction,
   type CoachScope,
   type CoachTipDef,
@@ -37,14 +38,10 @@ import {
 } from './coachTips'
 import './coach.css'
 
-/** Anchor gone (panned away, panel closed) this long → tip counts as seen. */
+/** Anchor gone (panned away, panel closed) this long → drop the tip. */
 const ANCHOR_LOST_DISMISS_MS = 2000
-/** Queued requests older than this are stale by the time the card frees up. */
-const QUEUE_TTL_MS = 4000
 /** Phone: keep the band below the top drawer handle / status bar. */
 const PHONE_SAFE_TOP_PX = 44
-
-type Queued = { id: CoachTipId; at: number }
 
 function visibleRect(el: Element | null): CoachRect | null {
   if (!el) return null
@@ -181,81 +178,44 @@ export function CoachHost({ scope, plEnabled }: CoachHostProps) {
   const [active, setActive] = useState<CoachTipId | null>(null)
   const [layout, setLayout] = useState<CoachLayout | null>(null)
   const activeRef = useRef<CoachTipId | null>(null)
-  const queueRef = useRef<Queued[]>([])
-  const scopeRef = useRef(scope)
   const cardRef = useRef<HTMLDivElement | null>(null)
   /** True once this show got a real layout (tip was on screen). */
   const paintedRef = useRef(false)
 
-  activeRef.current = active
-  scopeRef.current = scope
-
-  const show = useCallback((id: CoachTipId) => {
-    activeRef.current = id
-    paintedRef.current = false
-    setLayout(null)
-    setActive(id)
-    track('onboarding_coach_shown', { id })
-  }, [])
-
-  const showNextQueued = useCallback(() => {
-    const now = performance.now()
-    while (queueRef.current.length > 0) {
-      const next = queueRef.current.shift()!
-      if (now - next.at > QUEUE_TTL_MS) continue
-      if (hasSeenCoachTip(next.id)) continue
-      show(next.id)
-      return
-    }
+  const park = useCallback(() => {
     activeRef.current = null
     setActive(null)
     setLayout(null)
-  }, [show])
+  }, [])
 
   const dismiss = useCallback(
     (reason: 'gotIt' | 'close' | 'lost') => {
       const id = activeRef.current
       if (!id) return
-      markCoachTipSeen(id)
+      if (reason !== 'lost') markCoachTipSeen(id)
       track('onboarding_coach_dismissed', { id, reason })
-      showNextQueued()
+      park()
     },
-    [showNextQueued],
+    [park],
   )
 
   useEffect(() => {
     if (plEnabled) return
-    queueRef.current = queueRef.current.filter(row => row.id !== 'pl')
     if (active === 'pl') dismiss('lost')
   }, [active, plEnabled, dismiss])
 
-  /**
-   * Drop the card. Seen state is already written on first paint, so a later
-   * park (scope change, band change, replay reset) will not re-show it.
-   */
-  const park = useCallback(() => {
-    queueRef.current = []
-    activeRef.current = null
-    setActive(null)
-    setLayout(null)
-  }, [])
-
   useEffect(() => {
     const onRequest = (event: Event) => {
-      const id = (event as CustomEvent<CoachTipRequestDetail>).detail?.id
+      const detail = (event as CustomEvent<CoachTipRequestDetail>).detail
+      const id = detail?.id
       if (!isCoachTipId(id)) return
-      if (COACH_TIPS[id].scope !== scopeRef.current) return
-      // Intro slides still up: the map is not the user's yet.
+      if (COACH_TIPS[id].scope !== scope) return
       if (document.querySelector('.onboarding-intro-backdrop')) return
-      if (hasSeenCoachTip(id)) return
-      const current = activeRef.current
-      if (current === id) return
-      if (current == null) {
-        show(id)
-        return
-      }
-      queueRef.current = queueRef.current.filter((row) => row.id !== id)
-      queueRef.current.push({ id, at: performance.now() })
+      // Never queue a second tip behind the one being read.
+      if (activeRef.current || hasSeenCoachTip(id)) return
+      activeRef.current = id
+      paintedRef.current = false
+      setActive(id)
     }
     window.addEventListener(COACH_TIP_REQUEST_EVENT, onRequest)
     window.addEventListener(COACH_TIPS_RESET_EVENT, park)
@@ -263,17 +223,10 @@ export function CoachHost({ scope, plEnabled }: CoachHostProps) {
       window.removeEventListener(COACH_TIP_REQUEST_EVENT, onRequest)
       window.removeEventListener(COACH_TIPS_RESET_EVENT, park)
     }
-  }, [show, park])
+  }, [park, scope])
 
-  // Entering / leaving immersive or a modal: drop the card (still unseen).
-  useEffect(() => {
-    park()
-  }, [scope, park])
-
-  // Layout band changed: chrome differs, drop the card (still unseen).
-  useEffect(() => {
-    park()
-  }, [isPhone, isLaptop, park])
+  // Leave the previous surface and its anchor behind on layout changes.
+  useEffect(() => () => park(), [scope, isPhone, isLaptop, park])
 
   useEffect(() => {
     if (!active) return
@@ -297,7 +250,7 @@ export function CoachHost({ scope, plEnabled }: CoachHostProps) {
       if (!anchor || !card) {
         if (!anchor) {
           lostSince ??= now
-          if (now - lostSince > ANCHOR_LOST_DISMISS_MS) {
+          if (isPanelTip(active) || now - lostSince > ANCHOR_LOST_DISMISS_MS) {
             dismiss('lost')
             return
           }
@@ -328,6 +281,7 @@ export function CoachHost({ scope, plEnabled }: CoachHostProps) {
       if (!paintedRef.current) {
         paintedRef.current = true
         markCoachTipSeen(active)
+        track('onboarding_coach_shown', { id: active })
       }
       setLayout((prev) => (sameLayout(prev, next) ? prev : next))
       raf = window.requestAnimationFrame(tick)
@@ -338,6 +292,10 @@ export function CoachHost({ scope, plEnabled }: CoachHostProps) {
 
   if (!active || typeof document === 'undefined') return null
 
+  // The phone date finder uses showModal(), which makes body siblings inert.
+  const portal = active === 'alignment' && isPhone
+    ? document.querySelector('dialog[data-tour-anchor="alignment"]')
+    : null
   const titleId = `coach-card-title-${active}`
   const body = t(
     isPhone
@@ -412,6 +370,6 @@ export function CoachHost({ scope, plEnabled }: CoachHostProps) {
         </button>
       </div>
     </div>,
-    document.body,
+    portal ?? document.body,
   )
 }

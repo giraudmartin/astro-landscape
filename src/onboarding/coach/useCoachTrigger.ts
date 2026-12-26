@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type PointerEvent } from 'react'
 import { requestCoachTip } from './coachEvents'
-import type { CoachTipId } from './coachTips'
+import type { CoachTipId, PanelTipId } from './coachTips'
 import { COACH_HOVER_DELAY_MS } from './coachTriggers'
 
 export type CoachTriggerHandlers = {
@@ -43,4 +43,11 @@ export function useCoachTrigger(id: CoachTipId): CoachTriggerHandlers {
       },
     }
   }, [id])
+}
+
+/** Ask only on opening, never on hover or when dismissing another card. */
+export function usePanelCoach(id: PanelTipId, open: boolean) {
+  useEffect(() => {
+    if (open) requestCoachTip(id)
+  }, [id, open])
 }

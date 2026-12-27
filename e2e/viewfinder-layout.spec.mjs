@@ -1,10 +1,11 @@
 import { test, expect, openPlanner } from './fixtures.mjs'
 
 test.use({ trace: 'off' })
-test.beforeEach(async ({ page, isMobile }) => {
+test.beforeEach(async ({ page, isMobile }, testInfo) => {
   test.skip(isMobile, 'Disposition bureau')
   await page.setViewportSize({ width: 1600, height: 800 })
-  await page.clock.setFixedTime(new Date('2026-08-12T12:00Z'))
+  const hour = testInfo.tags.includes('@nuit') ? '00' : '12'
+  await page.clock.setFixedTime(new Date(`2026-08-12T${hour}:00Z`))
   await openPlanner(page)
   await page.mouse.click(800, 470, { button: 'right' })
   await page.locator('.spot-action-marker__center').click()
@@ -34,6 +35,34 @@ test('six semaines visibles et réduction temporaire de la frise', async ({ page
   await page.keyboard.press('Escape')
   await expect(page.locator('.moon-timeline-dock--advanced')).toBeVisible()
   await expect(page.locator('.moon-timeline-dock__date')).toContainText('31')
+})
+
+test('la mini-carte reste de jour et les directions astro suivent la frise', { tag: '@nuit' }, async ({ page }) => {
+  await page.getByRole('button', { name: 'Afficher la mini-carte', exact: true }).click()
+  await expect(page.locator('.map-host.is-docked--mini.is-dock-ready')).toBeVisible()
+  const lighting = () => page.evaluate(() => {
+    // Simulate a delayed globe update after the dock has set its daylight style.
+    window.__astroApplySky()
+    const map = window.__astroMap
+    return [
+      map.getPaintProperty('imagery', 'raster-brightness-max'),
+      map.getPaintProperty('imagery-base', 'raster-brightness-max'),
+      map.getPaintProperty('hillshade', 'hillshade-illumination-anchor'),
+      map.getLayoutProperty('astro-night-shade', 'visibility'),
+    ]
+  })
+  const daylight = [1, 1, 'viewport', 'none']
+  expect(await lighting()).toEqual(daylight)
+  await page.getByRole('button', { name: 'Agrandir la carte à gauche', exact: true }).click()
+  const rays = () => page.evaluate(async () => {
+    const data = await window.__astroMap.getSource('astro-dock-rays').getData()
+    return data.features.map(f => f.geometry.coordinates)
+  })
+  await expect.poll(rays).not.toEqual([])
+  const before = await rays()
+  await page.locator('.moon-preview-timeline__viewport').press('Shift+ArrowRight')
+  await expect.poll(rays).not.toEqual(before)
+  expect(await lighting()).toEqual(daylight)
 })
 
 test('réglages devant la mini-carte et la frise, sortie avec Cadrages', async ({ page }) => {

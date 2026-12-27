@@ -552,7 +552,9 @@ export function MapCanvas({
   const applyPlayheadSkyRef = useRef<() => void>(() => {})
   applyPlayheadSkyRef.current = () => {
     const map = mapRef.current
-    if (!map) return
+    // Late tile, basemap and flyTo callbacks share this path. The dock owns
+    // daylight paint while its celestial overlays follow the playhead separately.
+    if (!map || dockedRef.current) return
     // Imagery layer is enough — isStyleLoaded() stays false for long stretches
     // while DEM/PL tiles stream, and silent-skip left noon ortho stuck.
     if (!map.getLayer('imagery')) {

@@ -594,7 +594,8 @@ export function createAstroSkyDome(renderer?: THREE.WebGLRenderer): AstroSkyDome
               * (1.0 - smoothstep(0.0, 0.65, elevN));
           }
           vec3 greenRgb = vec3(0.25, 1.0, 0.42) * green.z * variation.x;
-          vec3 redRgb = vec3(1.28, 0.23, 0.16) * red.z * variation.y;
+          // Keep the extra red glow diffuse so it doesn't amplify local peaks.
+          vec3 redRgb = vec3(1.22, 0.46, 0.04) * red.z * (variation.y + 0.45);
           airglowRgb = (greenRgb * uAirglowGreen + redRgb * uAirglowRed)
             * (0.19 * nightAg * transmission / (1.0 + veil));
         }

@@ -14,15 +14,17 @@ describe('clampEyeHeightM', () => {
     expect(clampEyeHeightM(Number.POSITIVE_INFINITY)).toBe(1.7)
   })
 
-  it('floors anything below 1 m (incl. 0 and negative) at 1 m', () => {
-    expect(EYE_HEIGHT_MIN_M).toBe(1)
-    expect(clampEyeHeightM(0)).toBe(1)
-    expect(clampEyeHeightM(-2)).toBe(1)
-    expect(clampEyeHeightM(0.5)).toBe(1)
-    expect(clampEyeHeightM(0.99)).toBe(1)
+  it('floors anything below 10 cm (incl. 0 and negative) at 10 cm', () => {
+    expect(EYE_HEIGHT_MIN_M).toBe(0.1)
+    expect(clampEyeHeightM(0)).toBe(0.1)
+    expect(clampEyeHeightM(-2)).toBe(0.1)
+    expect(clampEyeHeightM(0.05)).toBe(0.1)
+    expect(clampEyeHeightM(0.099)).toBe(0.1)
   })
 
-  it('keeps valid heights at or above 1 m', () => {
+  it('keeps valid heights at or above 10 cm', () => {
+    expect(clampEyeHeightM(0.1)).toBe(0.1)
+    expect(clampEyeHeightM(0.5)).toBe(0.5)
     expect(clampEyeHeightM(1)).toBe(1)
     expect(clampEyeHeightM(1.7)).toBe(1.7)
     expect(clampEyeHeightM(12)).toBe(12)

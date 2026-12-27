@@ -12,7 +12,7 @@ export const TRIPOD_HEIGHT_M = 1.7
 /** Stepper / nudge interval for lens elevation above ground (m). */
 export const EYE_HEIGHT_STEP_M = 0.5
 /** Floor for eye / tripod elevation above ground (m). Never below this. */
-export const EYE_HEIGHT_MIN_M = 1.0
+export const EYE_HEIGHT_MIN_M = 0.1
 
 /** Base horizontal speed in immersive 3D (m/s) at ×1. */
 export const MOVE_BASE_SPEED_MPS = 4
@@ -31,7 +31,7 @@ export function nextMoveStepMultiplier(
 /**
  * Resolve lens elevation above ground for UI + Three.js.
  * `null` / non-finite → {@link TRIPOD_HEIGHT_M} (1.7 m).
- * Anything below {@link EYE_HEIGHT_MIN_M} → 1.0 m.
+ * Anything below {@link EYE_HEIGHT_MIN_M} → 0.1 m.
  */
 export function clampEyeHeightM(
   meters: number | null | undefined,

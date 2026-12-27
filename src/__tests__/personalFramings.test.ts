@@ -228,7 +228,7 @@ describe('personalFramings eye height', () => {
       spotName: 'Andenes',
       view: { ...view, eyeHeightM: 0 },
     })
-    expect(low.view.eyeHeightM).toBe(1)
+    expect(low.view.eyeHeightM).toBe(0.1)
 
     const missing = createPersonalFraming({
       name: 'Null',

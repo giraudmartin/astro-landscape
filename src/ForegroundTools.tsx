@@ -235,13 +235,13 @@ export function ForegroundTools({store,phone,grouped,share,onOpen,disabled}:{
         else library()
       }}>
       {grouped?<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-        {[4,10,16].map(x=><circle key={x} cx={x} cy="10" r="1.6"/>)}</svg>:<Cube size={16} strokeWidth={1.6}/>}
+        {[4,10,16].map(y=><circle key={y} cx="10" cy={y} r="1.6"/>)}</svg>:<Cube size={16} strokeWidth={1.6}/>}
     </button>
     {open&&overlay(<div ref={sheet} data-tour-anchor={browsing ? "foreground" : undefined} className={'fg-sheet '+(phone?'phone ':'')+(panel??(pending?'placing':'editing'))}
       role="group" aria-label={t('objects.title')}>
       {panel==='more'?<>
-        <button onClick={()=>{if(!phone)onOpen();library()}}><Cube/>{t('objects.title')}</button>
-        <button onClick={()=>{close();share()}}><ShareLinkIcon/>{t('immersive.share.shareView')}</button>
+        <button onClick={()=>{if(!phone)onOpen();library()}}><Cube size={20} strokeWidth={1.5}/>{t('objects.title')}</button>
+        <button onClick={()=>{close();share()}}><ShareLinkIcon size={20}/>{t('immersive.share.shareView')}</button>
       </>:panel==='library'?<>
         <header><b>{t('objects.foreground')}</b>
           <button className="fg-add" onClick={()=>store.update({panel:'import'})}><span aria-hidden="true">＋</span>{t('imports.add')}</button>{dismiss}</header>

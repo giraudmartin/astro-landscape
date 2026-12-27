@@ -81,7 +81,6 @@
 .tl-picker small { display: block; margin-bottom: 3px; color: var(--ui-text-muted); }
 .tl-picker strong { font-size: 15px; font-weight: 600; white-space: nowrap; }
 .tl-picker__angles { gap: 13px; padding-inline: 5px; }
-.tl-picker__angles > * { width: 72px; }
 .tl-picker__angles input {
   box-sizing: border-box;
   width: 100%;
@@ -123,27 +122,71 @@
 .tl-picker [role=alert] { padding-left: 12px; max-width: 200px; color: var(--ui-action-danger-text); }
 .tl-aim-picker {
   display: grid;
-  grid-template-columns: auto auto auto auto;
-  border-radius: 20px;
+  grid-template-columns: 1fr auto auto;
+  border-radius: 18px;
+  padding: 12px;
+  gap: 10px;
 }
-.tl-picker__help {
-  grid-column: 1 / -1;
-  max-width: 42em;
-  padding: 3px 6px 0;
+.tl-aim-picker .tl-picker__tabs { grid-column: 1; }
+.tl-aim-picker .tl-picker__angles {
+  grid-column: 2 / -1;
+  gap: 8px;
+  padding: 0;
+  align-items: end;
+}
+.tl-picker__angles > * { position: relative; width: 84px; }
+.tl-picker__angles small { white-space: nowrap; }
+.tl-picker__angles label::after {
+  content: '°';
+  position: absolute;
+  right: 7px;
+  bottom: 5px;
   color: var(--ui-text-muted);
-  font-size: 12px;
-  text-align: center;
+  font-size: 15px;
+  pointer-events: none;
 }
-.tl-picker .tl-picker__play { padding: 0; width: 36px; background: var(--vf-chrome-well); }
-@media (max-width: 740px) {
+.tl-picker__angles input, .tl-picker__angles strong {
+  display: block;
+  box-sizing: border-box;
+  height: 32px;
+  line-height: 22px;
+  padding: 4px 14px 4px 7px;
+}
+.tl-picker__pan {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--vf-chrome-well);
+}
+.tl-picker__pan small { margin: 0 4px; }
+.tl-picker__pan button {
+  flex: 1;
+  padding: 0 7px;
+  gap: 5px;
+  border-radius: 9px;
+  min-height: 36px;
+  font-size: 12px;
+}
+.tl-picker__pan button[aria-pressed=true] {
+  background: var(--ui-accent-active-fill);
+  color: var(--ui-primary);
+}
+.tl-picker__pan span { font-variant-numeric: tabular-nums; }
+.tl-picker .tl-picker__play { padding: 0; width: 40px; background: var(--vf-chrome-well); justify-self: center; }
+.tl-aim-picker .tl-picker__actions { justify-self: end; }
+@media (max-width: 640px) {
   .tl-picker { gap: 8px; font-size: 12px; }
-  .tl-aim-picker { grid-template-columns: 1fr auto auto; width: min(340px, calc(100vw - 24px)); }
+  .tl-aim-picker { width: min(356px, calc(100vw - 24px)); padding: 9px; }
   .tl-aim-picker .tl-picker__actions { padding-left: 4px; }
-  .tl-picker__angles > * { width: min(72px, 20vw); }
-  .tl-picker__angles input { font-size: 14px; }
-  .tl-picker__tabs { grid-column: 1 / -1; }
+  .tl-aim-picker .tl-picker__tabs, .tl-picker__pan { grid-column: 1 / -1; }
+  .tl-picker__pan { grid-row: 3; }
+  .tl-aim-picker .tl-picker__angles { grid-column: 1; gap: 6px; }
+  .tl-picker__angles > * { width: min(84px, 21vw); }
+  .tl-picker__angles input { font-size: 14px; padding-left: 4px; padding-right: 10px; }
+  .tl-picker__angles label::after { right: 4px; }
   .tl-picker__tabs > div { padding: 0 3px; }
-  .tl-picker__angles { gap: 6px; padding-inline: 2px 0; }
   .tl-picker strong { font-size: 14px; }
   .tl-picker__times { gap: 8px; padding-inline: 5px; }
   .tl-picker__times > div { flex-direction: column; gap: 2px; min-width: 52px; }
@@ -151,7 +194,7 @@
   .tl-picker .tl-picker__cancel { width: 32px; }
 }
 @media (max-width: 370px) {
-  .tl-picker__angles { gap: 4px; padding-left: 4px; }
+  .tl-picker__pan small { display: none; }
   .tl-picker__times { gap: 4px; padding-inline: 2px; }
   .tl-picker__tabs button { padding-inline: 4px; }
 }

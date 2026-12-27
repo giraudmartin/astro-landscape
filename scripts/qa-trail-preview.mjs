@@ -93,16 +93,19 @@ try {
       await page.screenshot({path:out+'/'+name+'-combined.png'})
       await page.locator('.moon-preview-timeline__viewport').press('Shift+ArrowLeft')
       await bar.getByText('206.67°').waitFor({timeout:5000})
+      await bar.getByRole('button',{name:/Long -320°/}).click()
+      await bar.getByText('236.67°').waitFor({timeout:5000})
       await bar.locator('.tl-picker__play').click()
       await page.waitForFunction(() => {
         const yaw = parseFloat(document.querySelector('.tl-picker__angles strong').textContent)
-        return yaw > 171 && yaw < 209
+        return yaw > 100 && yaw < 160
       })
       await bar.locator('.tl-picker__play').click()
       await bar.getByRole('button',{name:'Enregistrer'}).click()
       assert.match(await open.innerText(),/22:30 → 01:30/)
       await panel.getByRole('button', { name: /Horaires et cadrages/ }).click()
       await page.waitForFunction(() => document.querySelector('.tl-picker__angles input')?.value === '170.00')
+      assert.equal(await bar.getByRole('button',{name:/Long -320°/}).getAttribute('aria-pressed'), 'true')
       await bar.getByText('Arrivée', {exact:true}).click()
       await page.waitForFunction(() => document.querySelector('.tl-picker__angles input')?.value === '210.00')
       await track.locator('.tl-edge--start').press('ArrowRight')

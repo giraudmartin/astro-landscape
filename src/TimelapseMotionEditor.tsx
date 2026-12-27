@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useT } from './i18n'
 import { civilClockFromUtc, civilDateFromUtc, utcMsFromCivil } from './timeZone'
 import type { TimelapseSite } from './timelapseSheet'
-import { motionAtShot, TIMELAPSE_DURATION_MAX_MIN, type TimelapsePlan, type TimelapseAim, type TimelapseMotion } from './timelapse'
+import { motionAtShot, timelapsePanDeg, TIMELAPSE_DURATION_MAX_MIN, type TimelapsePlan, type TimelapseAim, type TimelapseMotion } from './timelapse'
 
 function Coordinate({ label, value, altitude, change }: {
   label: string
@@ -18,7 +18,7 @@ function Coordinate({ label, value, altitude, change }: {
   useEffect(() => setDraft(value.toFixed(2)), [value])
   return (
     <label>
-      <small>{label} (°)</small>
+      <small>{label}</small>
       <input type="number" step="0.01" min={altitude ? -85 : 0} max={altitude ? 85 : 360}
         value={draft} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
@@ -177,7 +177,6 @@ export function MotionPicker({ motion, plan, site, show, seek, finish }: {
       returnTime.current = start
       finish({ ...plan, motion: capture(), durationMin: (end - start) / minute })
     }} cancel={() => finish()}>
-    <div className="tl-picker__help">{t('viewfinder.tlapse.motionHelp')}</div>
     <div className="tl-picker__tabs" role="group" aria-label={t('viewfinder.tlapse.adjustAim')}>
       {endpoints.map(key => {
         const label = t(key === 'start' ? 'viewfinder.tlapse.start' : 'viewfinder.tlapse.end')
@@ -198,6 +197,18 @@ export function MotionPicker({ motion, plan, site, show, seek, finish }: {
         <div><small>{t('viewfinder.tlapse.az')}</small><strong>{site.yaw.toFixed(2)}°</strong></div>
         <div><small>{t('viewfinder.tlapse.alt')}</small><strong>{site.pitch.toFixed(2)}°</strong></div>
       </>}
+    </div>
+    <div className="tl-picker__pan" role="group" aria-label={t('viewfinder.tlapse.pan')}>
+      <small>{t('viewfinder.tlapse.pan')}</small>
+      {[false, true].map(longPan => {
+        const path = { ...capture(), longPan }
+        const pan = Number(timelapsePanDeg(path).toFixed(2))
+        return <button type="button" key={String(longPan)} aria-pressed={!!draft.longPan === longPan}
+          onClick={() => setDraft(path)}>
+          {t(longPan ? 'viewfinder.tlapse.longPan' : 'viewfinder.tlapse.shortPan')}
+          <span>{pan > 0 ? '+' : ''}{pan}°</span>
+        </button>
+      })}
     </div>
     <button type="button" className="tl-picker__play" title={playLabel} aria-label={playLabel}
       onClick={() => {
@@ -221,7 +232,7 @@ export function TimelapseMotionEditor({ motion, disabled, change, railScene }: {
   const [editingRail, setEditingRail] = useState(false)
   return (
     <div className="tl-motion">
-      {!motion.railCm && motion.start.yaw === motion.end.yaw && motion.start.pitch === motion.end.pitch && (
+      {!motion.railCm && !motion.longPan && motion.start.yaw === motion.end.yaw && motion.start.pitch === motion.end.pitch && (
         <p className="vf-camera-pop__hint">{t('viewfinder.tlapse.sameAim')}</p>
       )}
       <div className="tl-rail-controls">

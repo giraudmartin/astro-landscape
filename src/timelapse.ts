@@ -25,6 +25,8 @@ export type TimelapseAim = { yaw: number; pitch: number }
 export type TimelapseMotion = {
   start: TimelapseAim
   end: TimelapseAim
+  /** Take the complementary azimuth arc, including a full turn for equal bearings. */
+  longPan?: boolean
   /** Total 3D travel and signed vertical component, in centimetres. */
   railCm: number
   railRiseCm?: number
@@ -122,8 +124,10 @@ function azimuth(deg: number) {
   return wrapped < 0 ? wrapped + 360 : wrapped
 }
 
-export function timelapsePanDeg({ start, end }: TimelapseMotion) {
-  return azimuth(end.yaw - start.yaw + 180) - 180
+export function timelapsePanDeg({ start, end, longPan }: TimelapseMotion) {
+  const short = azimuth(end.yaw - start.yaw + 180) - 180
+  if (!longPan) return short
+  return short > 0 ? short - 360 : short + 360
 }
 
 function readAim(value: unknown): TimelapseAim | undefined {
@@ -163,6 +167,7 @@ export function normalizeTimelapsePlan(value: unknown): TimelapsePlan {
   const rise = Number.isFinite(rawRise) ? Math.round(rawRise) : 0
   const motion = raw && start && end ? {
     start, end,
+    ...(raw.longPan === true && { longPan: true }),
     railCm,
     railRiseCm: Math.max(-railCm, Math.min(railCm, rise)),
     railAz: Number.isFinite(raw.railAz) ? azimuth(raw.railAz) : 0,

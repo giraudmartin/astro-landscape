@@ -3,6 +3,7 @@ import {
   clampTimelapseIntervalS,
   formatTimelapseVideoSeconds,
   motionAtShot,
+  timelapsePanDeg,
   normalizeTimelapsePlan,
   SIDEREAL_DEG_PER_S,
   timelapseCameraRollFromFrameDeg,
@@ -222,6 +223,26 @@ describe('motorized head and rail', () => {
     expect(motionAtShot(motion, 4, 5)).toMatchObject({ ...motion.end, east: 2 })
     expect(motionAtShot(motion, 4, 5).north).toBeCloseTo(0)
     expect(motionAtShot(motion, 0, 1)).toMatchObject(motion.start)
+  })
+
+  it('chooses either arc without reversing the rail or elevation', () => {
+    const path = { ...motion, start: { yaw: 90, pitch: 0 }, end: { yaw: 100, pitch: 30 } }
+    const long = normalizeTimelapsePlan({ motion: { ...path, longPan: true } }).motion!
+    expect(timelapsePanDeg(path)).toBe(10)
+    expect(timelapsePanDeg(long)).toBe(-350)
+    expect(motionAtShot(path, 1, 3).yaw).toBe(95)
+    expect(motionAtShot(long, 1, 36).yaw).toBe(80)
+    expect(motionAtShot(long, 1, 3)).toMatchObject({ yaw: 275, pitch: 15, east: 1 })
+    expect(motionAtShot(long, 2, 3)).toMatchObject(path.end)
+    expect(timelapsePanDeg({ ...long, start: path.end, end: path.start })).toBe(350)
+  })
+
+  it('handles north, equal bearings and half turns on the complementary arc', () => {
+    const long = { ...motion, longPan: true }
+    expect(motionAtShot(long, 1, 3).yaw).toBe(180)
+    expect(timelapsePanDeg({ ...long, end: motion.start })).toBe(360)
+    expect(timelapsePanDeg({ ...long, end: { yaw: 170, pitch: 0 } })).toBe(180)
+    expect(timelapsePanDeg(normalizeTimelapsePlan({ motion: { ...motion, longPan: 'false' } }).motion!)).toBe(20)
   })
 
   it('interpolates signed rise without extending the physical rail', () => {

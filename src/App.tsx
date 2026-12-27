@@ -421,7 +421,6 @@ export default function App() {
   const [framingsCalendarMonth, setFramingsCalendarMonth] = useState(() =>
     civilDateFromUtc(Date.now(), null).slice(0, 7),
   )
-  const [savingFraming, setSavingFraming] = useState(false)
   const [leavePrompt, setLeavePrompt] = useState<{
     exit: boolean
     dirtyName: string | null
@@ -431,6 +430,16 @@ export default function App() {
   const [activeFramingId, setActiveFramingId] = useState<string | null>(null)
   const [framingsEditor, setFramingsEditor] =
     useState<FramingsEditorDraft | null>(null)
+  const unsavedCapture = !!framingsEditor && !framingsEditor.id
+  useEffect(() => {
+    if (!unsavedCapture) return
+    const warnBeforeReload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warnBeforeReload)
+    return () => window.removeEventListener('beforeunload', warnBeforeReload)
+  }, [unsavedCapture])
   const framingApiRef = useRef<ImmersiveFramingApi | null>(null)
   const [immersiveCanSaveFraming, setImmersiveCanSaveFraming] = useState(false)
   const [dockGroup, setDockGroup] = useState<Set<string> | null>(null)
@@ -1326,7 +1335,6 @@ export default function App() {
   }, [framingsOpen, activeCapture, framingsEditor, pendingCamera, canSaveFraming])
 
   function leaveFraming(proceed: () => void, exit = false) {
-    if (savingFraming) return
     const view = framingApiRef.current?.getEditSnapshot()
     if (activeCapture && !pendingCamera && view &&
       framingHasChanges(activeCapture, view, playheadUtcMsRef.current, getImmersiveView())) {
@@ -1341,7 +1349,7 @@ export default function App() {
   function requestSaveCurrentFraming() {
     const api = framingApiRef.current
     const view = api?.getSnapshot()
-    if (!api || !view || !spot || savingFraming) return
+    if (!api || !view || !spot) return
     const live = getImmersiveView()
     const { lat, lon } = live ?? spot
     // Read the tripod at capture time. The list filter is independent of the camera.
@@ -1364,43 +1372,50 @@ export default function App() {
       attachId: defaultSpot.id.startsWith('geo:') ? '' : defaultSpot.id,
       spotId: place.id,
       spotName: place.name,
-      thumbnail: api.captureThumb(view),
     })
   }
 
-  async function saveFramingChanges() {
+  // Persist the shot before touching WebGL or IndexedDB. A late thumbnail
+  // must never replace a newer capture, undo a rename, or revive a deleted shot.
+  const attachThumbnail = useCallback(async (shot: PersonalFraming) => {
+    const thumbId = await storeFramingThumb(await framingApiRef.current?.captureThumb(shot.view))
+    if (!thumbId) return
+    const current = framingsRef.current.find(row => row.id === shot.id)
+    if (!current || current.view !== shot.view) {
+      void deleteFramingThumb(thumbId)
+      return
+    }
+    const next = framingsRef.current.map(row => row === current ? { ...row, thumbId } : row)
+    if (!savePersonalFramings(next)) {
+      void deleteFramingThumb(thumbId)
+      return
+    }
+    framingsRef.current = next
+    setPersonalFramings(next)
+    if (current.thumbId) void deleteFramingThumb(current.thumbId)
+  }, [])
+
+  function saveFramingChanges() {
     const api = framingApiRef.current
     const view = api?.getSnapshot()
-    if (!api || !activeCapture || !view || savingFraming || pendingCamera) return
+    if (!api || !activeCapture || !view || pendingCamera) return
     const { id, name, thumbId: oldThumb } = activeCapture
     const utcMs = playheadUtcMs
     const tripod = getImmersiveView()
     if (!framingHasChanges(activeCapture, view, utcMs, tripod)) return
-    setSavingFraming(true)
-    try {
-      const thumbId = await storeFramingThumb(await api.captureThumb(view))
-      if (!commitFramings(list => list.map(row => row.id === id
-        ? updateFramingCapture({ ...row, spotId: activeCapture.spotId, spotName: activeCapture.spotName },
-          view, utcMs, thumbId ?? oldThumb, tripod)
-        : row))) {
-        if (thumbId) void deleteFramingThumb(thumbId)
-        return
-      }
-      framingApiRef.current?.lockSnapshot(view)
-      if (thumbId && oldThumb) void deleteFramingThumb(oldThumb)
-      const day = framingNightGroupDay(framingCaptureTime(utcMs, tripod?.lat ?? activeCapture.lat, tripod?.lon ?? activeCapture.lon).peakLocal)
-      setFramingsCalendarDay(day)
-      setFramingsCalendarMonth(framingMonthFromDay(day))
-      track('framing_save', { is_new: false })
-      pushToast({ message: t('framings.updated', { name }) })
-    } finally {
-      setSavingFraming(false)
-    }
+    const updated = updateFramingCapture(activeCapture, view, utcMs, oldThumb, tripod)
+    if (!commitFramings(list => list.map(row => row.id === id ? updated : row))) return
+    api.lockSnapshot(view)
+    const day = framingNightGroupDay(updated.peakLocal)
+    setFramingsCalendarDay(day)
+    setFramingsCalendarMonth(framingMonthFromDay(day))
+    track('framing_save', { is_new: false })
+    pushToast({ message: t('framings.updated', { name }) })
+    void attachThumbnail(updated)
   }
 
   const submitFramingEditor = useCallback(
-    async (draft: FramingsEditorDraft) => {
-      if (savingFraming) return
+    (draft: FramingsEditorDraft) => {
       const newSpot = draft.attachId === 'create' && draft.newSpotName
         ? createPersonalSpot({
             name: draft.newSpotName, lat: draft.lat, lon: draft.lon,
@@ -1422,17 +1437,11 @@ export default function App() {
         setFramingsEditor(null)
         return
       }
-      setSavingFraming(true)
-      const thumbId = await storeFramingThumb(await draft.thumbnail)
-      setSavingFraming(false)
       const created = createPersonalFraming({
-        ...draft, thumbId, source: 'immersive',
+        ...draft, source: 'immersive',
         ...framingAttachment(draft, linked),
       })
-      if (!commitFramings(list => upsertPersonalFraming(list, created))) {
-        if (thumbId) void deleteFramingThumb(thumbId)
-        return
-      }
+      if (!commitFramings(list => upsertPersonalFraming(list, created))) return
       if (newSpot) setPersonalSpots(list => upsertPersonalSpot(list, newSpot))
       framingApiRef.current?.lockSnapshot(created.view)
       setDockGroup(null)
@@ -1444,8 +1453,9 @@ export default function App() {
       setFramingsDisplay('list')
       setFramingsEditor(null)
       setFramingsOpen(true)
+      void attachThumbnail(created)
     },
-    [personalSpots, savingFraming, commitFramings, groundForNewSpot],
+    [personalSpots, attachThumbnail, commitFramings, groundForNewSpot],
   )
 
   const editFraming = useCallback((framing: PersonalFraming) => {
@@ -2380,9 +2390,8 @@ export default function App() {
         activeCapture={activeCapture}
         onDeselect={() => leaveFraming(() => setActiveFramingId(null))}
         changed={framingChanged}
-        saving={savingFraming}
         onUpdateCapture={saveFramingChanges}
-        canSaveCurrent={canSaveFraming && !savingFraming}
+        canSaveCurrent={canSaveFraming}
         onRequestSaveCurrent={requestSaveCurrentFraming}
         editor={framingsEditor}
         onEditorChange={setFramingsEditor}

@@ -5378,6 +5378,22 @@ html.is-rail-resizing .rail-resize-handle::after {
 
 .framings-panel__filter .moon-preview-select-trigger span { flex: 1; }
 
+.framings-panel__filter[data-field='attachId'] .moon-preview-select-option {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.framings-panel__filter[data-field='attachId'] .framings-distance {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
 .framings-panel__filter .moon-preview-select-menu {
   z-index: 40;
   top: calc(100% + 4px);

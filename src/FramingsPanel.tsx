@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { intlLocale, useLocale, useT } from './i18n'
+import { haversineKm } from './haversine'
 import { MobileRailChrome } from './MobileRailChrome'
 import { requestCoachTip } from './onboarding/coach/coachEvents'
 import { useCoachTrigger } from './onboarding/coach/useCoachTrigger'
@@ -34,7 +35,7 @@ export type FramingsEditorDraft = FramingDetails & Pick<
   | 'view'
   | 'spotId'
   | 'spotName'
-> & { id?: string; attachId?: string; newSpotName?: string; thumbnail?: Promise<Blob | null> }
+> & { id?: string; attachId?: string; newSpotName?: string }
 
 type SpotOption = { id: string; label: string }
 
@@ -69,7 +70,6 @@ type FramingsPanelProps = {
   activeCapture?: PersonalFraming
   onDeselect: () => void
   changed: boolean
-  saving: boolean
   onUpdateCapture: () => void
   canSaveCurrent: boolean
   onRequestSaveCurrent: () => void
@@ -285,7 +285,7 @@ function FramingSelect({ field, label, value, options, onChange }: {
   field: 'spot' | 'type' | 'attachId' | 'status'
   label: string
   value: string
-  options: { id: string; label: string }[]
+  options: { id: string; label: string; distance?: string }[]
   onChange: (id: string) => void
 }) {
   const [expanded, setExpanded] = useState(false)
@@ -318,6 +318,7 @@ function FramingSelect({ field, label, value, options, onChange }: {
           aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           {field === 'spot' && <PinIcon />}
           <span>{selected.label}</span>
+          {selected.distance && <span className="framings-distance">{selected.distance}</span>}
           <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
             <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5"
               strokeLinecap="round" strokeLinejoin="round" />
@@ -335,7 +336,7 @@ function FramingSelect({ field, label, value, options, onChange }: {
                     onChange(opt.id)
                     setExpanded(false)
                   }}>
-                  {opt.label}
+                  {opt.distance ? <><span>{opt.label}</span><span className="framings-distance">{opt.distance}</span></> : opt.label}
                 </button>
               </li>
             ))}
@@ -374,7 +375,6 @@ export function FramingsPanel({
   activeCapture,
   onDeselect,
   changed,
-  saving,
   onUpdateCapture,
   canSaveCurrent,
   onRequestSaveCurrent,
@@ -428,6 +428,18 @@ export function FramingsPanel({
     ...spotOptions.map(opt => ({ ...opt, count: counts.get(opt.id) ?? 0 })),
   ]
   const attachment = savedSpots.find(s => s.id === editor?.attachId)
+  const attachmentOptions = useMemo(() => {
+    if (!editor) return []
+    const km = new Intl.NumberFormat(dateLocale, { maximumFractionDigits: 1 })
+    return savedSpots.map(spot => ({
+      id: spot.id, label: spot.name,
+      distanceKm: haversineKm(editor.lat, editor.lon, spot.lat, spot.lon),
+    })).sort((a, b) => a.distanceKm - b.distanceKm)
+      .map(({ id, label, distanceKm }) => ({
+        id, label,
+        distance: distanceKm < 0.9995 ? `${Math.round(distanceKm * 1000)} m` : `${km.format(distanceKm)} km`,
+      }))
+  }, [editor, savedSpots, dateLocale])
   const seeAll = !filtering && mode === 'immersive' && filterSpotId !== 'all' && framings.length > visible.length ? (
     <button className="framings-action" type="button" onClick={() => {
       onFilterSpotIdChange('all')
@@ -572,7 +584,7 @@ export function FramingsPanel({
                   options={[
                     { id: '', label: t('framings.unlinked') },
                     { id: 'create', label: t('framings.createSpot') },
-                    ...savedSpots.map(spot => ({ id: spot.id, label: spot.name })),
+                    ...attachmentOptions,
                   ]}
                   onChange={attachId => onEditorChange({ ...editor, attachId })}
                 />
@@ -623,7 +635,7 @@ export function FramingsPanel({
                     {t('common.delete')}
                   </button>
                 ) : null}
-                <button type="submit" disabled={saving} className="control-panel__primary">
+                <button type="submit" className="control-panel__primary">
                   {t('common.save')}
                 </button>
               </div>
@@ -647,7 +659,6 @@ export function FramingsPanel({
                           <button
                             type="button"
                             className="framings-current__deselect"
-                            disabled={saving}
                             onClick={onDeselect}
                           >
                             <CompactCloseIcon size={14} />
@@ -678,7 +689,7 @@ export function FramingsPanel({
                           className="my-events-panel__add framings-current__restore"
                           title={t('framings.restore')}
                           aria-label={t('framings.restore')}
-                          disabled={saving || !changed}
+                          disabled={!changed}
                           onClick={() => onRestore(activeCapture)}
                         >
                           <RestoreIcon /> <span>{t('framings.restore')}</span>
@@ -711,7 +722,7 @@ export function FramingsPanel({
                         {activeCapture ? t('framings.saveAs') : <><SaveIcon /> {t('common.save')}</>}
                       </button>
                     </div>
-                    {!canSaveCurrent && !saving ? (
+                    {!canSaveCurrent ? (
                       <p className="framings-panel__hint">
                         {t('framings.saveHint')}
                       </p>

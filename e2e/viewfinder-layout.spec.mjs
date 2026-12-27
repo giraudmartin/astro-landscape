@@ -6,13 +6,45 @@ test.beforeEach(async ({ page, isMobile }, testInfo) => {
   await page.setViewportSize({ width: 1600, height: 800 })
   const hour = testInfo.tags.includes('@nuit') ? '00' : '12'
   await page.clock.setFixedTime(new Date(`2026-08-12T${hour}:00Z`))
-  await openPlanner(page)
+  await openPlanner(page, testInfo.tags.includes('@rail') ? {
+    'personal-spots.v1': [{ id: 'andes', name: 'Andes', lat: -22.78, lon: -67.83 }],
+  } : {})
   await page.mouse.click(800, 470, { button: 'right' })
   await page.locator('.spot-action-marker__center').click()
   await page.getByRole('button', { name: 'Vue ciel (sol plat, sans DEM)' }).click()
   await expect(page.locator('.immersive__canvas canvas')).toBeVisible()
   await expect(page.locator('.immersive__loader')).toBeHidden({ timeout: 45000 })
   await page.getByRole('button', { name: 'Afficher les courbes d’altitude' }).click()
+})
+
+test('enregistrement du timelapse motorisé sans recharger la scène', { tag: '@rail' }, async ({ page }) => {
+  const canvas = await page.locator('.immersive__canvas canvas').elementHandle()
+  await page.getByRole('button', { name: 'Réglages timelapse', exact: true }).click()
+  await page.locator('[aria-label^="Type de support"]').click()
+  await page.getByRole('option', { name: /Tête motorisée/ }).click()
+  await page.getByRole('button', { name: 'Cadrages', exact: true }).click()
+  await page.evaluate(() => {
+    const encode = HTMLCanvasElement.prototype.toBlob
+    HTMLCanvasElement.prototype.toBlob = function (...args) {
+      if (args[1] !== 'image/webp') return encode.apply(this, args)
+      window.finishThumb = () => encode.apply(this, args)
+    }
+  })
+  await page.locator('.framings-panel__save').click()
+  await page.locator('.framings-form input[name=name]').fill('Rail')
+  await page.locator('[data-field=attachId] button').click()
+  await page.getByRole('option', { name: /Andes.*km/ }).click()
+  expect(await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true)
+  await page.locator('.framings-form [type=submit]').click()
+  await expect(page.locator('.framings-form')).toBeHidden()
+  const rows = await page.evaluate(() => JSON.parse(localStorage.getItem('astro-landscape.personal-framings.v1')))
+  expect(rows[0].view.timelapse).toMatchObject({ support: 'motorized', motion: { start: {}, end: {} } })
+  expect(rows[0].spotId).toBe('andes')
+  expect(rows[0].thumbId).toBeNull()
+  await page.evaluate(() => window.finishThumb())
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('astro-landscape.personal-framings.v1'))[0].thumbId)).toBeTruthy()
+  expect(await canvas.evaluate(node => node.isConnected)).toBe(true)
 })
 
 test('les vagues de l’airglow suivent la frise dans les deux sens', { tag: '@nuit' }, async ({ page }) => {

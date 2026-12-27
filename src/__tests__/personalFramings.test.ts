@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { DEFAULT_TIMELAPSE_PLAN } from '../timelapse'
 import {emission,placement,normalizeForeground} from '../foreground'
 import { filterLibrary, framingField, initialFilters, upcomingGroups } from '../framingLibrary'
 import {
@@ -66,6 +67,27 @@ describe('framing library', () => {
     peakUtc: '2026-12-11T22:40:47.123Z', peakLocal: '2026-12-11T22:40:47',
     localDate: '2026-12-11', spotId: spot.id, spotName: 'Ancien nom',
     note: 'Repérage', source: 'migrated', thumbId: 'thumb', view,
+  })
+
+  it('reloads a motorized timelapse even without a thumbnail', () => {
+    const motion = {
+      start: { yaw: 270, pitch: 10 }, end: { yaw: 15, pitch: -5 },
+      longPan: true, railCm: 120, railRiseCm: -12, railAz: 80,
+    }
+    const saved = createPersonalFraming({
+      ...row, thumbId: null,
+      view: { ...view, frameMode: 'timelapse', timelapse: {
+        ...DEFAULT_TIMELAPSE_PLAN, support: 'motorized', motion,
+      } },
+    })
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) })
+    try {
+      expect(savePersonalFramings([saved])).toBe(true)
+      expect(loadPersonalFramings()[0].view).toMatchObject({
+        frameMode: 'timelapse', timelapse: { support: 'motorized', motion },
+      })
+    } finally { vi.unstubAllGlobals() }
   })
 
   it('reports failure when browser storage is unavailable', () => {

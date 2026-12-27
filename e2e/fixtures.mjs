@@ -59,7 +59,7 @@ export async function seedPlanner(page, data = {}) {
     'onboarding-immersive-tour-seen-v2': 1, 'onboarding-seeded-v1': 1,
     'phone-terrain-low-v1': 1,
     'settings.v1': { locale: 'fr', immersive: { terrainQualityChosen: true, terrainQuality: 'low' } },
-    'onboarding-coach-v1': { seen: ['save','framings','viewfinder','modes','quality','sky','weather','pl','spots','marker','alignment','foreground','panorama','timelapse'] },
+    'onboarding-coach-v1': { seen: ['save','framings','viewfinder','modes','quality','sky','weather','pl','spots','marker','alignment','foreground','panorama','timelapse','movement'] },
     ...data,
   })
 }

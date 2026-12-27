@@ -2,6 +2,39 @@ import { test, expect, openPlanner } from './fixtures.mjs'
 
 test.use({ trace: 'off' })
 
+test('la carte de déplacement laisse le pavé accessible et ne revient pas', async ({ page, isMobile }) => {
+  await openPlanner(page, { 'onboarding-coach-v1': { seen: ['viewfinder', 'modes', 'marker'] } })
+  await page.waitForFunction(() => !!window.__astroQaApp)
+  await page.evaluate(() => window.__astroQaApp.enterImmersive({
+    lat: 45.921, lon: 6.142, heightM: 450, bearingDeg: 180, pitchDeg: -14,
+    date: '2026-07-14', localHour: 13, flatTerrain: true,
+  }))
+  await page.waitForFunction(() => window.__astroQaImmersive?.isTerrainReady())
+  await expect(page.locator('.immersive__loader')).toBeHidden({ timeout: 45000 })
+  const toggle = page.locator('.immersive__move-toggle')
+  const speed = page.locator('.move-pad__key--speed')
+  const note = page.locator('[aria-labelledby="coach-card-title-movement"]')
+  await expect(note).toHaveCount(0)
+  if (isMobile) await toggle.tap()
+  else await page.keyboard.press('ArrowUp')
+  await expect(note).toBeInViewport({ ratio: 1 })
+  await expect(note).toContainText(isMobile ? 'Touche le bouton' : 'Appuie sur X')
+  const card = await note.boundingBox()
+  const pad = await page.locator('.move-pad').boundingBox()
+  expect(isMobile ? card.y + card.height <= pad.y : card.x + card.width <= pad.x).toBe(true)
+  if (isMobile) await speed.tap()
+  else await page.keyboard.press('x')
+  await expect(speed).toHaveText('×2')
+  await note.getByRole('button', { name: 'Compris' }).click()
+  if (isMobile) {
+    await toggle.tap()
+    await toggle.tap()
+  }
+  await speed.click()
+  await expect(speed).toHaveText('×4')
+  await expect(note).toHaveCount(0)
+})
+
 test('les cartes flottantes se ferment sans fermer leur outil et ne reviennent pas', async ({ page, isMobile }) => {
   await openPlanner(page, {
     'onboarding-coach-v1': { seen: ['viewfinder', 'modes'] },

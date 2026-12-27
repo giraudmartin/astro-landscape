@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { BuildingToggle } from './BuildingToggle'
+import { KeyboardShortcuts } from './KeyboardShortcuts'
 import {
   APP_ABOUT_LINKS,
   APP_ABOUT_PARAGRAPH_KEYS,
@@ -33,6 +34,7 @@ type SettingsSection =
   | 'quality'
   | 'about'
   | 'onboarding'
+  | 'shortcuts'
   | 'attributions'
   | 'privacy'
 
@@ -43,6 +45,7 @@ const SETTINGS_SECTIONS: readonly {
 }[] = [
   { id: 'about', labelKey: 'settings.section.about' },
   { id: 'onboarding', labelKey: 'settings.section.onboarding' },
+  { id: 'shortcuts', labelKey: 'settings.section.shortcuts' },
   { id: 'quality', labelKey: 'settings.section.quality' },
   { id: 'attributions', labelKey: 'settings.section.attributions' },
   { id: 'privacy', labelKey: 'settings.section.privacy' },
@@ -462,6 +465,8 @@ export function MapSettingsPanel({ scaleUnit, onScaleUnitChange }: {
                       </div>
                     </div>
                   ) : null}
+
+                  {section === 'shortcuts' && <KeyboardShortcuts />}
 
                   {section === 'onboarding' ? (
                     <div className="settings-panel__section">

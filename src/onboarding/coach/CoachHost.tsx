@@ -87,6 +87,9 @@ const PHONE_SHEET_ANCHOR_PX = 120
 
 /** Phone band sits above the open sheet, else above the timeline dock. */
 function phoneObstacleTop(def: CoachTipDef, anchor: CoachRect): number {
+  if (def.id === 'movement') {
+    return visibleRect(document.querySelector('.move-stack'))?.top ?? anchor.top
+  }
   if (def.panel) {
     const panel = queryTourAttr('data-tour-panel', def.panel)
     const sheet = panel?.querySelector('.mobile-rail-handle')?.parentElement

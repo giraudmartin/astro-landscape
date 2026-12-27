@@ -220,6 +220,8 @@ import {
   CLOSE_CELESTIAL_SEARCH_EVENT,
   openImmersiveScenePanel,
 } from './onboarding/immersiveTourUi'
+import { requestCoachTip } from './onboarding/coach/coachEvents'
+import { usePanelCoach } from './onboarding/coach/useCoachTrigger'
 import { dismissToast, pushToast } from './toastStore'
 import { fetchWeatherForecast } from './weatherForecast'
 import {
@@ -1751,6 +1753,7 @@ export function ImmersiveView({
 
   const movePadShown =
     movePadOptIn && movePadOpen && !movePadSuppressed && !stripOpen
+  usePanelCoach('movement', active && movePadShown && terrainUnlocked)
   useEffect(() => {
     onMovePadOpenChange?.(movePadShown)
   }, [movePadShown, onMovePadOpenChange])
@@ -5473,7 +5476,11 @@ export function ImmersiveView({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const dir = MOVE_KEYS[event.key]
-      if (!active || !dir || event.defaultPrevented) return
+      const cycleSpeed =
+        event.key.toLowerCase() === 'x' &&
+        !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+        !event.isComposing && !event.repeat
+      if (!active || (!dir && !cycleSpeed) || event.defaultPrevented) return
       if (!terrainUnlockedRef.current || stripWantedRef.current) return
       const target = event.target
       if (
@@ -5486,6 +5493,11 @@ export function ImmersiveView({
         return
       }
       event.preventDefault()
+      if (!event.repeat && (!movePadOptIn || movePadShown)) requestCoachTip('movement')
+      if (cycleSpeed) {
+        setMoveStepMult(nextMoveStepMultiplier)
+        return
+      }
       if (keyboard.current[dir]) return
       keyboard.current[dir] = true
       setKeyHeld({ ...keyboard.current })
@@ -5511,7 +5523,7 @@ export function ImmersiveView({
       window.removeEventListener('blur', clearKeys)
       clearKeys()
     }
-  }, [active])
+  }, [active, movePadOptIn, movePadShown])
 
   setStageProjection(projection)
 
@@ -6577,6 +6589,12 @@ export function ImmersiveView({
 
         <div
           className="move-pad"
+          data-tour-anchor="move-pad"
+          onPointerDown={(event) => {
+            if (terrainUnlocked && event.target instanceof Element && event.target.closest('button')) {
+              requestCoachTip('movement')
+            }
+          }}
           role="group"
           aria-label={t('immersive.move.group', {
             m: MOVE_BASE_SPEED_MPS * moveStepMult,
@@ -6621,6 +6639,7 @@ export function ImmersiveView({
                 : 'move-pad__key move-pad__key--speed'
             }
             disabled={!terrainUnlocked}
+            aria-keyshortcuts="X"
             title={t('immersive.move.stepAria', {
               m: MOVE_BASE_SPEED_MPS * moveStepMult,
               mult: moveStepMult,
@@ -6631,9 +6650,7 @@ export function ImmersiveView({
               mult: moveStepMult,
               next: nextMoveStepMultiplier(moveStepMult),
             })}
-            onClick={() =>
-              setMoveStepMult((cur) => nextMoveStepMultiplier(cur))
-            }
+            onClick={() => setMoveStepMult(nextMoveStepMultiplier)}
           >
             {t('immersive.move.stepBadge', { mult: moveStepMult })}
           </button>

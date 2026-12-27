@@ -4,7 +4,7 @@
  * marked seen and never returns (until Settings → Replay guidance).
  */
 
-export const PANEL_TIPS = ['alignment', 'foreground', 'panorama', 'timelapse'] as const
+export const PANEL_TIPS = ['alignment', 'foreground', 'panorama', 'timelapse', 'movement'] as const
 export type PanelTipId = (typeof PANEL_TIPS)[number]
 export type CoachTipId = PanelTipId
   | 'marker'
@@ -37,6 +37,7 @@ export type CoachTipDef = {
 }
 
 export const COACH_TIPS: Readonly<Record<CoachTipId, CoachTipDef>> = {
+  movement: { id: 'movement', scope: 'immersive', anchor: 'move-pad', side: 'left', gap: 14 },
   alignment: { id: 'alignment', scope: 'immersive', anchor: 'alignment', side: 'left', gap: 14 },
   foreground: { id: 'foreground', scope: 'immersive', anchor: 'foreground', side: 'left', gap: 14 },
   panorama: { id: 'panorama', scope: 'immersive', anchor: 'panorama', side: 'right', gap: 14 },

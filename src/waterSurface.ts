@@ -454,6 +454,8 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
         captureAt=width || exposureS ? -Infinity : now
         mirror.setSize(Math.ceil(size.x*scale),Math.ceil(size.y*scale))
         const cam=camera.clone()
+        // Partially compensate for upsampling without losing subpixel stars.
+        cam.userData.waterStarScale=1-.2*(1-scale)/.75
         cam.position.y=2*u.wPlane.value-camera.position.y
         cam.quaternion.set(-camera.quaternion.x,camera.quaternion.y,-camera.quaternion.z,camera.quaternion.w)
         if(reuse){

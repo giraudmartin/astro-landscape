@@ -16,15 +16,23 @@ it('uses the drawing ratio for stars and trails and a fixed ratio for photo revi
   try {
     const stars = (layers.points.material as ShaderMaterial).uniforms
     const trails = (layers.trails.material as ShaderMaterial).uniforms
-    const draw = layers.points.onBeforeRender as (renderer: WebGLRenderer) => void
+    const draw = layers.points.onBeforeRender as unknown as (
+      renderer: WebGLRenderer, scene: null, camera: { userData: { waterStarScale?: number } }
+    ) => void
+    const sky = { userData: {} }
+    const mirror = { userData: { waterStarScale: 0.8 } }
     expect(trails.uPixelRatio).toBe(stars.uPixelRatio)
     for (const ratio of [2, 1.5, 1, 1.25]) {
       const renderer = { getPixelRatio: () => ratio } as WebGLRenderer
       layers.setView(72)
-      draw(renderer)
+      draw(renderer, null, mirror)
+      expect(stars.uPixelRatio.value).toBeCloseTo(ratio * 0.8)
+      draw(renderer, null, sky)
       expect(stars.uPixelRatio.value).toBe(ratio)
       layers.setView(72, { photoCapture: true })
-      draw(renderer)
+      draw(renderer, null, mirror)
+      expect(stars.uPixelRatio.value).toBeCloseTo(1.6)
+      draw(renderer, null, sky)
       expect(stars.uPixelRatio.value).toBe(2)
     }
   } finally {
@@ -52,6 +60,26 @@ describe('starZoomBoostForFov', () => {
 })
 
 describe('starGlowMulForFov', () => {
+  it('keeps the default photo glow just below unit gain without changing zoom', () => {
+    const layers = createCelestialVectorLayers()
+    try {
+      const { uGlow, uZoomBoost } = (layers.points.material as ShaderMaterial).uniforms
+      layers.setView(72)
+      const zoom = uZoomBoost.value
+      for (const glow of [0, 0.65, 1]) {
+        layers.setStarGlow(glow)
+        expect(uGlow.value).toBeCloseTo(0.94 * glow / 0.65)
+        expect(uZoomBoost.value).toBe(zoom)
+      }
+      layers.setView(180)
+      expect(uGlow.value).toBeLessThan(1)
+      layers.setView(72, { nakedEye: true })
+      expect(uGlow.value).toBe(1)
+    } finally {
+      layers.dispose()
+    }
+  })
+
   it('leaves glow alone at default / tele FOV', () => {
     expect(starGlowMulForFov(40)).toBe(1)
     expect(starGlowMulForFov(72)).toBe(1)

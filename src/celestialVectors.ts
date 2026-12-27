@@ -276,8 +276,8 @@ export function starDisplayColorFromBv(
 }
 
 const STAR_PROFILE_GLSL = /* glsl */ `
-        float g = clamp(uGlow, 0.0, 1.0);
-        // Keep a fixed footprint as glow changes. Only the wings gain light.
+        float g = uGlow;
+        // Compute the core diameter before adding room for the halo.
         vHalo = aHalo * g;
         float diameter = min(aSize * uPixelRatio * uZoomBoost, uMaxPointSize);
         // Blend the two Météore sizes by magnitude, keeping the adjustable photo bloom.
@@ -298,16 +298,34 @@ const STAR_PROFILE_GLSL = /* glsl */ `
           vBrightness *= mix(0.19, 1.0, 1.0 - smoothstep(2.0, 7.2, aMag));
           vHalo *= compactBright;
         }
-        // Preserve the original point through 87.2°, then taper to the sampling floor.
-        float overview = smoothstep(
-          ${1 / starZoomBoostForFov(87.2)}, ${1 / starZoomBoostForFov(240)},
-          1.0 / max(uZoomBoost, 0.2)
-        );
-        float sampleFloor = (uEyeCore > 0.5 ? 5.0 : 10.5) * uPixelRatio;
-        diameter = mix(diameter, min(diameter, max(sampleFloor, diameter * 0.63)), overview);
+        // Shrink the core independently of glow as the field gets wider.
+        float invZoom = 1.0 / max(uZoomBoost, 0.2);
+        float overview = smoothstep(${1 / starZoomBoostForFov(72)}, ${1 / starZoomBoostForFov(150)}, invZoom);
+        float panorama = smoothstep(${1 / starZoomBoostForFov(120)}, ${1 / starZoomBoostForFov(240)}, invZoom);
+        float sampleFloor = (uEyeCore > 0.5 ? 4.0 : 8.0) * uPixelRatio;
+        diameter = min(diameter, max(sampleFloor, diameter * (1.0 - 0.32 * overview - 0.18 * panorama)));
 `
 
-export const STAR_POINT_SIZE_GLSL = STAR_PROFILE_GLSL + 'vDiameter = diameter; gl_PointSize = diameter;'
+// Allocate extra halo pixels only for the brightest stars. Keep the core
+// diameter independent of the glow slider, including at the point size cap.
+const STAR_SPREAD_GLSL = /* glsl */ `
+        float luminous = (1.0 - smoothstep(-1.0, 2.0, aMag)) * (1.0 - wide);
+        // Bring out constellation stars against the Milky Way. Fade this
+        // extra light and width gradually in field-angle space.
+        float detail = 1.0 - smoothstep(${1 / starZoomBoostForFov(72)}, ${1 / starZoomBoostForFov(155)}, invZoom);
+        float accent = detail * (1.0 - smoothstep(1.5, 3.6, aMag));
+        if (uEyeCore < 0.5) vHalo *= 1.0 + 1.25 * accent;
+        float wings = max(1.6 * luminous, accent * (1.45 + 1.75 * aHalo * aHalo));
+        // Leave room for the brightest halos on Retina without raising the core cap.
+        float haloLimit = uMaxPointSize + (32.0 + 40.0 * max(g - 1.0, 0.0)) * detail;
+        float spread = uEyeCore > 0.5 ? 1.0 : min(1.0 + wings * g, haloLimit / diameter);
+`
+const STAR_SPRITE_GLSL = STAR_SPREAD_GLSL + /* glsl */ `
+        vDiameter = diameter;
+        vSpread = spread;
+        gl_PointSize = diameter * spread;
+`
+export const STAR_POINT_SIZE_GLSL = STAR_PROFILE_GLSL + STAR_SPRITE_GLSL
 
 const STAR_ENERGY_GLSL = /* glsl */ `
         // Long soft fade — never a hard disc rim.
@@ -317,7 +335,7 @@ const STAR_ENERGY_GLSL = /* glsl */ `
         float shape = 115.0;
         float filterGain = 1.0 / (1.0 + shape * (2.0 / 3.0) / (diameter * diameter));
         float peak = 1.0 - exp(-1.6 * vBrightness * uOpacity * uSkyComp);
-        float coreE = peak * filterGain * exp(-r2 * shape * filterGain);
+        float coreE = peak * filterGain * exp(-r2 * spread * spread * shape * filterGain);
         float bloomGain = (0.55 + 0.45 * vBrightness) * uOpacity
           * mix(0.9, 1.1, clamp(uSkyComp - 1.0, 0.0, 1.0));
         float mid = exp(-r2 * 26.0) * vHalo * 0.29 * bloomGain;
@@ -328,6 +346,7 @@ const STAR_ENERGY_GLSL = /* glsl */ `
 
 export const STAR_FRAGMENT_GLSL = /* glsl */ `
         float diameter = vDiameter;
+        float spread = vSpread;
         if (vBrightness <= 0.0) discard;
         vec2 p = gl_PointCoord * 2.0 - 1.0;
         float r2 = dot(p, p);
@@ -413,6 +432,10 @@ export function starPointGeometry(
   return geometry
 }
 
+function starPixelRatio(renderer: THREE.WebGLRenderer, camera: THREE.Camera, photo: boolean) {
+  return (photo ? 2 : renderer.getPixelRatio()) * (camera?.userData.waterStarScale ?? 1)
+}
+
 function createHygStarPoints(
   catalog: readonly PointStar[],
   radius: number,
@@ -481,7 +504,7 @@ function createHygStarPoints(
       varying float vPointWeight;
       varying vec3 vColor;
       varying float vBrightness;
-      varying float vHalo, vDiameter;
+      varying float vHalo, vDiameter, vSpread;
       void main() {
         float reveal = starReveal(mat3(modelMatrix) * position, aMag, uMagLimit);
         float transmission = 1.0;
@@ -519,8 +542,7 @@ function createHygStarPoints(
         // Wide sprite only for bloom room (PSF stays soft & dim in the fringe).
         ${STAR_PROFILE_GLSL}
         ${PHOTO_PROFILE_GLSL}
-        vDiameter = diameter;
-        gl_PointSize = diameter;
+        ${STAR_SPRITE_GLSL}
         if (uEclipseSky > 0.0) vHalo *= reveal;
         else if (uEyeCore < 0.5) vHalo *= transmission;
         vHalo *= twilightGain(aMag);
@@ -540,7 +562,7 @@ function createHygStarPoints(
       varying float vPointWeight;
       varying vec3 vColor;
       varying float vBrightness;
-      varying float vHalo, vDiameter;
+      varying float vHalo, vDiameter, vSpread;
       void main() {
         #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
           gl_FragDepth = vIsPerspective == 0.0 ? gl_FragCoord.z : log2(vFragDepth) * logDepthBufFC * 0.5;
@@ -561,8 +583,8 @@ function createHygStarPoints(
   })
 
   const points = new THREE.Points(geometry, material)
-  points.onBeforeRender = renderer => {
-    material.uniforms.uPixelRatio.value = material.uniforms.uPhotoCapture.value ? 2 : renderer.getPixelRatio()
+  points.onBeforeRender = (renderer, _scene, camera) => {
+    material.uniforms.uPixelRatio.value = starPixelRatio(renderer, camera, material.uniforms.uPhotoCapture.value)
   }
   points.name = 'hygCelestialStars'
   points.frustumCulled = false
@@ -673,8 +695,8 @@ function createHygStarTrails(
       uniform float uMagLimit;
       varying vec3 vColor;
       varying float vBrightness;
-      float sampleEnergy(vec2 offset, float diameter, float vBrightness, float vHalo) {
-        float r2 = 4.0 * dot(offset, offset) / (diameter * diameter);
+      float sampleEnergy(vec2 offset, float diameter, float spread, float vBrightness, float vHalo) {
+        float r2 = 4.0 * dot(offset, offset) / (diameter * diameter * spread * spread);
         ${STAR_ENERGY_GLSL}
         return energy;
       }
@@ -698,24 +720,25 @@ function createHygStarTrails(
         ${STAR_PROFILE_GLSL}
         vHalo *= transmission * twilightGain(aMag);
         ${PHOTO_PROFILE_GLSL}
+        ${STAR_SPREAD_GLSL}
         vec4 center = stelProject(apparentSkyPosition(modelViewMatrix * vec4(position, 1.0)));
         vec2 pixel = uViewport.xy + (0.5 + 0.5 * center.xy / center.w) * uViewport.zw;
         vec2 d = abs(fract(pixel) - 0.5);
-        float peak = sampleEnergy(d, diameter, vBrightness, vHalo);
+        float peak = sampleEnergy(d, diameter, spread, vBrightness, vHalo);
         float flux = peak
-          + sampleEnergy(vec2(1.0-d.x, d.y), diameter, vBrightness, vHalo)
-          + sampleEnergy(vec2(d.x, 1.0-d.y), diameter, vBrightness, vHalo)
-          + sampleEnergy(1.0-d, diameter, vBrightness, vHalo);
+          + sampleEnergy(vec2(1.0-d.x, d.y), diameter, spread, vBrightness, vHalo)
+          + sampleEnergy(vec2(d.x, 1.0-d.y), diameter, spread, vBrightness, vHalo)
+          + sampleEnergy(1.0-d, diameter, spread, vBrightness, vHalo);
         // Once the sprite spans more than the four central samples, integrate
         // concentric rings, with finer spacing near the sharp core.
         if (diameter > 6.0) {
           float integral = 0.0;
-          float radius = diameter * 0.5;
+          float radius = diameter * spread * 0.5;
           float inner = 0.0;
           for (int i = 1; i <= 12; ++i) {
             float t = float(i) / 12.0;
             float outer = radius * t * t;
-            float energy = sampleEnergy(vec2(0.5*(inner+outer), 0.0), diameter, vBrightness, vHalo);
+            float energy = sampleEnergy(vec2(0.5*(inner+outer), 0.0), diameter, spread, vBrightness, vHalo);
             integral += energy * 3.14159265 * (outer*outer - inner*inner);
             inner = outer;
           }
@@ -774,8 +797,8 @@ function createHygStarTrails(
 
   const lines = new THREE.LineSegments(geometry, material)
   lines.name = 'hygCelestialStarTrails'
-  lines.onBeforeRender = renderer => {
-    material.uniforms.uPixelRatio.value = material.uniforms.uPhotoCapture.value ? 2 : renderer.getPixelRatio()
+  lines.onBeforeRender = (renderer, _scene, camera) => {
+    material.uniforms.uPixelRatio.value = starPixelRatio(renderer, camera, material.uniforms.uPhotoCapture.value)
     renderer.getCurrentViewport(material.uniforms.uViewport.value)
   }
   lines.frustumCulled = false
@@ -898,7 +921,7 @@ export function createCelestialVectorLayers(
     const glowScale = starGlowMulForFov(viewFovDeg)
     starMat.uniforms.uGlow.value = starGlow * (starMat.uniforms.uEyeCore.value
       ? Math.max(0.8, glowScale)
-      : glowScale)
+      : 0.94 * glowScale / STAR_GLOW_DEFAULT)
   }
 
   const syncTrailVisibility = () => {
@@ -939,8 +962,7 @@ export function createCelestialVectorLayers(
       applyStarOpacity()
     },
     setStarGlow: (glow) => {
-      // Soft cap — slider max is already 1; never allow the old ugly 2× discs.
-      starGlow = Math.min(1, clampStarGlow(glow))
+      starGlow = clampStarGlow(glow)
       applyStarOpacity()
     },
     setSkyComp: (comp) => {

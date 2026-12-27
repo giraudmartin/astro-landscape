@@ -11,6 +11,30 @@ function at(latitude: number, longitude: number, utc: string) {
 }
 
 describe('solar eclipse lighting', () => {
+  it('moves the umbra from southwest to northeast across Dallas', () => {
+    const cone = (time: string) => sampleMoonSkyAt({
+      latitude: 32.78, longitude: -96.8, elevationMeters: 0,
+      utcMs: Date.parse('2024-04-08T' + time + 'Z'),
+    }).umbra!
+    const before = cone('18:39:50')
+    const middle = cone('18:42:37')
+    const after = cone('18:45:20')
+    expect(before.offsetKm.x).toBeLessThan(0)
+    expect(before.offsetKm.z).toBeGreaterThan(0)
+    expect(after.offsetKm.x).toBeGreaterThan(0)
+    expect(after.offsetKm.z).toBeLessThan(0)
+    expect(middle.offsetKm.length()).toBeLessThan(middle.radiusKm)
+    for (const c of [before, after]) {
+      expect(c.offsetKm.length()).toBeGreaterThan(c.radiusKm)
+      expect(c.offsetKm.dot(c.axis)).toBeCloseTo(0)
+    }
+    expect(cone('22:00:00')).toBeUndefined()
+    expect(sampleMoonSkyAt({
+      latitude: 35.08, longitude: -106.65, elevationMeters: 0,
+      utcMs: Date.parse('2023-10-14T16:36:54Z'),
+    }).umbra).toBeUndefined()
+  })
+
   it('handles contact, concentric discs and a partial overlap', () => {
     expect(visibleSolarFraction(2, 1)).toBe(1)
     expect(visibleSolarFraction(0, 1)).toBe(0)

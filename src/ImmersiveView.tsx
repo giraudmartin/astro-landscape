@@ -2357,6 +2357,7 @@ export function ImmersiveView({
 
       updateAstroSkyDome(sky, {
         solarLight: light,
+        umbra: moon.umbra,
         nakedEye: skyTogglesRef.current.nakedEye,
         moonDirection: cloudMoonDirection,
         moonStrength: cloudMoonStrength,

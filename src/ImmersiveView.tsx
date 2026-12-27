@@ -6026,7 +6026,6 @@ export function ImmersiveView({
             }
             aria-pressed={showMilkyWay}
             aria-busy={milkyStatus === 'loading'}
-            data-sky-status={milkyStatus}
             title={milkyStatus === 'ready' ? t('immersive.layer.milkyWay') :
               milkyStatus === 'loading' ? t('immersive.layer.milkyLoading') : t('immersive.layer.milkyMissing')}
             aria-label={t('immersive.layer.milkyWay')}

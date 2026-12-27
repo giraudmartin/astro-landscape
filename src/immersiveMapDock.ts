@@ -5,6 +5,7 @@
  * immersive bridge; never touches the Three.js render loop.
  */
 
+import {pixelsPerMeter,setForegroundMap} from './foregroundMap'
 import {
   Marker,
   type GeoJSONSource,
@@ -170,7 +171,6 @@ const FREE_ZONE_VARS = [
   '--map-dock-free-bottom',
   '--map-dock-free-left',
 ] as const
-const EARTH_CIRCUMFERENCE_M = 40_075_016.686
 const M_PER_DEG_LAT = 111_320
 
 type PaintProp = Parameters<MapLibreMap['setPaintProperty']>[1]
@@ -303,7 +303,7 @@ function chromeRects(): DOMRect[] {
 }
 
 function metersPerPixel(lat: number, zoom: number): number {
-  return (EARTH_CIRCUMFERENCE_M * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom)
+  return 1/pixelsPerMeter(lat,zoom)
 }
 
 /** Flat-earth offset, accurate to well under a pixel at dock scales. */
@@ -1769,6 +1769,7 @@ export function attachImmersiveMapDock(
     setVisibility(LIGHT_POLLUTION_LAYER_ID, 'none')
     ensureOverlayLayers()
     drawOverlays(true)
+    setForegroundMap(map)
     revealWhenIdle()
   }
 
@@ -1778,6 +1779,7 @@ export function attachImmersiveMapDock(
       return
     }
     active = false
+    setForegroundMap(null)
     waitingIdle = false
     cancelReveal?.()
     cancelReveal = null

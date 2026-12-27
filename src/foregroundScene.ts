@@ -12,6 +12,7 @@ import {attachStelProjector} from './stelProjector'
 import {landscapeOffset,pickLandscape,type GroundPoint} from './landscapeTarget'
 import {loadTent,tentFabric} from './tents'
 import {loadLocal,releaseModel as release} from './glbImport'
+import {capturePlan} from './foregroundPlan'
 import {emission,isLocal,isTent,illuminated,type ModelId,type Placement} from './foreground'
 import type {ForegroundStore} from './foregroundStore'
 import {updateTerrainFocus, type FocusPass} from './terrainFocus'
@@ -78,6 +79,11 @@ export function createForegroundScene(store:ForegroundStore,scene:T.Scene,render
     try{
       const root=await getAsset(model)
       if(disposed||!store.read().items.some(x=>x.model===model)){releaseAsset(model,root);return}
+      const size=model==='human'?[.5,1.75,.34]:isTree(model)?treeSize(model):new T.Box3().setFromObject(root,true).getSize(new T.Vector3()).toArray()
+      if(isLocal(model)&&size[0]>0&&size[2]>0){
+        try{store.plans.set(model,capturePlan(renderer,root,size))}
+        catch(error){console.warn('Map preview unavailable',error)}
+      }
       root.traverse(o=>{
         if(!(o instanceof T.Mesh))return
         o.frustumCulled=false
@@ -87,7 +93,6 @@ export function createForegroundScene(store:ForegroundStore,scene:T.Scene,render
         }
       })
       assets.set(model,root)
-      const size=model==='human'?[.5,1.75,.34]:isTree(model)?treeSize(model):new T.Box3().setFromObject(root,true).getSize(new T.Vector3()).toArray()
       store.update({sizes:{...store.read().sizes,[model]:size}})
     }catch{
       if(!disposed){
@@ -145,7 +150,7 @@ export function createForegroundScene(store:ForegroundStore,scene:T.Scene,render
       if(!items.some(x=>x.id===id&&x.model===entry.model))remove(id,entry)
     }
     for(const [key,asset] of assets){
-      if(!items.some(x=>x.model===key)){releaseAsset(key,asset);assets.delete(key)}
+      if(!items.some(x=>x.model===key)){releaseAsset(key,asset);assets.delete(key);store.plans.delete(key)}
     }
     for(const key of failed)if(!items.some(x=>x.model===key))failed.delete(key)
     lighting.begin(terrain,items.length>0&&!!ground,sun)

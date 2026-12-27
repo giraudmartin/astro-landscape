@@ -33,6 +33,7 @@ export type ModelId = BuiltInId | LocalId
 export function isLocal(id:string):id is LocalId {
   return /^local:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id)
 }
+export function minLiftM(model:ModelId){return isLocal(model)?-30:-5}
 export const illuminated = new Set<ModelId>(['bivouac','ringstind','eolienne'])
 export function isTent(id:ModelId){return id==='bivouac'||id==='ringstind'}
 export type Placement = {
@@ -65,7 +66,7 @@ export function normalizeForeground(value:unknown):Placement[] {
     result.push({id:item.id,model:item.model,
       ...(item.model==='human'?{human:humanSettings(item.human)}:{}),
       ...(isTent(item.model)&&typeof item.fabric==='string'&&/^#[a-f0-9]{6}$/i.test(item.fabric)?{fabric:item.fabric}:{}),lat:item.lat,lon:item.lon,
-      yaw:clamp(item.yaw,-180,180,0),scale:item.model==='human'?clamp(item.scale,1/1.75,2.4/1.75,1):clamp(item.scale,.2,3,1),lift:clamp(item.lift,-5,10,0),
+      yaw:clamp(item.yaw,-180,180,0),scale:item.model==='human'?clamp(item.scale,1/1.75,2.4/1.75,1):clamp(item.scale,.2,3,1),lift:clamp(item.lift,minLiftM(item.model),10,0),
       light:item.light==='off'||item.light==='on'?item.light:'auto',
       power:clamp(item.power,0,200,100),kelvin:clamp(item.kelvin,1800,9000,2800)})
     if(result.length>=24)break

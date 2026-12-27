@@ -6,10 +6,12 @@ import {useLocale} from './i18n'
 import {ChevronLeftIcon,CompactCloseIcon,ShareLinkIcon} from './psIcons'
 import {sockets} from './humans/poses.json'
 import namibSizes from './namib/sizes.json'
-import {humanPoses,type Human,modelGroups,isLocal,isTent,illuminated,type BuiltInId,type ModelId,type Placement} from './foreground'
+import {humanPoses,type Human,modelGroups,isLocal,isTent,illuminated,minLiftM,type BuiltInId,type ModelId,type Placement} from './foreground'
 import {listModels,deleteModel,type LocalModel} from './localModels'
 import type {ForegroundStore} from './foregroundStore'
 import './foreground.css'
+import {ForegroundMapObject} from './ForegroundMapObject'
+import {focusPlacement,getForegroundMap,subscribeForegroundMap} from './foregroundMap'
 const ModelImport=lazy(()=>import('./ModelImport'))
 
 const thumbs=import.meta.glob<string>('../prototypes/objets/thumbs/{rondane,ringstind,banc,panneau,croix,eolienne,sapin,arbre-mort,cactus,cairn,namib0[1-6]}.webp',{query:'?url',import:'default',eager:true})
@@ -120,6 +122,7 @@ export function ForegroundTools({store,phone,onPolar,share,onOpen,disabled}:{
 }){
   const {t,locale}=useLocale()
   const {panel,items,selected,pending,sizes,error}=useSyncExternalStore(store.subscribe,store.read)
+  const map=useSyncExternalStore(subscribeForegroundMap,getForegroundMap)
   const [models,setModels]=useState<LocalModel[]>([])
   const [unavailable,setUnavailable]=useState(false)
   const personal=(id:ModelId)=>models.find(m=>m.id===id)
@@ -168,6 +171,7 @@ export function ForegroundTools({store,phone,onPolar,share,onOpen,disabled}:{
     function outside(e:PointerEvent){
       if(!(e.target instanceof Element)||e.target.closest('.coach-card')||sheet.current?.contains(e.target)||trigger.current?.contains(e.target))return
       if(!panel&&e.target.closest('.immersive__canvas'))return
+      if(item&&!panel&&!pending&&e.target.closest('.map-host.is-docked,.immersive__map-dock-btn'))return
       close()
     }
     function key(e:KeyboardEvent){
@@ -226,6 +230,11 @@ export function ForegroundTools({store,phone,onPolar,share,onOpen,disabled}:{
   const overlay=(node:React.ReactNode)=>phone&&(panel==='library'||panel==='import'||item)&&!pending
     ?createPortal(node,document.body):node
   return <>
+    {map&&createPortal(<div className="fg-map-layer" inert={!!panel||!!pending}>
+      {items.map(i=>isLocal(i.model)&&sizes[i.model]?
+        <ForegroundMapObject key={i.id} map={map} item={i} size={sizes[i.model]!}
+          store={store} selected={i.id===selected} title={titleOf(i.model)}/>:null)}
+    </div>,map.getContainer())}
     <button ref={trigger} type="button" className={'celestial-dock__toggle fg-toggle'+(open?' is-active':'')}
       aria-label={title} aria-expanded={open} title={title} onClick={()=>{
         if(open)return close()
@@ -279,7 +288,10 @@ export function ForegroundTools({store,phone,onPolar,share,onOpen,disabled}:{
           </div>{dismiss}
         </header>
         <div className="fg-controls" key={item.id}>
-        <small className="fg-drag"><EditIcon name="move"/>{t('objects.drag')}</small>
+        {map&&size&&isLocal(item.model)?
+          <button type="button" className="fg-focus-map" onClick={()=>focusPlacement(map,item,size)}>
+            <EditIcon name="move"/>{t('objects.focusMap')}
+          </button>:<small className="fg-drag"><EditIcon name="move"/>{t('objects.drag')}</small>}
         {h&&<div className="fg-poses" role="group" aria-label={t('objects.pose')}>
           {humanPoses.map(pose=><button key={pose} aria-pressed={h.pose===pose} onClick={()=>editHuman({pose})}>
             <img src={portrait(pose)} alt=""/>{t(`objects.${pose}`)}
@@ -292,7 +304,7 @@ export function ForegroundTools({store,phone,onPolar,share,onOpen,disabled}:{
           <div className="fg-row">{(['feet','seat'] as const).map(anchor=>
             <button key={anchor} aria-pressed={h.anchor===anchor} onClick={()=>editHuman({anchor})}>{t(`objects.${anchor}`)}</button>)}</div>
         </div>}
-        {slider('lift',-500,1000,1,' cm')}
+        {slider('lift',minLiftM(item.model)*100,1000,1,' cm')}
         {h&&<>
           <div className="fg-fabric">
             <span>{t('objects.bodyColor')}</span>

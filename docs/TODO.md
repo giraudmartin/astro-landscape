@@ -4,6 +4,10 @@
 
 ## À faire
 
+### Mini-carte
+
+- [ ] Étendre l’affichage des GLB importés sur la mini-carte aux objets du catalogue et aux personnages.
+
 ### Paysage
 
 - [ ] Mesurer sur téléphone physique l’impact de la correction automatique du paysage sur la fluidité.

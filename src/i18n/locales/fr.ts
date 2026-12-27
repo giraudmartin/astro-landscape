@@ -51,6 +51,7 @@ export const fr = {
     placed:'Dans la scène',height:'Hauteur',nature:'Nature',
     namib:'Arbres du Namib',landmarks:'Bivouac et repères',
     title:'Objets 3D', more:'Plus d’outils', place:'Touchez le sol', ground:'Visez le terrain à moins de 3 km',
+    focusMap:'Centrer sur la mini-carte',
     drag:'Faites glisser l’objet pour le déplacer.', failed:'Chargement du modèle impossible.',
     limit:'Limite atteinte. Retirez un objet pour en ajouter un autre.',
     yaw:'Rotation',scale:'Échelle',lift:'Hauteur',power:'Intensité',kelvin:'Température',

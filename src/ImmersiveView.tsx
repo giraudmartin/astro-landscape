@@ -6289,16 +6289,26 @@ export function ImmersiveView({
             />
           ) : null}
         </div>
-        <ForegroundTools store={foreground} phone={isPhone} share={onShareView}
-          grouped={isPhone || size.w <= 1060}
-          disabled={!active || timelapsePreviewActive || !!singlePhoto}
-          onOpen={() => {
-            onFramingsOpenChange?.(false)
-            openImmersiveScenePanel(null)
-            setCelestialSearchOpen(false)
-            setTargetMinimized(true)
-            setMovePadOpen(false)
-          }} />
+        {toolbarExtras}
+        {onFramingsOpenChange ? (
+          <button
+            type="button"
+            className={
+              framingsOpen
+                ? 'immersive__framings-btn is-active'
+                : 'immersive__framings-btn'
+            }
+            aria-expanded={framingsOpen}
+            aria-controls="framings-rail"
+            title={t('immersive.framings')}
+            aria-label={t('immersive.framings')}
+            onClick={() => onFramingsOpenChange(!framingsOpen)}
+          >
+            <span className="immersive__framings-btn__glyph" aria-hidden="true">
+              <FramingsFocusIcon size={18} beacon />
+            </span>
+          </button>
+        ) : null}
         {movePadOptIn && !movePadSuppressed && !stripOpen ? (
           <button
             type="button"
@@ -6410,26 +6420,16 @@ export function ImmersiveView({
             />
           </div>
         )}
-        {toolbarExtras}
-        {onFramingsOpenChange ? (
-          <button
-            type="button"
-            className={
-              framingsOpen
-                ? 'immersive__framings-btn is-active'
-                : 'immersive__framings-btn'
-            }
-            aria-expanded={framingsOpen}
-            aria-controls="framings-rail"
-            title={t('immersive.framings')}
-            aria-label={t('immersive.framings')}
-            onClick={() => onFramingsOpenChange(!framingsOpen)}
-          >
-            <span className="immersive__framings-btn__glyph" aria-hidden="true">
-              <FramingsFocusIcon size={18} beacon />
-            </span>
-          </button>
-        ) : null}
+        <ForegroundTools store={foreground} phone={isPhone} share={onShareView}
+          grouped={isPhone || size.w <= 1060}
+          disabled={!active || timelapsePreviewActive || !!singlePhoto}
+          onOpen={() => {
+            onFramingsOpenChange?.(false)
+            openImmersiveScenePanel(null)
+            setCelestialSearchOpen(false)
+            setTargetMinimized(true)
+            setMovePadOpen(false)
+          }} />
         <button
           type="button"
           className="immersive__exit"

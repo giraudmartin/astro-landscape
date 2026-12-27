@@ -399,11 +399,6 @@ export function ImmersiveMapDockChrome({
         </div>
       ) : null}
       <div className={`map-dock-toolbar map-dock-toolbar--${layout}`}>
-        <button type="button" className={`map-dock-toolbar__btn spot-toggle${alignmentMode ? ' map-dock-toolbar__btn--active' : ''}`}
-          aria-label={t('alignment.title')} title={t('alignment.title')} aria-pressed={!!alignmentMode}
-          onClick={() => onAlignmentChange(alignmentMode === 'spot' ? 'collapsed' : 'spot')}>
-          <AlignmentIcon />
-        </button>
         <button
           type="button"
           className="map-dock-toolbar__btn"
@@ -452,6 +447,16 @@ export function ImmersiveMapDockChrome({
             <path d="m4 12 8 4.5 8-4.5" />
             <path d="m4 16.5 8 4.5 8-4.5" />
           </svg>
+        </button>
+        <button
+          type="button"
+          className={`map-dock-toolbar__btn spot-toggle${alignmentMode ? ' map-dock-toolbar__btn--active' : ''}`}
+          aria-label={t('alignment.title')}
+          title={t('alignment.title')}
+          aria-pressed={!!alignmentMode}
+          onClick={() => onAlignmentChange(alignmentMode === 'spot' ? 'collapsed' : 'spot')}
+        >
+          <AlignmentIcon />
         </button>
         <button
           type="button"

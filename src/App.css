@@ -2128,8 +2128,7 @@ html.operate-phone-landscape.map-dock-half
 html.operate-phone-landscape .map-dock-toolbar--half {
   top: max(10px, env(safe-area-inset-top, 0px));
   right: auto;
-  left: calc(var(--map-dock-left) - 10px);
-  transform: translateX(-100%);
+  width: calc(var(--map-dock-left) - 20px);
 }
 
 html.operate-phone-landscape.map-dock-half .map-dock-info {
@@ -2329,26 +2328,37 @@ html.is-rail-resizing .map-dock-separator::before {
 }
 
 .map-dock-toolbar {
+  --dock-tool-gap: 6px;
   position: fixed;
   /* Above immersive chrome (z 5) so shrink/close stay clickable on the map. */
   z-index: 8;
   top: var(--vf-chrome-top, 12px);
-  left: calc(var(--map-dock-left, 40vw) - 8px);
-  transform: translateX(-100%);
+  left: 8px;
+  width: calc(var(--map-dock-left, 40vw) - 16px);
   display: flex;
-  gap: 6px;
-  pointer-events: auto;
+  gap: var(--dock-tool-gap);
+  pointer-events: none;
+}
+
+.map-dock-toolbar__btn.spot-toggle {
+  margin-left: var(--dock-tool-gap);
 }
 
 .map-dock-toolbar--half {
   top: max(10px, env(safe-area-inset-top, 0px));
-  left: auto;
+  left: 10px;
   right: calc(var(--map-rail-width, 0px) + 10px);
-  transform: none;
+  width: auto;
+}
+
+/* Keep the four map tools together even when resize is unavailable. */
+.map-dock-toolbar__btn:nth-child(5) {
+  margin-left: auto;
 }
 
 /* Same glass chrome as immersive top-bar toggles (search / exit / …). */
 .map-dock-toolbar__btn {
+  pointer-events: auto;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;

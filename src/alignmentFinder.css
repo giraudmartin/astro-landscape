@@ -234,10 +234,12 @@ dialog.alignment.is-previewing::backdrop { background: transparent; backdrop-fil
   .alignment select { font-size: 12px; }
 }
 
-.map-dock-toolbar--large:has(.spot-toggle) { gap: min(6px, calc((var(--map-dock-left) - 6 * var(--vf-chrome-control-h) - 16px) / 5)); }
+.map-dock-toolbar--large:has(.spot-toggle) {
+  --dock-tool-gap: clamp(0px, (var(--map-dock-left) - 6 * var(--vf-chrome-control-h) - 16px) / 6, 6px);
+}
 html.operate-phone-landscape .map-dock-toolbar--half:has(.spot-toggle) {
-  --vf-chrome-control-h: clamp(36px, calc((var(--map-dock-left) - 40px) / 5), 44px);
-  gap: 5px;
+  --vf-chrome-control-h: clamp(36px, calc((var(--map-dock-left) - 45px) / 5), 44px);
+  --dock-tool-gap: 5px;
 }
 .alignment .my-events-rail__header { align-items: center; gap: 8px; }
 .alignment .my-events-rail__title { flex: 1; margin: 0; }

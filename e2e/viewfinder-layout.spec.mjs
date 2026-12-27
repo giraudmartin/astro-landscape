@@ -15,6 +15,16 @@ test.beforeEach(async ({ page, isMobile }, testInfo) => {
   await page.getByRole('button', { name: 'Afficher les courbes d’altitude' }).click()
 })
 
+test('les vagues de l’airglow suivent la frise dans les deux sens', { tag: '@nuit' }, async ({ page }) => {
+  const timeline = page.locator('.moon-preview-timeline__viewport')
+  const phase = () => page.evaluate(() => window.__astroQaImmersive.getPerf().snapshot().airglowTimeSec)
+  const start = await phase()
+  await timeline.press('Shift+ArrowRight')
+  await expect.poll(async () => Math.abs(await phase() - start - 900)).toBeLessThan(30)
+  await timeline.press('Shift+ArrowLeft')
+  await expect.poll(async () => Math.abs(await phase() - start)).toBeLessThan(30)
+})
+
 test('six semaines visibles et réduction temporaire de la frise', async ({ page }) => {
   const dock = page.locator('.moon-timeline-dock')
   const pill = page.locator('.moon-timeline-dock__collapsed-pill')

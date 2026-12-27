@@ -17,6 +17,7 @@ export const QA_HOOKS_ENABLED =
 export type QaPerfSnapshot = {
   /** Frames actually rendered since the scene mounted. */
   renders: number
+  airglowTimeSec: number
   /** Ticks skipped by the volume-pass fence guard. */
   fenceSkips: number
   /** Why the last frame scheduled another one ('' once the loop slept). */

@@ -3989,6 +3989,7 @@ export function ImmersiveView({
       qaPerfRef.current = {
         snapshot: () => ({
           renders: qaRenders,
+          airglowTimeSec: sky.material.uniforms.uAirglowTime.value,
           fenceSkips: qaFenceSkips,
           keepAwake: qaKeepAwake,
           regionPreload: regionPreload
@@ -4221,6 +4222,7 @@ export function ImmersiveView({
     let exposureS = 0
     let shotOffsetS = 0
     let sequenceClock: number | undefined
+    let airglowOriginUtc = skyUtcMs
     let cloudTimeSec = 0
     const cloudFrame = (weather: ReturnType<typeof weatherAt>) =>
       weather.enabled && weatherWantsVolumePass(weather)
@@ -4483,9 +4485,6 @@ export function ImmersiveView({
       shotOffsetS = sequenceExposure.current.offset
       if (!timelapsePreviewLookLockedRef.current) sequenceClock = undefined
       else sequenceClock ??= performance.now()
-      const skyPhaseSec = (lock?.now ?? sequenceClock ?? performance.now()) * 0.001 + shotOffsetS
-      sky.material.uniforms.uAirglowExposure.value = exposureS
-      sky.material.uniforms.uAirglowTime.value = skyPhaseSec
       // A pan changes orientation only. Leave its frames to the renderer.
       const adapt =
         (QA_HOOKS_ENABLED && qaAdaptOff) || stripWantedRef.current
@@ -4507,6 +4506,14 @@ export function ImmersiveView({
         ? stripSessionRef.current?.captureTime(requestedSkyUtc) ?? requestedSkyUtc
         : requestedSkyUtc)
       if (captureUtc !== latestSkyUtc) applySky(captureUtc)
+      // Capture UTC already includes the timelapse shot offset. Freeze only
+      // the real-time drift during playback and photo review.
+      // Rebase distant calendar jumps to keep shader float precision.
+      if (Math.abs(captureUtc - airglowOriginUtc) > 7 * 86_400_000) airglowOriginUtc = captureUtc
+      const skyPhaseSec = ((lock?.now ?? sequenceClock ?? performance.now()) +
+        (captureUtc - airglowOriginUtc)) * 0.001
+      sky.material.uniforms.uAirglowExposure.value = exposureS
+      sky.material.uniforms.uAirglowTime.value = skyPhaseSec
       // Decide the active passes after applying the time of this frame.
       sky.mesh.visible = diag.showSky
       sky.lightPollutionMesh.visible = diag.showSky

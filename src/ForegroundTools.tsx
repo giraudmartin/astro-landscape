@@ -235,7 +235,10 @@ export function ForegroundTools({store,phone,grouped,share,onOpen,disabled}:{
         else library()
       }}>
       {grouped?<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-        {[4,10,16].map(y=><circle key={y} cx="10" cy={y} r="1.6"/>)}</svg>:<Cube size={16} strokeWidth={1.6}/>}
+        <g transform="translate(2 2) scale(0.8)">
+          {[4,10,16].map(y=><circle key={y} cx="10" cy={y} r="1.6"/>)}
+        </g>
+      </svg>:<Cube size={16} strokeWidth={1.6}/>}
     </button>
     {open&&overlay(<div ref={sheet} data-tour-anchor={browsing ? "foreground" : undefined} className={'fg-sheet '+(phone?'phone ':'')+(panel??(pending?'placing':'editing'))}
       role="group" aria-label={t('objects.title')}>

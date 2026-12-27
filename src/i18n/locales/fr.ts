@@ -185,7 +185,7 @@ export const fr = {
       quality: 'Qualité',
       attributions: 'Attributions',
       privacy: 'Confidentialité',
-      language: 'Langue',
+      language: 'Langue et unités',
     },
     bugReport: 'Signaler un bug',
     quality: {
@@ -199,6 +199,9 @@ export const fr = {
       cacheCleared: 'Cache du relief vidé. Le prochain chargement retélécharge le terrain.',
     },
     language: {
+      scale: 'Échelle de la carte agrandie',
+      metric: 'Kilomètres (km)',
+      imperial: 'Miles (mi)',
       label: 'Langue de l’interface',
       fr: 'Français',
       en: 'English',

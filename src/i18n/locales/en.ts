@@ -183,7 +183,7 @@ export const en = {
       quality: 'Quality',
       attributions: 'Attributions',
       privacy: 'Privacy',
-      language: 'Language',
+      language: 'Language and units',
     },
     bugReport: 'Report a bug',
     quality: {
@@ -197,6 +197,9 @@ export const en = {
       cacheCleared: 'Terrain cache cleared. The next load downloads the terrain again.',
     },
     language: {
+      scale: 'Expanded map scale',
+      metric: 'Kilometers (km)',
+      imperial: 'Miles (mi)',
       label: 'Interface language',
       fr: 'Français',
       en: 'English',

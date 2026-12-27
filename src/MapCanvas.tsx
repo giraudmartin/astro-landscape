@@ -65,6 +65,7 @@ import {
 } from './lightPollution/plMapOverlay'
 import { AppBrandMark } from './AppBrandMark'
 import { MapControlsStack } from './MapControlsStack'
+import { loadAppSettings, patchAppSettings } from './appSettings'
 import { MapSettingsPanel } from './MapSettingsPanel'
 import { OnboardingIntroHost } from './onboarding'
 import { requestCoachTip } from './onboarding/coach/coachEvents'
@@ -1599,6 +1600,18 @@ export function MapCanvas({
     }
   }, [personalSpotPicking])
 
+  const [scaleUnit, setScaleUnit] = useState(() => loadAppSettings().map.scaleUnit)
+  const showScale = docked === 'large' || docked === 'half'
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !showScale) return
+    const scale = new maplibregl.ScaleControl({ unit: scaleUnit, maxWidth: 120 })
+    map.addControl(scale, 'bottom-right')
+    return () => {
+      if (map.hasControl(scale)) map.removeControl(scale)
+    }
+  }, [showScale, scaleUnit])
+
   const isDocked = docked != null
   useEffect(() => {
     const map = mapRef.current
@@ -1868,7 +1881,13 @@ export function MapCanvas({
         onFramingsOpenChange={onFramingsOpenChange}
       />
       )}
-      <MapSettingsPanel />
+      <MapSettingsPanel
+        scaleUnit={scaleUnit}
+        onScaleUnitChange={(unit) => {
+          setScaleUnit(unit)
+          patchAppSettings({ map: { scaleUnit: unit } })
+        }}
+      />
       <OnboardingIntroHost skipAutoOpen={skipOnboardingIntro} />
       {isDocked ? null : <AppBrandMark />}
     </div>

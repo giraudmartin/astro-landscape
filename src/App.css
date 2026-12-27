@@ -295,6 +295,43 @@ html.is-rail-resizing .my-events-rail {
   outline-offset: 3px;
 }
 
+.map-host.is-docked .maplibregl-ctrl-scale {
+  /* MapLibre sets the bar width inline. Reserve the label and gap in padding
+     so they never shorten the measured distance. */
+  box-sizing: content-box;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: 0 10px 12px 0;
+  padding: 8px 13px 8px calc(23px + 5ch);
+  border: 1px solid var(--ui-stroke);
+  border-radius: 999px;
+  background: var(--vf-chrome-bg);
+  box-shadow: var(--vf-chrome-inset);
+  backdrop-filter: var(--vf-chrome-blur);
+  -webkit-backdrop-filter: var(--vf-chrome-blur);
+  color: var(--ui-text);
+  font: 650 12px/14px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.map-host.is-docked .maplibregl-ctrl-scale::after {
+  content: '';
+  flex: 0 0 calc(100% - 2px);
+  box-sizing: content-box;
+  margin-inline: -1px;
+  border-inline: 2px solid currentColor;
+  border-radius: 1px;
+  height: 8px;
+  color: var(--ui-accent);
+  background:
+    linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 2px 6px no-repeat;
+}
+
 /* Flat dock: cover from the first `is-docked` paint until JS marks ready.
    Do not wait for `is-dock-loading` — that class arrives one tick later and
    used to flash the globe / starfield on reload. */
@@ -14121,6 +14158,24 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   font-size: 0.8rem;
   font-weight: 650;
   color: #f5f5f7;
+}
+
+.settings-panel__scale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 12px 0 0;
+  padding: 8px 0 0;
+  border: 0;
+  font-size: 0.82rem;
+  accent-color: #69efbb;
+}
+
+.settings-panel__scale label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
 }
 
 .settings-panel__lang-wrap {

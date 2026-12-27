@@ -185,6 +185,7 @@ export type ImmersiveSettings = {
 }
 
 export type MapSettings = {
+  scaleUnit: 'metric' | 'imperial'
   threeDimensional: boolean
   basemapMode: BasemapMode
   /** Coloured Bortle heatmap overlay (independent of basemap). */
@@ -210,6 +211,7 @@ export type AppSettings = {
 }
 
 export const DEFAULT_MAP_SETTINGS: MapSettings = {
+  scaleUnit: 'metric',
   threeDimensional: true,
   basemapMode: 'satellite',
   plHeatmapEnabled: false,
@@ -379,6 +381,7 @@ function normalizeMap(value: unknown): MapSettings {
       row.threeDimensional,
       DEFAULT_MAP_SETTINGS.threeDimensional,
     ),
+    scaleUnit: row.scaleUnit === 'imperial' ? 'imperial' : DEFAULT_MAP_SETTINGS.scaleUnit,
     basemapMode,
     plHeatmapEnabled,
     plHeatmapOpacity: normalizePlHeatmapOpacity(row.plHeatmapOpacity),

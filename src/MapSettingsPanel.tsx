@@ -10,7 +10,7 @@ import {
 import { track } from './analytics/umami'
 import { APP_ATTRIBUTIONS } from './attributions'
 import { APP_COPYRIGHT, APP_NAME, APP_VERSION } from './appMeta'
-import { loadAppSettings, patchAppSettings } from './appSettings'
+import { loadAppSettings, patchAppSettings, type MapSettings } from './appSettings'
 import { BugReportCard } from './BugReportCard'
 import { LOCALES, useLocale } from './i18n'
 import { openOnboardingIntro, replayMapGuidance } from './onboarding'
@@ -166,7 +166,10 @@ function CreditChevron() {
 /** Min gap (px) between right-rail stack bottom and settings FABs before hide. */
 const SETTINGS_STACK_CLEARANCE_PX = 8
 
-export function MapSettingsPanel() {
+export function MapSettingsPanel({ scaleUnit, onScaleUnitChange }: {
+  scaleUnit: MapSettings['scaleUnit']
+  onScaleUnitChange: (unit: MapSettings['scaleUnit']) => void
+}) {
   const { locale, setLocale, t } = useLocale()
   const isPhone = useMatchMedia(OPERATE_PHONE_MQ)
   const [open, setOpen] = useState(false)
@@ -731,6 +734,22 @@ export function MapSettingsPanel() {
                           </ul>
                         ) : null}
                       </div>
+                      <fieldset className="settings-panel__scale">
+                        <legend className="settings-panel__lang-label">
+                          {t('settings.language.scale')}
+                        </legend>
+                        {(['metric', 'imperial'] as const).map(unit => (
+                          <label key={unit}>
+                            <input
+                              type="radio"
+                              name="scale-unit"
+                              checked={scaleUnit === unit}
+                              onChange={() => onScaleUnitChange(unit)}
+                            />
+                            {t(`settings.language.${unit}`)}
+                          </label>
+                        ))}
+                      </fieldset>
                       <p className="settings-panel__hint">
                         {t('settings.language.hint')}
                       </p>

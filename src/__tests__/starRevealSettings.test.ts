@@ -85,8 +85,11 @@ describe('starGlowMulForFov', () => {
     expect(starGlowMulForFov(72)).toBe(1)
   })
 
-  it('pulls bloom down only when heavily dezoomed', () => {
-    expect(starGlowMulForFov(160)).toBeLessThan(0.55)
+  it('holds glow through 120° and rejoins the panorama curve at 205°', () => {
+    expect(starGlowMulForFov(120)).toBe(1)
+    expect(starGlowMulForFov(130)).toBeGreaterThan(0.98)
+    expect(starGlowMulForFov(162.5)).toBeCloseTo((1 + 72 / 162.5) / 2)
+    expect(starGlowMulForFov(205)).toBeCloseTo(72 / 205)
     expect(starGlowMulForFov(270)).toBeCloseTo(0.3, 5)
   })
 })

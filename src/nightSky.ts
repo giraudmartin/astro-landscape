@@ -540,7 +540,9 @@ export function createNightSky(opts?: {
       }
       vectorLayers.setOpacity(layerOpacity)
       vectorLayers.setStarBrightness(starBrightness * lpStarMul)
-      vectorLayers.setStarGlow(starGlow * (0.55 + 0.45 * lpStarMul))
+      // Show pinpoints first. Eclipse visibility follows its own sky model.
+      const twilightGlow = eclipseSky > 0 ? 1 : THREE.MathUtils.smoothstep(-sunAltitudeDeg, 7, 15)
+      vectorLayers.setStarGlow(starGlow * (0.55 + 0.45 * lpStarMul) * twilightGlow)
       // Punch through Rayleigh without depending on night-crush hacks.
       // Urban wash: less skyComp so stars don't look like deep-sky pinpricks.
       vectorLayers.setSkyComp((1.6 + atmoAmt * 0.5) * (0.65 + 0.35 * lpStarMul))

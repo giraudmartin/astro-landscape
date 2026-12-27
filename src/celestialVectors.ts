@@ -109,19 +109,18 @@ export function starZoomBoostForFov(fovYDeg: number): number {
   )
 }
 
-/**
- * Soft-halo strength vs stage FOV. Default / tele untouched; only heavy
- * dezoom pulls bloom down so pinpricks stay, milky orbs shrink.
- */
+const GLOW_FADE_START = 120
+const GLOW_FADE_END = 205
+
+/** Delay halo attenuation independently of the core's zoom curve. */
 export function starGlowMulForFov(fovYDeg: number): number {
   const fov = THREE.MathUtils.clamp(
     Number.isFinite(fovYDeg) ? fovYDeg : 40,
     8,
     270,
   )
-  if (fov <= STAR_ZOOM_WIDE_FOV_DEG) return 1
-  // 72→1, 144→0.5, 240→0.3 (floor).
-  return THREE.MathUtils.clamp(STAR_ZOOM_WIDE_FOV_DEG / fov, 0.3, 1)
+  const fade = THREE.MathUtils.smoothstep(fov, GLOW_FADE_START, GLOW_FADE_END)
+  return THREE.MathUtils.lerp(1, Math.max(0.3, STAR_ZOOM_WIDE_FOV_DEG / fov), fade)
 }
 
 // Shared by the stars, their trails and the Milky Way. Evaluate per vertex
@@ -312,9 +311,9 @@ const STAR_SPREAD_GLSL = /* glsl */ `
         float luminous = (1.0 - smoothstep(-1.0, 2.0, aMag)) * (1.0 - wide);
         // Bring out constellation stars against the Milky Way. Fade this
         // extra light and width gradually in field-angle space.
-        float detail = 1.0 - smoothstep(${1 / starZoomBoostForFov(72)}, ${1 / starZoomBoostForFov(155)}, invZoom);
+        float detail = 1.0 - smoothstep(${1 / starZoomBoostForFov(GLOW_FADE_START)}, ${1 / starZoomBoostForFov(GLOW_FADE_END)}, invZoom);
         float accent = detail * (1.0 - smoothstep(1.5, 3.6, aMag));
-        if (uEyeCore < 0.5) vHalo *= 1.0 + 1.25 * accent;
+        if (uEyeCore < 0.5) vHalo *= 1.0 + 0.95 * accent;
         float wings = max(1.6 * luminous, accent * (1.45 + 1.75 * aHalo * aHalo));
         // Leave room for the brightest halos on Retina without raising the core cap.
         float haloLimit = uMaxPointSize + (32.0 + 40.0 * max(g - 1.0, 0.0)) * detail;

@@ -394,7 +394,8 @@ export function DayTimeline({
   // Unbounded scrub — same as Photo Sightline: cross midnight into any day.
   const setUtcMs = (utcMs: number) => {
     if (!Number.isFinite(utcMs)) return
-    onPlayheadChange(utcMs)
+    const seek = range?.scrub ?? onPlayheadChange
+    seek(utcMs)
   }
 
   scrubRef.current = { pxPerMs, setUtcMs }
@@ -836,7 +837,7 @@ export function DayTimeline({
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation()
-                  onPlayheadChange(mark.utcMs)
+                  setUtcMs(mark.utcMs)
                   onHorizonEventClick?.(mark.kind)
                 }}
               >
@@ -854,7 +855,7 @@ export function DayTimeline({
         ) : null}
       </div>
       {range && <TimelineRangeTrack range={range} windowStart={windowStart} span={span} place={place}
-        onPreview={setUtcMs} onDragCenter={setDragCenter} />}
+        onPreview={onPlayheadChange} onDragCenter={setDragCenter} />}
       {advanced ? (
         <ul className="moon-preview-timeline__legend" aria-label={t('timeline.curvesAria')}>
           <li>

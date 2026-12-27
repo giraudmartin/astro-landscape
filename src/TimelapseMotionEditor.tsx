@@ -1,11 +1,12 @@
 import type { RailScene } from './railScene'
 import { RailEditor, signedCm } from './RailEditor'
 import { TimelapsePicker } from './TimelapsePicker'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { usePublishRange } from './TimelineRangeContext'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useT } from './i18n'
-import { civilClockFromUtc } from './timeZone'
+import { civilClockFromUtc, civilDateFromUtc, utcMsFromCivil } from './timeZone'
 import type { TimelapseSite } from './timelapseSheet'
-import { motionAtShot, timelapseShotCount, type TimelapsePlan, type TimelapseAim, type TimelapseMotion } from './timelapse'
+import { motionAtShot, TIMELAPSE_DURATION_MAX_MIN, type TimelapsePlan, type TimelapseAim, type TimelapseMotion } from './timelapse'
 
 function Coordinate({ label, value, altitude, change }: {
   label: string
@@ -13,11 +14,11 @@ function Coordinate({ label, value, altitude, change }: {
   altitude?: boolean
   change: (value: number) => void
 }) {
-  const [draft, setDraft] = useState(String(value))
-  useEffect(() => setDraft(String(value)), [value])
+  const [draft, setDraft] = useState(value.toFixed(2))
+  useEffect(() => setDraft(value.toFixed(2)), [value])
   return (
     <label>
-      {label} (°)
+      <small>{label} (°)</small>
       <input type="number" step="0.01" min={altitude ? -85 : 0} max={altitude ? 85 : 360}
         value={draft} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
@@ -26,8 +27,8 @@ function Coordinate({ label, value, altitude, change }: {
           const next = !Number.isFinite(n) ? value : altitude
             ? Math.max(-85, Math.min(85, n)) : ((n % 360) + 360) % 360
           const rounded = Number(next.toFixed(2)) % 360
-          setDraft(String(rounded))
-          change(rounded)
+          setDraft(rounded.toFixed(2))
+          if (rounded !== Number(value.toFixed(2))) change(rounded)
         }} />
     </label>
   )
@@ -37,39 +38,110 @@ function Coordinate({ label, value, altitude, change }: {
 type Endpoint = 'start' | 'end'
 export type MotionView = (aim: TimelapseAim, east: number, north: number, up: number) => void
 const endpoints = ['start', 'end'] as const
-const angles = (aim: TimelapseAim) => aim.yaw.toFixed(2) + '° / ' + aim.pitch.toFixed(2) + '°'
+const minute = 60_000
 
-export function MotionPicker({ initial, motion, plan, site, show, seek, finish }: {
-  initial: Endpoint
+function EndpointTime({ label, clock, change }: {
+  label: string
+  clock: string
+  change: (hour: number, minute: number) => void
+}) {
+  const [value, setValue] = useState(clock)
+  useEffect(() => setValue(clock), [clock])
+  return <input type="time" aria-label={label} value={value}
+    onChange={event => setValue(event.target.value)}
+    onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
+    onBlur={() => {
+      if (!value || value === clock) { setValue(clock); return }
+      const [hour, minute] = value.split(':').map(Number)
+      change(hour!, minute!)
+    }} />
+}
+
+export function MotionPicker({ motion, plan, site, show, seek, finish }: {
   motion: TimelapseMotion
   plan: TimelapsePlan
   site: TimelapseSite
   show: MotionView
   seek?: (utc: number) => void
-  finish: (motion?: TimelapseMotion) => void
+  finish: (next?: TimelapsePlan) => void
 }) {
   const t = useT()
-  const [active, setActive] = useState(initial)
+  const [active, setActive] = useState<Endpoint>('start')
   const [draft, setDraft] = useState(motion)
-  // Freeze the session origin while the live playhead and camera move.
-  const [session] = useState(() => {
-    const count = timelapseShotCount(plan.durationMin, plan.intervalS)
-    const end = site.utcMs + (count - 1) * plan.intervalS * 1000
-    return {
-      start: site.utcMs, end,
-      move(key: Endpoint, path: TimelapseMotion) {
-        const { east, north, up } = motionAtShot(path, key === 'start' ? 0 : 1, 2)
-        show(path[key], east, north, up)
-        seek?.(key === 'start' ? site.utcMs : end)
-      },
-      restore() {
-        show(site, 0, 0, 0)
-        seek?.(site.utcMs)
-      },
-    }
+  const publish = usePublishRange()
+  const [session] = useState(() => ({ site, show, seek }))
+  const returnTime = useRef(site.utcMs)
+  const [times, setTimes] = useState(() => {
+    const start = Math.floor(site.utcMs / minute) * minute
+    return { start, end: start + plan.durationMin * minute }
   })
-  useLayoutEffect(() => session.restore, [session])
-  useLayoutEffect(() => session.move(active, draft), [session, active, draft])
+  const { start, end } = times
+  const [preview, setPreview] = useState<number | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const minMinutes = Math.max(1, Math.ceil(plan.poseS / 60))
+  const { yaw, pitch } = site
+  // Only an endpoint can record a camera change. Scrubbing never writes a frame.
+  const capture = useCallback(() => {
+    if (preview !== null) return draft
+    return { ...draft, [active]: {
+      yaw: Number(yaw.toFixed(2)) % 360,
+      pitch: Math.max(-85, Math.min(85, Number(pitch.toFixed(2)))),
+    } }
+  }, [active, draft, preview, yaw, pitch])
+
+  const select = useCallback((key: Endpoint) => {
+    setPlaying(false)
+    setDraft(capture())
+    setPreview(null)
+    setActive(key)
+  }, [capture])
+
+  useLayoutEffect(() => () => {
+    session.show(session.site, 0, 0, 0)
+    session.seek?.(returnTime.current)
+    publish(null)
+  }, [session, publish])
+
+  useLayoutEffect(() => {
+    const utc = preview ?? times[active]
+    const pose = motionAtShot(draft, (utc - start) / (end - start), 2)
+    session.show(pose, pose.east, pose.north, pose.up)
+    session.seek?.(utc)
+  }, [session, active, draft, preview, times, start, end])
+
+  useLayoutEffect(() => {
+    const move = (start: number, end: number, key: Endpoint) => {
+      select(key)
+      setTimes({ start, end })
+    }
+    publish({
+      start, end, minMinutes, initialMinutes: plan.durationMin, move,
+      setTime(utc) {
+        const time = Math.floor(utc / minute) * minute
+        const min = minMinutes * minute
+        const max = TIMELAPSE_DURATION_MAX_MIN * minute
+        if (active === 'start') move(Math.max(end - max, Math.min(time, end - min)), end, active)
+        else move(start, Math.max(start + min, Math.min(time, start + max)), active)
+      },
+      scrub(utc) {
+        setPlaying(false)
+        setDraft(capture())
+        setPreview(Math.max(start, Math.min(utc, end)))
+      },
+    })
+  }, [publish, start, end, minMinutes, plan.durationMin, select, active, capture])
+
+  useEffect(() => {
+    if (!playing) return
+    const origin = performance.now()
+    const timer = window.setInterval(() => {
+      const fraction = Math.min(1, (performance.now() - origin) / 5000)
+      setPreview(start + Math.round((end - start) * fraction))
+      if (fraction === 1) setPlaying(false)
+    }, 50)
+    return () => window.clearInterval(timer)
+  }, [playing, start, end])
+
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); finish() }
@@ -77,33 +149,71 @@ export function MotionPicker({ initial, motion, plan, site, show, seek, finish }
     window.addEventListener('keydown', escape, true)
     return () => window.removeEventListener('keydown', escape, true)
   }, [finish])
-  function capture() {
-    const yaw = Number(site.yaw.toFixed(2)) % 360
-    const pitch = Math.max(-85, Math.min(85, Number(site.pitch.toFixed(2))))
-    return { ...draft, [active]: { yaw, pitch } }
+  function editClock(key: Endpoint, hour: number, minutes: number) {
+    // Anchor the edited clock to the other endpoint, including overnight ranges.
+    const other = key === 'start' ? end : start
+    const date = civilDateFromUtc(other, site)
+    const at = (offset: number) => utcMsFromCivil(date, hour + offset, minutes, 0, site)
+    const sameDay = at(0)
+    const min = minMinutes * minute
+    const max = TIMELAPSE_DURATION_MAX_MIN * minute
+    select(key)
+    if (key === 'start') {
+      const time = sameDay >= end ? at(-24) : sameDay
+      setTimes({ start: Math.max(end - max, Math.min(time, end - min)), end })
+    } else {
+      const time = sameDay <= start ? at(24) : sameDay
+      setTimes({ start, end: Math.max(start + min, Math.min(time, start + max)) })
+    }
   }
+
+  function adjustAim(patch: Partial<TimelapseAim>) {
+    setDraft({ ...draft, [active]: { yaw, pitch, ...patch } })
+  }
+
+  const playLabel = t(playing ? 'immersive.tlapse.pause' : 'viewfinder.tlapse.preview')
   return <TimelapsePicker mode="aim" action={t('common.save')}
-    confirm={() => finish(capture())} cancel={() => finish()}>
+    confirm={() => {
+      returnTime.current = start
+      finish({ ...plan, motion: capture(), durationMin: (end - start) / minute })
+    }} cancel={() => finish()}>
+    <div className="tl-picker__help">{t('viewfinder.tlapse.motionHelp')}</div>
     <div className="tl-picker__tabs" role="group" aria-label={t('viewfinder.tlapse.adjustAim')}>
-      {endpoints.map(key => <button type="button" key={key}
-        aria-pressed={key === active} onClick={() => {
-          if (key !== active) { setDraft(capture()); setActive(key) }
-        }}>
-        <span>{t(key === 'start' ? 'viewfinder.tlapse.start' : 'viewfinder.tlapse.end')}</span>
-        <strong>{civilClockFromUtc(session[key], site).slice(0, 5)}</strong>
-      </button>)}
+      {endpoints.map(key => {
+        const label = t(key === 'start' ? 'viewfinder.tlapse.start' : 'viewfinder.tlapse.end')
+        const selected = preview === null && key === active
+        return <div key={key} data-active={selected}>
+          <button type="button" aria-pressed={selected} onClick={() => select(key)}>{label}</button>
+          <EndpointTime label={label} clock={civilClockFromUtc(times[key], site).slice(0, 5)}
+            change={(hour, minutes) => editClock(key, hour, minutes)} />
+          {key === 'end' && civilDateFromUtc(start, site) !== civilDateFromUtc(end, site) && <sup>+1</sup>}
+        </div>
+      })}
     </div>
     <div className="tl-picker__angles">
-      <div><small>{t('viewfinder.tlapse.az')}</small><strong>{site.yaw.toFixed(2)}°</strong></div>
-      <div><small>{t('viewfinder.tlapse.alt')}</small><strong>{site.pitch.toFixed(2)}°</strong></div>
+      {preview === null ? <>
+        <Coordinate label={t('viewfinder.tlapse.az')} value={yaw} change={yaw => adjustAim({ yaw })} />
+        <Coordinate label={t('viewfinder.tlapse.alt')} altitude value={pitch} change={pitch => adjustAim({ pitch })} />
+      </> : <>
+        <div><small>{t('viewfinder.tlapse.az')}</small><strong>{site.yaw.toFixed(2)}°</strong></div>
+        <div><small>{t('viewfinder.tlapse.alt')}</small><strong>{site.pitch.toFixed(2)}°</strong></div>
+      </>}
     </div>
+    <button type="button" className="tl-picker__play" title={playLabel} aria-label={playLabel}
+      onClick={() => {
+        if (!playing) { setDraft(capture()); setPreview(start) }
+        setPlaying(!playing)
+      }}>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <path d={playing ? 'M3 2h4v12H3zM9 2h4v12H9z' : 'M3 1l11 7-11 7z'} />
+      </svg>
+    </button>
   </TimelapsePicker>
 }
 
-export function TimelapseMotionEditor({ motion, pick, disabled, change, railScene }: {
+export function TimelapseMotionEditor({ motion, disabled, change, railScene }: {
   railScene: RailScene
   motion: TimelapseMotion
-  pick: (key: Endpoint) => void
   disabled?: boolean
   change: (motion: TimelapseMotion) => void
 }) {
@@ -111,26 +221,6 @@ export function TimelapseMotionEditor({ motion, pick, disabled, change, railScen
   const [editingRail, setEditingRail] = useState(false)
   return (
     <div className="tl-motion">
-      {endpoints.map(key => (
-        <button type="button" key={key} className="tl-range-open tl-aim" disabled={disabled}
-          onClick={() => pick(key)}>
-          <strong>{t(key === 'start' ? 'viewfinder.tlapse.start' : 'viewfinder.tlapse.end')}</strong>
-          <span>{angles(motion[key])}</span>
-          {t('viewfinder.tlapse.frameAim')} ↗
-        </button>
-      ))}
-      <details>
-        <summary>{t('viewfinder.tlapse.angles')}</summary>
-        {endpoints.map(key => <fieldset key={key}>
-          <legend>{t(key === 'start' ? 'viewfinder.tlapse.start' : 'viewfinder.tlapse.end')}</legend>
-          <div className="tl-motion__row">
-            <Coordinate label={t('viewfinder.tlapse.az')} value={motion[key].yaw}
-              change={yaw => change({ ...motion, [key]: { ...motion[key], yaw } })} />
-            <Coordinate label={t('viewfinder.tlapse.alt')} altitude value={motion[key].pitch}
-              change={pitch => change({ ...motion, [key]: { ...motion[key], pitch } })} />
-          </div>
-        </fieldset>)}
-      </details>
       {!motion.railCm && motion.start.yaw === motion.end.yaw && motion.start.pitch === motion.end.pitch && (
         <p className="vf-camera-pop__hint">{t('viewfinder.tlapse.sameAim')}</p>
       )}

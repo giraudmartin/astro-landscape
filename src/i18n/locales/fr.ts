@@ -1281,6 +1281,8 @@ export const fr = {
     },
     tlapse: {
       title: 'Timelapse',
+      chooseMotion: 'Horaires et cadrages',
+      motionHelp: 'Choisis Départ ou Arrivée, puis règle l’heure et le cadrage.',
       chooseRange: 'Choisir sur la frise horaire',
       adjustEnd: 'Ajuster la fin', applyRange: 'Valider',
       setStart: 'Fixer le début',

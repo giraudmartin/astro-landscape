@@ -1272,6 +1272,8 @@ export const en = {
     },
     tlapse: {
       title: 'Timelapse',
+      chooseMotion: 'Timing and framing',
+      motionHelp: 'Select Start or End, then set the time and framing.',
       chooseRange: 'Choose on timeline',
       adjustEnd: 'Adjust end', applyRange: 'Apply',
       setStart: 'Set start',

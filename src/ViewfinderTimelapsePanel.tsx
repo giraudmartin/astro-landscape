@@ -39,7 +39,6 @@ type ViewfinderTimelapsePanelProps = {
   previewPlaying?: boolean
   selectedCelestial: CelestialObject | null
   railScene: RailScene
-  pickAim: (key: 'start' | 'end') => void
   range?: { label: string, pick: () => void }
   site: TimelapseSite
   camera: TimelapseCamera
@@ -221,7 +220,6 @@ export function ViewfinderTimelapsePanel({
   selectedCelestial,
   site,
   railScene,
-  pickAim,
   range,
   camera,
   cropFactor = 1,
@@ -330,7 +328,7 @@ export function ViewfinderTimelapsePanel({
       </header>
 
       {range && <button type="button" className="tl-range-open" disabled={busy} onClick={range.pick}>
-        <span>{t('viewfinder.tlapse.chooseRange')}</span>
+        <span>{t(motor ? 'viewfinder.tlapse.chooseMotion' : 'viewfinder.tlapse.chooseRange')}</span>
         <strong>{range.label}</strong>
       </button>}
 
@@ -388,7 +386,7 @@ export function ViewfinderTimelapsePanel({
         <MountSelect id={`${panelId}-support`} disabled={busy} value={plan.support}
           onChange={support => patch({ support })} />
         {motor && plan.motion && (
-          <TimelapseMotionEditor railScene={railScene} motion={plan.motion} pick={pickAim} disabled={busy} change={motion => patch({ motion })} />
+          <TimelapseMotionEditor railScene={railScene} motion={plan.motion} disabled={busy} change={motion => patch({ motion })} />
         )}
         <p className="vf-camera-pop__hint">
           {motor ? t('viewfinder.tlapse.motorHint', { gap: intervalS - poseS }) : eqHint}

@@ -28,8 +28,8 @@ export function TimelineRangeTrack({ range, windowStart, span, place, onPreview,
     const max = first ? end - minMinutes * minute : start + TIMELAPSE_DURATION_MAX_MIN * minute
     const move = (value: number) => {
       const next = Math.max(min, Math.min(max, value))
-      if (first) range.move(next, end)
-      else range.move(start, next)
+      if (first) range.move(next, end, edge)
+      else range.move(start, next, edge)
       onPreview(next)
     }
     const label = t(first ? 'viewfinder.tlapse.setStart' : 'viewfinder.tlapse.adjustEnd')

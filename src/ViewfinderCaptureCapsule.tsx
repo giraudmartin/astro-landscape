@@ -120,7 +120,6 @@ export function ViewfinderCaptureCapsule({
   compact = false,
 }: ViewfinderCaptureCapsuleProps) {
   const t = useT()
-  const [editingAim, setEditingAim] = useState<'start' | 'end' | null>(null)
   const [rangeOrigin, setRangeOrigin] = useState<number | null>(null)
   const [settingsPanel, setSettingsPanel] = useState<SettingsPanel>(null)
   /** Phone: collapsed LED+focal pill → expanded desktop-like capture bar. */
@@ -286,12 +285,12 @@ export function ViewfinderCaptureCapsule({
       if (compact) setBarExpanded(true)
     }
 
-  if (editingAim && timelapse.motion) {
-    return <MotionPicker initial={editingAim} motion={timelapse.motion} plan={timelapse}
+  if (rangeOrigin !== null && timelapse.support === 'motorized' && timelapse.motion) {
+    return <MotionPicker motion={timelapse.motion} plan={timelapse}
       site={timelapseSite} show={onMotionView} seek={onSeekTime}
-      finish={motion => {
-        if (motion) onTimelapseChange({ ...timelapse, motion })
-        setEditingAim(null)
+      finish={next => {
+        if (next) onTimelapseChange(next)
+        setRangeOrigin(null)
       }} />
   }
 
@@ -518,7 +517,6 @@ export function ViewfinderCaptureCapsule({
         plan={timelapse}
         onChange={onTimelapseChange}
         railScene={railScene}
-        pickAim={setEditingAim}
         onStartPreview={onStartTimelapsePreview}
         previewPlaying={timelapsePreviewPlaying}
         selectedCelestial={selectedCelestial}

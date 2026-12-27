@@ -5,7 +5,9 @@ export type TimelineRange = {
   end: number
   initialMinutes: number
   minMinutes: number
-  move: (start: number, end: number) => void
+  scrub?: (utc: number) => void
+  setTime?: (utc: number) => void
+  move: (start: number, end: number, edge: 'start' | 'end') => void
 }
 
 const Range = createContext<TimelineRange | null>(null)

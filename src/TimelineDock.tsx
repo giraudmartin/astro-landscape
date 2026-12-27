@@ -307,7 +307,8 @@ export function TimelineDock({
     const parts = nextClock.split(':').map(Number)
     if (parts.length < 2 || parts.some((n) => !Number.isFinite(n))) return
     const [h, m, s = 0] = parts
-    onPlayheadChange(utcMsFromCivil(date, h!, m!, s!, civil))
+    const apply = range?.setTime ?? onPlayheadChange
+    apply(utcMsFromCivil(date, h!, m!, s!, civil))
   }
 
   const onHorizon = (kind: HorizonKind) => {

@@ -9,15 +9,20 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function setup(mobile = false) {
+function setup(mobile = false, useCaps = false, failCap = false) {
   const pending: (() => void)[] = []
-  vi.spyOn(EXRLoader.prototype, 'load').mockImplementation((_url, done) => {
+  const caps = { uMwCap: {value: null as THREE.Texture | null}, uMwPole: {value: 0} }
+  vi.spyOn(EXRLoader.prototype, 'load').mockImplementation((url, done, _progress, fail) => {
     const texture = new THREE.DataTexture()
-    pending.push(() => done?.(texture, {}))
+    pending.push(() => {
+      if (failCap && /north(-mobile)?\.exr/.test(url)) fail?.(new Error('unavailable'))
+      else done?.(texture, {})
+    })
     return texture
   })
   const links = new Map<THREE.Material, SkyTileNeighbors>()
   const layer = createNasaSkyTileLayer({
+    polarCaps: useCaps ? caps : undefined,
     configureMaterial: (material, neighbors) => links.set(material, neighbors),
     layer: 'milkyway', manifest, mobile, radius: 100, renderOrder: 20,
     blending: THREE.NormalBlending,
@@ -33,7 +38,7 @@ function setup(mobile = false) {
   // Identical angular tessellation means refinement preserves triangle count.
   const indices = () => meshes.reduce((sum, { visible, geometry }) =>
     sum + (visible ? Math.min(geometry.drawRange.count, geometry.index!.count) : 0), 0)
-  return { layer, camera, drain, pending, meshes, indices, links }
+  return { layer, camera, drain, pending, meshes, indices, links, caps }
 }
 
 describe('Milky Way texture streaming', () => {
@@ -129,6 +134,42 @@ describe('Milky Way texture streaming', () => {
       drain()
       expect(indices()).toBe(base)
     }
+    layer.dispose()
+  })
+
+  it.each([true, false])('uses one disk for a close-up and releases it on pole change (mobile %s)', mobile => {
+    const {layer, camera, drain, meshes, caps} = setup(mobile, true)
+    camera.userData.stageVfovDeg = 5
+    camera.lookAt(1,100,0)
+    layer.update(camera)
+    drain()
+    expect(meshes).toHaveLength(2)
+    expect(caps.uMwPole.value).toBe(1)
+    const release = vi.spyOn(caps.uMwCap.value!, 'dispose')
+    camera.lookAt(1,-100,0)
+    layer.update(camera)
+    drain()
+    expect(release).toHaveBeenCalledOnce()
+    expect(caps.uMwPole.value).toBe(-1)
+    layer.update(camera, 1080, 0.1)
+    drain()
+    expect(caps.uMwCap.value).toBeNull()
+    expect(meshes.length).toBe(mobile ? 10 : 18)
+    layer.dispose()
+  })
+
+  it('fills a complete polar ring when a disk fails to load', () => {
+    vi.spyOn(console,'warn').mockImplementation(() => {})
+    const {layer, camera, drain, meshes, caps} = setup(true, true, true)
+    camera.userData.stageVfovDeg = 5
+    camera.lookAt(1,100,0)
+    layer.update(camera)
+    drain()
+    layer.update(camera)
+    drain()
+    expect(caps.uMwCap.value).toBeNull()
+    expect(meshes.slice(2).map(m => m.name).sort()).toEqual(
+      Array.from({length:8},(_,x) => 'tile:2/'+x+'/0'))
     layer.dispose()
   })
 

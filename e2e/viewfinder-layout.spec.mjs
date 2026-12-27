@@ -123,7 +123,7 @@ test('réglages devant la mini-carte et la frise, sortie avec Cadrages', async (
   await button('Cadrages').click()
   await expect(page.locator('.framings-rail')).toBeVisible()
   await button('Plus d’outils').click()
-  await expect(page.locator('.fg-sheet.more button')).toHaveCount(2)
+  await expect(page.locator('.fg-sheet.more button')).toHaveCount(3)
   await button('Plus d’outils').click()
   await page.locator('[title^="Afficher le champ"]').click()
   const shutter = page.locator('.photo-shutter')

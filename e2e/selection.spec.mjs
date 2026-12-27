@@ -13,7 +13,7 @@ test('Le contour menthe suit uniquement l’exemplaire sélectionné',async({pag
   const {width,height}=page.viewportSize()
   const gallery=async()=>{
     await page.locator('.fg-toggle').click()
-    if(isMobile)await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
+    await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
   }
   const done=page.locator('.fg-done')
   const canvas=page.locator('.immersive__canvas canvas').first()

@@ -13,7 +13,7 @@ test('viseur 3D, placement, éclairage, réouverture et suppression du bivouac',
   await page.waitForFunction(() => window.__astroQaImmersive?.isTerrainReady())
   const gallery = async () => {
     await page.locator('.fg-toggle').click()
-    if (isMobile) await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
+    await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
     await expect(page.locator('.fg-grid img')).toHaveCount(16)
   }
   await gallery()

@@ -1,0 +1,112 @@
+.polar-view {
+  position:absolute; inset:0; z-index:9; color:var(--ui-text);
+  container:polar / size; overflow:hidden; pointer-events:none;
+}
+.polar-laser,.polar-sky {position:absolute; inset:0; width:100%; height:100%; color:#ffbf78}
+.polar-beam {mask-image:linear-gradient(black 68%, transparent 83%)}
+.polar-reference {stroke:#e4edf7; stroke-width:1.2}
+.polar-target,.polar-reference {filter:drop-shadow(0 1px 2px #000)}
+.polar-handle {
+  position:absolute; transform:translate(-50%,-50%); pointer-events:auto; touch-action:none;
+  width:40px; height:40px; border-radius:50%; cursor:grab; border:0; padding:0; background:none;
+}
+.polar-handle:active {cursor:grabbing}
+.polar-handle:focus-visible {outline:1px dashed var(--ui-primary)}
+.polar-sky polyline {stroke-dasharray:3 4}
+.polar-octans-stars polyline {stroke-dasharray:none}
+.polar-octans-stars text {
+  text-anchor:middle; dominant-baseline:central; font:600 15px "Segoe UI",sans-serif;
+  fill:var(--ui-primary); stroke:#071018df; stroke-width:3px; paint-order:stroke;
+}
+.polar-landmarks {filter:drop-shadow(0 1px 2px #0009)}
+.polar-landmarks text {font:550 13px "Segoe UI",sans-serif; stroke:#08101bcc; stroke-width:3px; paint-order:stroke}
+.polar-tip {
+  padding:9px 14px; background:var(--surface-float); border:1px solid var(--ui-border-strong);
+  border-radius:14px; line-height:1.45; color:var(--ui-text);
+}
+.polar-tip span {display:block; color:#ffda87}
+.polar-dial {position:absolute; transform:translate(-50%,-50%); aspect-ratio:1}
+.polar-dial {
+  background:currentColor; color:#e2ebf5cf; mask:url('./polar-dial.svg') center/contain no-repeat;
+}
+.polar-dial.is-small {mask:none; background:none}
+.polar-dial.is-small::before {content:""; position:absolute; inset:16.4%; border:1px solid; border-radius:50%}
+.polar-view .is-aligned {color:var(--ui-primary)}
+.polar-tools {
+  position:absolute; top:calc(var(--toolbar-height,52px) + 22px); left:46px;
+  display:grid; justify-items:center; gap:12px; font-size:12px; width:min(380px,100cqw - 24px);
+}
+.polar-bar,.polar-summary,.polar-readings {
+  background:var(--surface-float); border:1px solid var(--ui-border-strong);
+  backdrop-filter:var(--vf-chrome-blur); box-shadow:0 6px 20px #0003;
+  pointer-events:auto; box-sizing:border-box;
+}
+.polar-bar {display:flex; width:100%; align-items:center; gap:2px; padding:5px; border-radius:26px}
+.polar-bar button {
+  display:flex; flex:1; align-items:center; justify-content:center; gap:6px; padding:0 6px;
+  height:36px; border:0; border-radius:20px; background:none; color:inherit;
+  font:inherit; font-weight:550; cursor:pointer; white-space:nowrap;
+}
+.polar-bar svg {width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5}
+.polar-bar button:hover,.polar-bar button[aria-pressed=true] {background:var(--ui-primary-soft);color:var(--ui-primary)}
+.polar-bar button:last-child {flex:0 0 34px; padding:0; color:var(--ui-text-muted)}
+.polar-instrument {width:100%; display:grid; justify-items:center; gap:10px; font-variant-numeric:tabular-nums}
+.polar-summary {
+  display:flex; align-items:center; gap:10px; padding:7px 12px; border-radius:22px;
+  font:inherit; font-weight:550; color:inherit; cursor:pointer; position:relative;
+}
+.polar-summary span+span,.polar-summary>svg {color:var(--ui-text-muted)}
+.polar-summary[aria-expanded=true]>svg {transform:rotate(180deg)}
+.polar-summary [role=status] {display:flex; align-items:center; gap:6px}
+.polar-summary [role=status]:not(.is-aligned)::before {content:""; width:6px; height:6px; border-radius:50%; background:#ffc17e}
+.polar-summary b {margin-left:4px; color:var(--ui-text); font-weight:550}
+.polar-loupe {
+  position:relative; width:clamp(196px,100cqh - 388px,322px); aspect-ratio:1; overflow:hidden;
+  color:#c2cedf; border-radius:50%; margin:6px 0 3px;
+  background:radial-gradient(ellipse at center,#101a29,#090f19 70%,#040810);
+  box-shadow:0 0 0 1px #526070,0 0 0 5px #0e151f,0 0 0 6px #566374,0 14px 32px #0007;
+}
+.polar-loupe::after {content:"";position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 18px #0009}
+.polar-loupe+.polar-summary {margin-top:-22px}
+.polar-loupe svg,.polar-plate {position:absolute; inset:0; width:100%; height:100%}
+.polar-plate {color:#b6c8dd; opacity:.87}
+.polar-plate svg {shape-rendering:geometricPrecision; text-rendering:geometricPrecision}
+.polar-plate #northPlate {stroke-width:1.9; stroke-linecap:round}
+.polar-plate circle:nth-child(2) {stroke-width:1.4; opacity:.75}
+.polar-plate text {font-weight:500; fill:#fff}
+.polar-readings {width:100%;padding:16px 18px;border-radius:20px;color:var(--ui-text-muted)}
+.polar-readings>div {display:flex; justify-content:space-between; align-items:center; gap:8px}
+.polar-readings>div>div {display:grid; gap:4px}
+.polar-readings>div>div:last-child {text-align:right}
+.polar-readings b,.polar-readings strong {color:var(--ui-text);font-size:16px;font-weight:550;line-height:1.2;letter-spacing:-.03em}
+.polar-primary b {color:#ffbf78; font-size:23px}
+.polar-primary div strong {color:var(--ui-primary);font-size:26px}
+.polar-secondary {border-top:1px solid var(--ui-border-strong);padding-top:12px;margin-top:12px}
+.polar-secondary div:last-child {max-width:42%}
+@container polar (max-width:950px) or (max-height:605px) {
+  .polar-tools {left:10px; width:min(356px,100cqw - 18px);gap:8px}
+  .polar-instrument:has(.polar-loupe) {grid-template-columns:48% 1fr; gap:0 10px; align-items:center}
+  .polar-loupe {width:min(95%, max(105px,50cqh - 270px)); grid-area:1/1; margin:4px 0}
+  .polar-loupe+.polar-summary {grid-area:2/1; margin-top:-6px; padding:6px 8px; gap:4px; font-size:11px}
+  .polar-loupe~.polar-readings {grid-area:1/2/3/3; padding:12px; font-size:11px; border-radius:16px}
+  .polar-loupe~.polar-readings>div {display:grid;gap:7px;justify-content:stretch}
+  .polar-loupe~.polar-readings .polar-primary div strong {font-size:21px}
+  .polar-loupe~.polar-readings :is(.polar-primary>div:last-child,.polar-secondary>div) {
+    display:flex;justify-content:space-between;align-items:baseline;text-align:left;max-width:none;
+  }
+  .polar-loupe~.polar-readings b {font-size:13px}
+  .polar-loupe~.polar-readings .polar-secondary {padding-top:8px;margin-top:8px}
+  .polar-plate #northPlate {stroke-width:3}
+  .polar-plate circle:nth-child(2) {stroke-width:2.4}
+}
+@container polar (max-width:760px) and (min-height:501px) {
+  .polar-tools {left:50%;transform:translateX(-50%);top:calc(var(--toolbar-height,52px) + 52px)}
+  .polar-tools:has(.polar-loupe) .polar-tip {position:absolute;top:calc(100cqh - 340px);max-width:82%}
+}
+@container polar (max-width:400px) {
+  .polar-bar button:not(:last-child) svg {display:none}
+  .polar-bar button {padding:0 3px}
+}
+@container polar (max-height:500px) {
+  .polar-tools {top:calc(var(--toolbar-height,52px) + 8px)}
+}

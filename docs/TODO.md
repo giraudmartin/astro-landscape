@@ -17,6 +17,8 @@
 
 ### Viseur de nuit
 
+- [ ] Sur téléphone physique, mesurer le pic mémoire au décodage de la calotte polaire et la fluidité pendant le premier zoom à 21° puis 5°, cache froid sur réseau mobile.
+
 - [ ] Identifier la cause du rechargement signalé pendant la sauvegarde d’un timelapse motorisé. Vérifier sur le navigateur concerné si la page entière se recharge ou si seul le contexte WebGL est perdu.
 
 - [ ] Pour atteindre 16,67 ms en 5K sur M1, mesurer la présentation sur écran 5K physique et les temps GPU du fond atmosphérique. Comparer aux rotations par couche de `artifacts/passes/rapport.html`. Vérifier sur Mac la première transition du shader nocturne au crépuscule, les poses longues et les ondulations rouges et vertes en mouvement.

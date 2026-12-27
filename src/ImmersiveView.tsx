@@ -1,4 +1,5 @@
 import { ForegroundTools } from './ForegroundTools'
+import { PolarAlignment, type PolarCamera } from './PolarAlignment'
 import { ForegroundStore } from './foregroundStore'
 import { createForegroundScene } from './foregroundScene'
 import type { RailView } from './railScene'
@@ -1257,6 +1258,8 @@ export function ImmersiveView({
   }, [active, setCelestialSearchOpen])
 
   // Keep the normal sky settings saved while previewing the fixed naked-eye sky.
+  const [polarMode, setPolarMode] = useState<'closed' | 'open' | 'landmarks'>('closed')
+  const polarOpen = polarMode !== 'closed'
   const activeSky = {
     nakedEye,
     starMagLimit,
@@ -1270,7 +1273,7 @@ export function ImmersiveView({
     airglowWaves: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowWaves : airglowWaves,
     zodiacalAmount: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.zodiacalAmount : zodiacalAmount,
     lightPollutionAmount: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.lightPollutionAmount : lightPollutionAmount,
-    showConstellations,
+    showConstellations: showConstellations && polarMode !== 'landmarks',
     showCelestialGrid,
     showAzimuthGrid,
   }
@@ -1453,7 +1456,8 @@ export function ImmersiveView({
   const stripProjection = savedEditor?.projection ?? chosenProjection ??
     (cropTop > 80 || cropBottom < -80 ? 'equirectangular' : 'mercator')
   const reviewView = useRef<PanoStripView | null>(null)
-  const needsProfile = stripOpen || celestialSearchOpen
+  const polarCamera = useRef<PolarCamera>(null)
+  const needsProfile = stripOpen || celestialSearchOpen || polarOpen
   const [reviewProfile,setReviewProfile] = useState<Float32Array|null>(null)
   useEffect(() => {
     let current=true
@@ -4843,6 +4847,7 @@ export function ImmersiveView({
       renderDiagLiveRef.current.stats.lines = info.lines
       renderer.info.autoReset = true
       syncTargetSkyMarker(captureUtc, null)
+      polarCamera.current?.sync(camera, nightSky.celestialRotation, stageFov)
       frameJob.current?.()
       // Capture after the paused shot's camera, sky and rail have all updated.
       if (photoRequest.current) {
@@ -5535,6 +5540,37 @@ export function ImmersiveView({
   const domeLoading = terrainUnlocked && !loaderVisible && !sceneFailure &&
     (haloPending || (profileLoading && lightPollutionAmount > 0))
   const canFind = active && !!onSkyUtcChange && !timelapsePreviewActive && !stripOpen
+  const poleYaw = observerLat < 0 ? 180 : 0
+  const poleAltitude = Math.abs(observerLat)
+  const polarAvailable = active && !stripOpen && !timelapsePreviewActive && !singlePhoto
+  useLayoutEffect(() => {
+    if (!polarOpen) return
+    const stage = hostRef.current
+    const camera = apiRef.current
+    if (!polarAvailable || !stage || !camera) {
+      setPolarMode('closed')
+      return
+    }
+    const previous = { ...lookRef.current }
+    const previousFov = stageVfovLiveRef.current
+    const followed = targetLockedRef.current
+    unlockTargetFollowRef.current()
+    if (lookAnimRef.current !== null) cancelAnimationFrame(lookAnimRef.current)
+    lookAnimRef.current = null
+    wakeRenderLoopRef.current()
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      event.stopPropagation()
+      setPolarMode('closed')
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => {
+      window.removeEventListener('keydown', escape, true)
+      camera.setStageFov(previousFov)
+      camera.setLook(previous.yaw, previous.pitch, previous.roll)
+      if (followed) setTargetLocked(true)
+    }
+  }, [polarOpen, polarAvailable])
   const { mode, change } = alignment
   useEffect(() => {
     if (mode && (!canFind || framingsOpen)) change(null)
@@ -5696,6 +5732,15 @@ export function ImmersiveView({
         }
       >
         <div ref={hostRef} className="immersive__canvas" />
+        {polarOpen && (
+          <div className="polar-view" role="dialog" aria-label={t('polar.title')}>
+            <PolarAlignment ref={polarCamera} lat={observerLat} showLandmarks={polarMode === 'landmarks'}
+              toggleLandmarks={() => setPolarMode(polarMode === 'landmarks' ? 'open' : 'landmarks')}
+              host={hostRef} profile={reviewProfile} flat={flatTerrain}
+              center={() => apiRef.current?.setLook(poleYaw, poleAltitude)}
+              close={() => setPolarMode('closed')} />
+          </div>
+        )}
         <div ref={tripodLayer} className="shot-tripods" />
         {pickedSites && active && <TripodShots sites={pickedSites} activeId={selectedShot?.id}
           close={() => setPickedSites(null)} pick={onPickTripodShot} />}
@@ -6036,14 +6081,17 @@ export function ImmersiveView({
           <button
             type="button"
             className={
-              showConstellations
+              activeSky.showConstellations
                 ? 'moon-preview-hud-tool is-active'
                 : 'moon-preview-hud-tool'
             }
-            aria-pressed={showConstellations}
+            aria-pressed={activeSky.showConstellations}
             title={t('immersive.layer.constellations')}
             aria-label={t('immersive.layer.constellations')}
-            onClick={() => setShowConstellations((v) => !v)}
+            onClick={() => {
+              if (polarMode === 'landmarks') setPolarMode('open')
+              setShowConstellations(!activeSky.showConstellations)
+            }}
           >
             <ConstellationsIcon />
           </button>
@@ -6421,7 +6469,7 @@ export function ImmersiveView({
           </div>
         )}
         <ForegroundTools store={foreground} phone={isPhone} share={onShareView}
-          grouped={isPhone || size.w <= 1060}
+          onPolar={polarAvailable ? () => { change(null); setPolarMode('open') } : undefined}
           disabled={!active || timelapsePreviewActive || !!singlePhoto}
           onOpen={() => {
             onFramingsOpenChange?.(false)

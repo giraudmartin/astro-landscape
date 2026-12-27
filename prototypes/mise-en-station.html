@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mise en station · Sadr3D Sphere</title>
+<style>
+*{box-sizing:border-box}html{background:#050a14;color:#f4f6fd;font:15px "Segoe UI",sans-serif;--gold:#ffbf70;--muted:#a9b7cb;--line:#c7deff27;--green:#78e6c6}body{margin:0}#app{min-height:100svh;display:flex;flex-direction:column;position:relative;isolation:isolate}#app.red{filter:grayscale(1) sepia(1) saturate(6) hue-rotate(315deg) brightness(.66)}
+canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}header,footer,.row,button,.brand,.tabs{display:flex;align-items:center}header,footer,.row{justify-content:space-between}header{padding:21px 4%;background:#050b1666;border-bottom:1px solid var(--line)}.brand{font-size:19px;gap:6px;letter-spacing:-.6px}.brand span{color:var(--muted);font-weight:300}.brand svg{color:var(--gold);margin-right:5px;width:33px;height:33px}button,select{cursor:pointer;color:inherit;font:inherit;background:#101b2caa;border:1px solid var(--line);border-radius:10px;padding:10px 14px;gap:9px;font-size:14px}button:hover,select:hover{border-color:var(--gold)}svg.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}main{flex:1;display:grid;grid-template-columns:1fr 360px;gap:4vw;padding:4vh 5vw 4vh 3vw;align-items:center}section{display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;min-width:0}#scope{width:min(100%,65vh,680px);overflow:visible;filter:drop-shadow(0 1px 3px #0008)}aside,footer{background:linear-gradient(125deg,#142034ed,#091220f5);border:1px solid var(--line);box-shadow:0 12px 50px #01061350;backdrop-filter:blur(16px);border-radius:20px}aside{padding:25px}h1{font-size:27px;font-weight:600;letter-spacing:-.9px;margin:6px 0 20px}small,.label{font-size:11px;letter-spacing:1.6px;text-transform:uppercase;font-weight:600;color:var(--muted)}small{color:var(--gold)}select{width:100%;background:#101a2b;color:#eef3ff;padding:12px}.tabs{margin:18px 0 22px;background:#060e1c99;border:1px solid var(--line);border-radius:12px;padding:4px}.tabs button{flex:1;justify-content:center;background:none;border-color:transparent;padding:9px 0}.tabs .active,#night[aria-pressed=true]{color:var(--gold);background:#ffb96419;border-color:#ffc37640}#value{font-size:43px;letter-spacing:-1.6px;color:var(--gold);font-weight:500;line-height:1.35;font-variant-numeric:tabular-nums}p{color:#c4cfe0;line-height:1.5;font-size:14px;margin:4px 0 18px}.data{border-top:1px solid var(--line);padding:16px 0;display:grid;gap:10px;font-size:14px;color:var(--muted)}strong{font-weight:500;color:white}#status{color:var(--green);background:#55f2c00e;padding:12px;border-radius:10px;display:flex;align-items:center;gap:9px;font-size:14px}#status.warn{color:var(--gold);background:#ffbf7012}#status:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}footer{margin:0 5vw 4vh;gap:24px;padding:18px 26px;border-radius:16px}#clock{font-size:26px;font-variant-numeric:tabular-nums;white-space:nowrap}#date{font-size:13px;color:var(--muted);margin-top:3px}.scale{flex:1;min-width:0}.hours{font-size:12px;color:#b8c5d8;margin-top:5px}input{width:100%;margin:0;accent-color:var(--gold);cursor:ew-resize}#play{padding:12px;color:var(--gold);border-radius:50%}#reset{color:#d5deed}#demo{font-size:12px;color:#d4ddeb;background:#060e1bbb;padding:7px 13px;border-radius:20px;text-align:center}#terrain{display:none;width:100%;height:min(65vh,680px)}.land #scope{display:none}.land #terrain{display:block}
+@media(max-width:850px){main{grid-template-columns:1fr;padding:12px 5vw 20px;gap:18px}#scope,#terrain{width:min(92vw,440px);height:min(92vw,440px)}header{padding:12px 5vw}aside{padding:18px}footer{order:0;margin:0;gap:12px;padding:14px;flex-wrap:wrap;margin-bottom:18px}.scale{order:2;flex-basis:100%}#clock{font-size:21px}#night{font-size:12px;padding:9px}h1{margin-bottom:12px}.tabs{margin:12px 0}.hours span:nth-child(even){display:none}#demo{font-size:11px}}
+@media(min-width:851px) and (max-height:850px){header{padding-block:14px}main{padding-block:2vh}footer{margin-bottom:2vh;padding-block:14px}}
+aside{padding:18px 22px;min-width:0}h1{margin:2px 0 10px}.tabs{margin:10px 0;padding:3px}.tabs button,select{padding:8px}#value{font-size:36px}.data{padding:10px 0;gap:6px}p{margin-bottom:10px;min-height:42px}
+#settings{display:flex;gap:10px;align-items:center;margin-bottom:10px}#settings .tabs{margin:0;flex:1}#settings button{padding:6px}
+#scope text{font-family:"Segoe UI",sans-serif}
+@media(max-width:850px){main{display:flex;flex-direction:column;gap:10px}main>*{width:100%}#scene{order:1}footer{order:2}aside{display:contents}aside>small,h1{display:none}aside>*{order:3;width:100%}#caption,#value{text-align:center}#settings,#spot,aside>.tabs{order:0;margin:0}#guide{min-height:0}#caption{margin-top:8px}.data{gap:10px}#scope,#terrain{width:min(80vw,400px);height:min(80vw,400px)}}
+@media(min-width:851px) and (max-height:850px){header{padding-block:9px}aside{padding-block:14px}main{padding-block:1vh}footer{padding-block:10px;margin-bottom:1vh}.tabs{margin:7px 0}}
+#scope{--ink:#ffdfb6;--field:#050913ed;color:var(--ink);stroke:currentColor}
+#scope text{font-family:Arial,sans-serif;fill:currentColor;stroke:none}
+
+
+#tools{display:flex;align-items:center;justify-content:center;gap:12px;margin:6px 0 9px;flex-wrap:wrap}
+#tools button,#tools a{font-size:13px;padding:6px 10px;color:#ffe1b3;background:#091322ed;border-radius:8px}
+#tools button[aria-pressed=true]{border-color:var(--gold)}
+.land #tools,#tools[hidden]{display:none}
+#scope{width:min(100%,60vh,680px)}
+@media(max-width:850px){#scope{width:min(80vw,400px)}#tools{gap:4px}#tools button,#tools a{font-size:12px;padding:6px}}
+#rig,#laserActions,.beamMode footer,.beamMode .land #terrain{display:none}
+.beamMode #rig{display:block;width:min(100%,73vh,740px);aspect-ratio:1;touch-action:none;cursor:crosshair;user-select:none;--beam:#ffbf70}
+.beamMode #rig.hit{--beam:var(--green)}
+.beamMode #laserActions{display:flex;align-items:center;gap:12px;margin:6px 0 12px;font-size:14px;color:#ffdfb6}
+#laserActions button{padding:7px 10px}
+#laserResult{background:#071224dc;border-radius:10px;padding:8px 12px}
+.hit+#laserActions #laserResult{color:var(--green)}
+#rig text{font:600 14px "Segoe UI",sans-serif;paint-order:stroke;stroke:#0b1528;stroke-width:3px}
+.tabs button{gap:5px}
+@media(max-width:850px){.beamMode #rig{width:100%;max-width:500px}.beamMode #laserActions{font-size:12px;gap:5px}#laserActions button{font-size:12px}}
+#scope:not(.north) #polaris,#scope.north #star{display:none}
+#scope #edge{stroke:#dbe5f541;stroke-width:1}
+#scope #polaris{color:var(--gold)}
+#scope{width:min(100%,59vh,660px)}
+@media(max-width:850px){#scope{width:min(86vw,410px);height:min(86vw,410px)}}
+</style>
+<div id="app">
+<canvas id="sky"></canvas>
+<header><div class="brand"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="18" cy="18" r="13"/><ellipse cx="18" cy="18" rx="19" ry="6" transform="rotate(-35 18 18)"/><circle cx="26" cy="5" r="2" fill="currentColor"/></svg><b>Sadr3D</b><span>Sphere</span></div>
+<button id="night" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>Mode nuit</button></header>
+<main><section id="scene">
+<svg id="scope" viewBox="-250 -250 500 500" fill="none" stroke="#ffe2b6" aria-label="Réticule horaire simulé">
+<defs>
+  <clipPath id="field"><circle r="244"/></clipPath>
+  <g id="skyPlate" stroke-width="2.1">
+    <!-- Star Adventurer, figures 25–27. Origin at the NCP/SCP intersection. -->
+    <path d="M-540 0H-273M-232 0H-170M-135 0H135M172 0H540M0 -540V-175M0 -132V132M0 175V540"/>
+    <circle r="107"/><circle r="113"/><circle r="119"/>
+    <g id="divisions"/>
+    <g font-size="29" text-anchor="middle">
+      <text fill="currentColor" stroke="none" font-family="Arial" y="-144">0</text><text fill="currentColor" stroke="none" font-family="Arial" x="155" y="10">3</text>
+      <text fill="currentColor" stroke="none" font-family="Arial" y="165">6</text><text fill="currentColor" stroke="none" font-family="Arial" x="-152" y="10">9</text>
+    </g>
+    <g font-size="14"><text fill="currentColor" stroke="none" font-family="Arial" x="21" y="-5">NCP</text><text fill="currentColor" stroke="none" font-family="Arial" x="21" y="15">SCP</text></g>
+    <path d="M-391 -115L-193 50M-182 68L-170 133M-172 147L-286 332"/>
+    <circle cx="-403" cy="-125" r="15"/><circle cx="-184" cy="57" r="11"/>
+    <circle cx="-168" cy="141" r="7"/><circle cx="-294" cy="345" r="15"/>
+    <text fill="currentColor" stroke="none" font-family="Arial" transform="translate(-412 135) rotate(69)" font-size="40">Octans</text>
+    <text fill="currentColor" stroke="none" font-family="Arial" x="-327" y="318" font-size="42">τ</text>
+    <g transform="translate(282 -263)" stroke-width="1.6" font-size="27">
+      <path d="M-48 0H22M-11 -29Q-4 0 -11 29M-4 -29Q3 0 -4 29M3 -29Q10 0 3 29M-13 -21H14M-12 -11H14M-12 11H14M-13 21H14"/>
+      <path d="M-90 -75H-30L0 -18M-90 -36H-29L-8 -22M-90 29H-24L-7 0M-90 71H-23L-3 15M8 -19L14 -55H74M6 4L27 47H90"/>
+      <text fill="currentColor" stroke="none" font-family="Arial" x="-91" y="-81">2020</text><text fill="currentColor" stroke="none" font-family="Arial" x="-91" y="-42">2028</text>
+      <text fill="currentColor" stroke="none" font-family="Arial" x="-91" y="24">2032</text><text fill="currentColor" stroke="none" font-family="Arial" x="-91" y="66">2024</text>
+      <text fill="currentColor" stroke="none" font-family="Arial" x="14" y="-60">2012</text><text fill="currentColor" stroke="none" font-family="Arial" x="27" y="42">2016</text><text fill="currentColor" stroke="none" font-family="Arial" x="25" y="10">3</text>
+    </g>
+  </g>
+  <g id="northPlate" stroke-width="2.1">
+    <circle r="160"/><circle r="168" stroke-width="1"/><circle r="176"/>
+    <g id="quarter">
+      <path transform="rotate(5)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(10)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(15)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(20)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(25)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(30)" d="M0 -176V-192M0 -160V-143"/>
+      <path transform="rotate(35)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(40)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(45)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(50)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(55)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(60)" d="M0 -176V-192M0 -160V-143"/>
+      <path transform="rotate(65)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(70)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(75)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(80)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(85)" d="M0 -176V-184M0 -160V-152"/>
+      <path d="M0 0V-206M0 -237V-244M-8 -156H8M-8 -164H8M-8 -172H8M-8 -180H8"/>
+    </g>
+    <use href="#quarter" transform="rotate(90)"/><use href="#quarter" transform="rotate(180)"/><use href="#quarter" transform="rotate(270)"/>
+    <g font-family="Arial,sans-serif" font-size="24" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" dominant-baseline="central">
+      <text y="-223">0</text><text x="223">3</text><text y="223">6</text><text x="-223">9</text>
+    </g>
+  </g>
+</defs>
+<circle id="edge" r="244" fill="var(--field)" stroke-width="2"/>
+<g clip-path="url(#field)"><g id="zoomLayer">
+  <use id="engraving"/>
+  <g id="octant" stroke="#ffca81"></g>
+  <g id="star" stroke="none"><circle r="8" fill="#ffb24c55"/><circle r="3" fill="#ffcf72"/></g>
+  <g id="polaris" stroke="currentColor">
+    <circle r="12" stroke-width="1.6"/><circle r="5" fill="#ffbf70" stroke="none"/>
+  </g>
+</g></g></svg>
+<div id="tools"><button id="zoom" aria-pressed="false">Agrandir</button></div>
+<svg id="rig" viewBox="0 0 500 500" tabindex="0" aria-label="Laser virtuel. Clique dans le ciel ou utilise les flèches.">
+<defs>
+  <linearGradient id="fade" x1="0" x2="0" y1="500" y2="260" gradientUnits="userSpaceOnUse">
+    <stop stop-color="var(--beam)" stop-opacity="0"/>
+    <stop offset=".45" stop-color="var(--beam)" stop-opacity=".85"/>
+    <stop offset="1" stop-color="var(--beam)"/>
+  </linearGradient>
+</defs>
+<g stroke="url(#fade)" fill="none">
+  <path id="light" stroke-width="2"/>
+  <path id="halo" stroke-width="9" opacity=".45" style="filter:blur(4px)"/>
+</g>
+<g id="pole" fill="none" stroke="#ffe0a2" stroke-width="1.5">
+  <circle r="10"/><path d="M-18 0H-6M6 0H18M0 -18V-6M0 6V18"/>
+  <text id="poleName" text-anchor="middle" y="-26" fill="#ffe0a2"></text>
+</g>
+<g id="laserTip" fill="var(--beam)"><circle r="13" opacity=".14"/><circle r="6"/><circle r="2.5" fill="white"/></g>
+</svg>
+<div id="laserActions"><span id="laserResult" role="status"></span><button id="retry">↺ Recommencer</button></div>
+<div id="terrain"></div><div id="demo">Simulation illustrative · Ne pas utiliser pour le réglage réel</div>
+</section>
+<aside><small>Monture équatoriale</small><h1>Mise en station</h1>
+<div id="settings"><span class="label">Hémisphère</span><div class="tabs"><button id="north">Nord</button><button id="south">Sud</button></div></div>
+<select id="spot" aria-label="Lieu simulé"></select>
+<div class="tabs"><button class="active" id="view"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1V7M12 17V23M1 12H7M17 12H23"/></svg>Viseur</button><button id="laser"><svg class="icon" viewBox="0 0 24 24"><path d="M5 22l6-10 6 10M11 12v10M11 12l8-9M16 3h3v3"/><circle cx="11" cy="12" r="2"/></svg>Laser</button><button id="hill"><svg class="icon" viewBox="0 0 24 24"><path d="m2 19 8-15 5 9 3-5 5 11Z"/></svg>Relief</button></div>
+
+<div class="label" id="caption"></div><div id="value"></div><p id="guide"></p>
+<div class="data"><div class="row">Direction de l’axe<strong id="direction">Nord vrai · 0°</strong></div><div class="row">Hauteur du pôle<strong id="alt"></strong></div><div class="row"><span id="side">Relief au nord</span><strong id="ridge"></strong></div></div>
+<div id="status"></div></aside></main>
+<footer><div><div id="clock"></div><div id="date"></div></div><button id="play" aria-label="Lire la simulation">▶</button><div class="scale"><input id="time" type="range" min="0" max="720" value="270" aria-label="Heure simulée en minutes après 18 h"><div class="row hours"><span>18 h</span><span>20 h</span><span>22 h</span><span>00 h</span><span>02 h</span><span>04 h</span><span>06 h</span></div></div><button id="reset">↺ &nbsp; Réinitialiser</button></footer>
+</div>
+<script>
+const $=id=>document.getElementById(id),ctx=$('sky').getContext('2d'),locations=[
+  [['Col du Galibier · Alpes',45.1,13,150,'+2'],['Vallée de Chamonix · Alpes',45.9,51,152,'+2'],['Pic du Midi · Pyrénées',42.9,5,137,'+2']],
+  [['Atacama · Chili',23,6,475,'−4'],['Le Cap · Afrique du Sud',33.9,39,451,'+2'],['Lac Tekapo · Nouvelle-Zélande',44,10,458,'+12']]
+]
+let south=false,sites
+function hemisphere(isSouth){
+  tip=null;south=isSouth
+  sites=locations[+south]
+  $('spot').replaceChildren(...sites.map(([name])=>new Option(name,name)))
+  for(const id of ['north','south']){
+    const on=(id==='south')===south
+    $(id).classList.toggle('active',on)
+    $(id).setAttribute('aria-pressed',on)
+  }
+  $('direction').textContent=south?'Sud vrai · 180°':'Nord vrai · 0°'
+  $('side').textContent=south?'Relief au sud':'Relief au nord'
+  mode(land)
+}
+$('north').onclick=()=>hemisphere(false)
+$('south').onclick=()=>hemisphere(true)
+
+let land=false,beamMode=false,timer
+for(let i=0;i<72;i++){
+  const major=i%6===0
+  $('divisions').insertAdjacentHTML('beforeend',`<path transform="rotate(${i*5})" d="M0 -${major?138:125}V-${major?89:101}"/>`)
+}
+let zoomed=false
+const scope=$('scope')
+$('zoom').onclick=()=>{zoomed=!zoomed;update()}
+function draw(){
+const canvas=$('sky'),w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,2),box=$(beamMode?'rig':land?'terrain':'scope').getBoundingClientRect(),cx=box.left+box.width/2,cy=box.top+box.height/2-$('app').getBoundingClientRect().top
+canvas.width=w*d;canvas.height=h*d;ctx.scale(d,d)
+let seed=1987
+const rand=()=> (seed=seed*16807%2147483647)/2147483647
+const [,alt,ridge]=sites[$('spot').selectedIndex],unit=box.height/100,base=beamMode?cy+(15-ridge)*unit:land?cy+(alt-ridge)*unit:cy+box.height*.39
+const g=ctx.createLinearGradient(0,0,0,cy+box.height*.56)
+;['#040a18','#0c1a34','#1e3960','#52658a','#de937a'].forEach((c,i)=>g.addColorStop([0,.42,.71,.9,1][i],c))
+ctx.fillStyle=g;ctx.fillRect(0,0,w,h)
+for(let i=0;i<w*6;i++){
+let x=rand()*w,y=rand()*h,r=rand()**8*1.3+.23
+if(i<w*3){x=w*.62-y*.7+(rand()+rand()+rand()-1.5)*w*.32;r*=.5}
+ctx.fillStyle='rgba(225,237,255,'+(.15+rand()*.78)+')';ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()
+}
+for(let j=0;j<4;j++){
+let points=[],mid=Math.round(cx),amp=box.height*(land?.16:.23)
+for(let x=0;x<=w;x++){
+let q=(x-mid)/box.width,noise=0
+for(let k=1;k<130;k*=2)noise+=Math.sin(q*k*16+j*4+k)*.17/k**.78
+points.push(noise-Math.min(1,Math.abs(q)*2.1)*(.68+.28*Math.sin(q*15+j)))
+}
+const profile=points.map(v=>base+(v-points[mid])*amp+j*box.height*.085)
+ctx.fillStyle=['#354565','#202f4d','#111e35','#070f1e'][j]
+ctx.beginPath();ctx.moveTo(0,h);profile.forEach((y,x)=>ctx.lineTo(x,y));ctx.lineTo(w,h);ctx.fill()
+for(let x=0;x<w-5;x+=3){
+let y=profile[x],l=rand()*amp*.55
+ctx.fillStyle=profile[x+4]>y?'#03091938':'#9eb4d41c'
+ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+4,profile[x+4]);ctx.lineTo(x-l*.52,y+l);ctx.fill()
+}
+}
+if(land&&!beamMode){
+ctx.strokeStyle='#ffcb82';ctx.fillStyle='#ffdbab';ctx.font='600 14px Segoe UI';ctx.textAlign='center'
+ctx.beginPath();ctx.arc(cx,cy,9,0,7);ctx.moveTo(cx-16,cy);ctx.lineTo(cx+16,cy);ctx.moveTo(cx,cy-16);ctx.lineTo(cx,cy+16);ctx.stroke()
+ctx.fillText(south?'Pôle sud céleste':'Pôle nord céleste',cx,cy-25)
+ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx,cy+alt*unit);ctx.stroke()
+ctx.fillText(south?'S · 180°':'N · 0°',cx,cy+alt*unit+14)
+}
+}
+const deg=n=>n.toFixed(1).replace('.',',')+'°',pad=n=>String(n).padStart(2,'0')
+function update(){
+const t=+$('time').value,i=$('spot').selectedIndex,[,a,r,start,zone]=sites[i],margin=a-r
+
+const m=Math.round(start+(south?1:-1)*(t-270)*.50137+720)%720,angle=m*Math.PI/360
+scope.classList.toggle('north',!south)
+
+scope.setAttribute('aria-label',south?'Viseur austral · Octant':'Viseur nord · Polaire')
+
+
+
+$('zoom').setAttribute('aria-pressed',zoomed)
+$('zoom').textContent=zoomed?'Vue entière':'Agrandir'
+$('zoomLayer').setAttribute('transform','scale('+(zoomed?(south?2:1.26):1)+')')
+
+const sigmaAngle=Math.atan2(-184,-57)*180/Math.PI
+const rotation=south?m/2-sigmaAngle:0
+$('engraving').setAttribute('href',south?'#skyPlate':'#northPlate')
+$('engraving').setAttribute('transform',south?'scale(.5)':'scale(1)')
+const radius=south?Math.hypot(184,57)*.5:171
+$('polaris').setAttribute('transform','translate('+radius*Math.sin(angle)+' '+(-radius*Math.cos(angle))+')')
+
+
+
+$('star').setAttribute('transform','translate('+radius*Math.sin(angle)+' '+(-radius*Math.cos(angle))+')')
+$('octant').replaceChildren()
+if(south){
+    $('octant').innerHTML=`<g transform="rotate(${rotation}) scale(.5)" fill="#ffce72" stroke="none"><circle cx="-403" cy="-125" r="6"/><circle cx="-168" cy="141" r="4"/><circle cx="-294" cy="345" r="6"/></g>`
+}
+$('clock').textContent=pad((18+Math.floor(t/60))%24)+' h '+pad(t%60)
+$('date').textContent=(t<360?'12':'13')+' août · UTC'+zone
+$('caption').textContent=land?'Marge au-dessus du relief':south?'Position de σ Octantis':'Position de la Polaire'
+$('value').textContent=land?(margin>0?'+':'')+deg(margin):(Math.floor(m/60)||12)+' h '+pad(m%60)
+$('guide').textContent=land?(margin>0?'Le pôle est visible depuis ce point de vue simulé.':'La crête masque le pôle. Essaie un autre emplacement.'):
+  south?'Les quatre points indiquent la position simulée des étoiles de l’Octant.':
+  'Le point doré indique la position simulée de la Polaire.'
+if(beamMode){
+  placeLaser()
+  $('caption').textContent='Hauteur à viser'
+  $('value').textContent=deg(a)
+  $('guide').textContent='Touche le ciel pour diriger le faisceau. Il devient vert quand tu vises le pôle dégagé.'
+}
+$('alt').textContent=deg(a);$('ridge').textContent=deg(r)
+$('status').classList.toggle('warn',margin<0)
+$('status').textContent=margin>0?'Pôle dégagé de '+deg(margin):'Pôle masqué par le relief'
+}
+const rig=$('rig')
+let tip=null,dragLaser=null
+function placeLaser(){
+  const [,alt,ridge]=sites[$('spot').selectedIndex]
+  const targetY=325-5*alt
+  if(!tip)tip={x:325,y:targetY+37}
+  const error=Math.hypot(tip.x-250,tip.y-targetY)
+  const hit=error<=10 && alt>ridge
+  rig.classList.toggle('hit',hit)
+  $('pole').setAttribute('transform','translate(250 '+targetY+')')
+  $('poleName').textContent=(south?'Pôle sud céleste':'Pôle nord céleste')+(alt<=ridge?' · masqué':'')
+  for(const id of ['light','halo'])$(id).setAttribute('d','M250 500L'+tip.x+' '+tip.y)
+  $('laserTip').setAttribute('transform','translate('+tip.x+' '+tip.y+')')
+  $('laserResult').textContent=alt<=ridge?'Pôle masqué par le relief':hit?'✓ Pôle visé':error<35?'Encore un peu…':'Vise la croix dorée'
+}
+function point(x,y){
+  tip={x:Math.min(480,Math.max(20,x)),y:Math.min(270,Math.max(20,y))}
+  placeLaser()
+}
+function steer(event){
+  const pt=new DOMPoint(event.clientX,event.clientY).matrixTransform(rig.getScreenCTM().inverse())
+  point(pt.x,pt.y)
+}
+rig.onpointerdown=event=>{
+  if(!event.isPrimary||event.button!==0)return
+  dragLaser=event.pointerId
+  rig.setPointerCapture(dragLaser)
+  steer(event)
+}
+rig.onpointermove=event=>{if(event.pointerId===dragLaser)steer(event)}
+rig.onlostpointercapture=()=>{dragLaser=null}
+rig.onkeydown=event=>{
+  const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key]
+  if(!delta)return
+  event.preventDefault()
+  const step=event.shiftKey?10:2
+  point(tip.x+delta[0]*step,tip.y+delta[1]*step)
+}
+$('retry').onclick=()=>{tip=null;placeLaser()}
+function mode(v,beam=beamMode){
+beamMode=beam
+$('app').classList.toggle('beamMode',beam)
+if(beam)stop()
+land=v;if(v)zoomed=false;$('scene').classList.toggle('land',v)
+for(const id of ['view','hill','laser']){const on=id===(beam?'laser':v?'hill':'view');$(id).classList.toggle('active',on);$(id).setAttribute('aria-pressed',on)}
+update();draw()
+}
+$('view').onclick=()=>mode(false,false)
+$('hill').onclick=()=>mode(true,false)
+$('laser').onclick=()=>mode(true,true)
+$('night').onclick=()=> $('night').setAttribute('aria-pressed',$('app').classList.toggle('red'))
+$('spot').onchange=()=>{tip=null;mode(land)}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='▶';$('play').setAttribute('aria-label','Lire la simulation')}
+$('play').onclick=()=>{
+if(timer)return stop()
+if(+$('time').value===720)$('time').value=0
+$('play').textContent='Ⅱ';$('play').setAttribute('aria-label','Pause')
+timer=setInterval(()=>{$('time').valueAsNumber+=2;update();if(+$('time').value>=720)stop()},80)
+}
+$('time').oninput=()=>{stop();update()}
+$('reset').onclick=()=>{stop();$('time').value=270;update()}
+const mobile=matchMedia('(max-width:850px)'),foot=document.querySelector('footer')
+function layout(){if(mobile.matches)$('scene').after(foot);else $('app').append(foot);draw()}
+mobile.onchange=layout;hemisphere(false);layout();new ResizeObserver(draw).observe($('app'));window.onresize=draw
+</script></html>

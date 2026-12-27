@@ -57,6 +57,7 @@ type ResidentTile = {
 }
 
 type QueuedTile = {
+  pole?: number
   z: number
   x: number
   y: number
@@ -101,6 +102,17 @@ function viewTiles(camera: THREE.PerspectiveCamera, orientation: THREE.Quaternio
   const ny = Math.min(64, Math.max(4, steps))
   const ray = new THREE.Vector3()
   const hits = new Map<number, QueuedTile>()
+  // A finite screen grid can miss arbitrarily narrow longitude wedges.
+  // If the pole projects inside the view, every sector meets the viewport.
+  const pole = new THREE.Vector3(0, 1, 0).applyQuaternion(orientation.clone().invert())
+  const y = pole.z > 0 ? rows - 1 : 0
+  if (pole.z > 0) pole.negate()
+  const depth = stereo ? (1-pole.z)/2 : -pole.z
+  if (Math.abs(pole.x) <= half*camera.aspect*depth*1.04 && Math.abs(pole.y) <= half*depth*1.04) {
+    for (let x=0; x<cols; x++) {
+      hits.set(y*cols+x, { z,x,y,key:tileKey(z,x,y),priority:2 })
+    }
+  }
   for (let j = -ny; j <= ny; j++) {
     for (let i = -nx; i <= nx; i++) {
       const px = i / nx
@@ -251,6 +263,10 @@ export async function loadNasaSkyTilesManifest(
  * - Request only the target detail, keeping coarser pixels until replaced.
  */
 export function createNasaSkyTileLayer(input: {
+  polarCaps?: {
+    uMwCap: { value: THREE.Texture | null }
+    uMwPole: { value: number }
+  }
   mobile?: boolean
   layer: NasaSkyTileLayerId
   manifest: NasaSkyTilesManifest
@@ -320,17 +336,24 @@ export function createNasaSkyTileLayer(input: {
   // permanent cover in the resident limit. Bound concurrent decodes too.
   const tileSize = meta.tileSize || input.manifest.tileSize || 1024
   const maxInflight = input.mobile ? 2 : 4
-  const capacity = Math.floor((input.mobile ? 128 : 256) * 1024 ** 2 / (8 * tileSize ** 2))
+  const maxSlots = Math.floor((input.mobile ? 128 : 256) * 1024 ** 2 / (8 * tileSize ** 2))
+  let capacity = maxSlots
+  const caps = input.polarCaps
+  const capSize = input.mobile ? 1536 : 2048
+  const capSlots = Math.ceil((capSize / tileSize) ** 2)
+  let lastPole = 0
   const cover = allTilesAtZoom(coverZ)
   const wanted = new Set<TileKey>()
   let targetZ = coverZ
   let frame = 0
   const orientation = new THREE.Quaternion()
+  const forward = new THREE.Vector3()
   const previous = new THREE.Quaternion()
   const world = new THREE.Quaternion()
   let lastFov = 0
   let lastAspect = 0
   let lastStereo = false
+  let lastRequestedZoom = -1
   const failures = new Map<TileKey, number>()
   let retryAfter = Infinity
 
@@ -400,8 +423,7 @@ export function createNasaSkyTileLayer(input: {
     }
   }
 
-  const takeSlot = (incoming: THREE.DataTexture) => {
-    if (residents.size < capacity) return incoming
+  const evictOldest = () => {
     let victim: ResidentTile | undefined
     for (const tile of residents.values()) {
       if (wanted.has(tile.key) || tile.z === coverZ) continue
@@ -409,6 +431,13 @@ export function createNasaSkyTileLayer(input: {
     }
     if (!victim) return null
     residents.delete(victim.key)
+    return victim
+  }
+
+  const takeSlot = (incoming: THREE.DataTexture) => {
+    if (residents.size < capacity) return incoming
+    const victim = evictOldest()
+    if (!victim) return null
     // Keep the Three.js Source and its immutable GPU allocation. Neighbors
     // are relinked synchronously by refreshVisibility before the next draw.
     const slot = victim.texture
@@ -428,10 +457,24 @@ export function createNasaSkyTileLayer(input: {
       const next = queue.shift()!
       if (residents.has(next.key) || inflight.has(next.key)) continue
       inflight.set(next.key, true)
+      const path = next.pole
+        ? '/sky/tiles/milkyway/' + next.key + '.exr?v=' + (input.mobile ? 2 : 1)
+        : pathFor(next.z, next.x, next.y)
       loadTile(
-        pathFor(next.z, next.x, next.y),
+        path,
         (incoming) => {
           inflight.delete(next.key)
+          if (next.pole && caps) {
+            if (!disposed && wanted.has(next.key)) {
+              configureTileTexture(incoming)
+              caps.uMwCap.value?.dispose()
+              caps.uMwCap.value = incoming
+              caps.uMwPole.value = next.pole
+              requestRender()
+            } else incoming.dispose()
+            pumpQueue()
+            return
+          }
           const texture = !disposed && root.visible && wanted.has(next.key)
             ? takeSlot(incoming) : null
           if (!texture) {
@@ -485,11 +528,12 @@ export function createNasaSkyTileLayer(input: {
           if (disposed) return
           const retryAt = performance.now() + 5000
           failures.set(next.key, retryAt)
+          if (next.pole) lastFov = 0 // Fetch the ordinary atlas on the next frame.
           requestRender()
           retryAfter = Math.min(retryAfter, retryAt)
           console.warn(
             '[nasaSkyTiles] EXR load failed',
-            pathFor(next.z, next.x, next.y),
+            path,
             err,
           )
           pumpQueue()
@@ -525,26 +569,53 @@ export function createNasaSkyTileLayer(input: {
       // The exposure shader can read one adjacent tile on each side.
       // Keep each half of a multi-hour arc within that angular width.
       const arcZoom = arcRad > 0 ? Math.floor(Math.log2(2 * Math.PI / arcRad)) : meta.maxZ
-      const zoom = Math.min(Math.max(coverZ, arcZoom),
+      const requestedZoom = Math.min(Math.max(coverZ, arcZoom),
         chooseTileZoom(fov, heightPx, meta.maxZ, minDisplayZ, tileSize))
       camera.getWorldQuaternion(world)
       root.getWorldQuaternion(orientation).invert().multiply(world)
+      const axisY = forward.set(0,0,-1).applyQuaternion(orientation).y
+      const halfDiagonal = Math.hypot(1, camera.aspect) * fov / 2
+      const distance = Math.acos(Math.min(1, Math.abs(axisY))) / DEG
+      const pole = caps && requestedZoom >= 3 && arcRad <= 0 && distance < Math.min(18, 11.25+halfDiagonal)
+        ? Math.sign(axisY) : 0
       const now = performance.now()
       if (lastFov === fov && lastAspect === camera.aspect && lastStereo === stereo &&
-          zoom === targetZ && now < retryAfter &&
+          requestedZoom === lastRequestedZoom && pole === lastPole && now < retryAfter &&
           Math.abs(previous.dot(orientation)) > Math.cos(fov * DEG * 0.002)) return
       previous.copy(orientation)
       lastFov = fov
       lastAspect = camera.aspect
       lastStereo = stereo
+      lastRequestedZoom = requestedZoom
+      lastPole = pole
+      // Charge the active disk against the tile budget by pixel count.
+      capacity = maxSlots - (pole ? capSlots : 0)
+      if (caps && caps.uMwPole.value !== pole) {
+        caps.uMwCap.value?.dispose()
+        caps.uMwCap.value = null
+        caps.uMwPole.value = 0
+      }
       retryAfter = Infinity
       frame++
+      // Avoid isolated Z0 wedges or whole Z0 rings at the capacity limit.
+      // Find the finest complete level instead of truncating the request list.
+      const capKey = (pole > 0 ? 'north' : 'south') + (input.mobile ? '-mobile' : '')
+      // Inside the opaque part of the disk no surrounding detail is sampled.
+      // Keep the permanent cover for startup and retry with regular tiles on failure.
+      const capOnly = pole && distance+halfDiagonal < 7.5 && !failures.has(capKey)
+      let zoom = capOnly ? coverZ : requestedZoom
+      let visible: QueuedTile[] = []
+      while (zoom > coverZ) {
+        visible = viewTiles(camera, orientation, zoom, fov, stereo)
+        if (visible.length + cover.length <= capacity) break
+        zoom--
+      }
       const changedLevel = targetZ !== zoom
       targetZ = zoom
       queue.length = 0
       wanted.clear()
       const want = (spec: QueuedTile) => {
-        if (wanted.has(spec.key) || wanted.size >= capacity) return
+        if (wanted.has(spec.key)) return
         wanted.add(spec.key)
         const tile = residents.get(spec.key)
         if (tile) tile.lastWantedFrame = frame
@@ -565,14 +636,29 @@ export function createNasaSkyTileLayer(input: {
       for (const { x, y } of cover) {
         want({ z: coverZ, x, y, key: tileKey(coverZ, x, y), priority: 3 })
       }
-      if (zoom > coverZ) {
-        for (const spec of viewTiles(camera, orientation, zoom, fov, stereo)) want(spec)
+      if (pole && !caps?.uMwCap.value) {
+        want({ pole, z:0, x:0, y:0, key:capKey, priority:0 })
       }
-      if (changedLevel) refreshVisibility()
+      if (zoom > coverZ) {
+        for (const spec of visible) want(spec)
+      }
+      let evicted = false
+      while (residents.size > capacity) {
+        const victim = evictOldest()
+        if (!victim) break
+        release(victim)
+        evicted = true
+      }
+      if (changedLevel || evicted) refreshVisibility()
       pumpQueue()
     },
     dispose: () => {
       disposed = true
+      if (caps) {
+        caps.uMwCap.value?.dispose()
+        caps.uMwCap.value = null
+        caps.uMwPole.value = 0
+      }
       decoder?.terminate()
       pending.clear()
       queue.length = 0

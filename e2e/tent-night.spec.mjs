@@ -12,7 +12,7 @@ for(const flat of [true,false])test("diffusion de la lumière du bivouac de nuit
   await page.waitForFunction(()=>window.__astroQaImmersive?.isTerrainReady())
   const gallery=async()=>{
     await page.locator('.fg-toggle').click()
-    if(isMobile)await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
+    await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
   }
   await gallery()
   const model=isMobile?'ringstind':'bivouac'

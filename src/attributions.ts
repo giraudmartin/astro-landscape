@@ -28,6 +28,12 @@ export const APP_ATTRIBUTIONS: readonly AttributionEntry[] = [
     url: 'https://github.com/astronexus/HYG-Database',
   },
   {
+    id: 'gaia',
+    nameKey: 'settings.attr.gaia',
+    credit: 'Polar scope data from ESA’s Gaia mission, processed by the Gaia Data Processing and Analysis Consortium (DPAC). Gaia Collaboration, Gaia DR3 (2023).',
+    url: 'https://www.cosmos.esa.int/web/gaia/dr3',
+  },
+  {
     id: 'openngc',
     nameKey: 'settings.attr.openngc',
     credit:

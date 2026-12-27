@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mise en station · Comparateur Sadr3D</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#83e5bb;--muted:#a9b5c5;--line:#c4daff24;--panel:#0e131df5;font:14px "Segoe UI",system-ui,sans-serif;background:#090e17;color:#f2f6fc}
+body{margin:0;min-height:100svh;font-variant-numeric:tabular-nums}
+#sky{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+button{color:inherit;background:none;font:inherit;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:background .16s,color .16s;padding:0}
+button:hover{color:white;background:#ffffff0d}button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+svg{display:block;flex-shrink:0}.icon{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+.row,header,.group,.toolbar,.line,.status,.stat,.terrain,.controls,.tag,.switch,.data,.brand,.head,.title{display:flex;align-items:center}
+header,.head,.title,.line,.toolbar,.data{justify-content:space-between}
+header{background:#090e17ed;border-bottom:1px solid var(--line);padding:16px 3.2%;gap:16px;flex-wrap:wrap}
+.brand{font-size:15px;font-weight:650;gap:10px;letter-spacing:-.3px}.brand .icon{width:29px;height:29px;color:var(--mint)}.brand span{color:var(--muted);font-weight:400;border-left:1px solid var(--line);padding-left:16px;margin-left:6px}
+.group{gap:3px;padding:3px;border-radius:12px;background:#060a12a8;border:1px solid var(--line)}
+.group button,.switch button{height:32px;padding:0 12px;border-radius:9px;font-size:13px;font-weight:550;color:var(--muted)}
+.group button[aria-pressed=true]{color:white;background:#293340;box-shadow:0 1px 4px #0003}
+main{width:min(94%,1410px);margin:auto;padding:clamp(20px,4vh,58px) 0}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,2.1vw,34px);letter-spacing:-1.1px;font-weight:600;line-height:1.2}
+.head{gap:20px;flex-wrap:wrap;margin-bottom:clamp(24px,4vh,48px)}
+.controls{gap:14px;flex-wrap:wrap}.controls .group button{padding:0 14px}
+.controls .group button[aria-pressed=true],.switch button[aria-pressed=true]{background:#83e5bb22;color:var(--mint)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.4vw,48px);align-items:start}
+article{min-width:0;container-type:inline-size}
+.title{padding-bottom:14px;border-bottom:1px solid #d6e5ff36;margin-bottom:22px}
+h2{display:flex;gap:12px;align-items:center;font-size:17px;letter-spacing:-.35px;font-weight:550}
+h2 i{font:600 13px "Segoe UI",sans-serif;font-style:normal;color:var(--mint);border:1px solid #91f3c646;background:#112825;border-radius:8px;display:grid;place-items:center;width:27px;height:27px}
+.expand{font-size:12px;color:#c5cfdf;gap:6px;border-radius:8px;padding:7px}.expand .icon{width:15px}
+.wrap{width:min(100%,416px);margin:auto;container-type:inline-size}
+.panel,.toolbar,.pod,.disc{background:var(--panel);box-shadow:0 12px 40px #0104104d,0 1px 3px #0004;border:1px solid #c0d8ff2b}
+.panel,.pod{border-radius:20px;overflow:hidden}
+.toolbar{border-radius:15px;gap:4px;padding:5px;margin-bottom:8px}
+.switch{gap:2px;flex:1}
+.switch button{color:#eef2fa;gap:7px;flex:1;padding:0 6px;height:35px}
+.toolbar>button{padding:8px 10px;font-size:13px;border-left:1px solid var(--line);color:#e4ebf6}
+.toolbar>button:last-child{padding:7px;border:0;color:var(--muted)}
+.toolbar button:hover{border-radius:9px}
+small,.terrain{font-size:12px;color:var(--muted)}
+.status{font-size:12px;font-weight:550;gap:6px;color:var(--signal)}
+.status .icon{width:15px;height:15px;stroke-width:2}
+.pole{font-size:14px;font-weight:600;letter-spacing:-.2px}
+.tag{gap:6px;font-size:12px;color:var(--signal);background:color-mix(in srgb,var(--signal) 10%,#0d1620);padding:5px 10px;border-radius:50px}
+.tag:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.field{position:relative;overflow:hidden;background:radial-gradient(ellipse at 42% 42%,#1a2c41,#0b1424 54%,#060b14);isolation:isolate}
+.drawing{width:100%;height:100%;display:block}
+.field .drawing{position:absolute;inset:0}
+.data{gap:8px}.stat{align-items:flex-start;flex-direction:column;gap:5px}
+.stat b{font-size:18px;font-weight:550;letter-spacing:-.55px;line-height:1.2}
+.stat small{display:flex;gap:5px;align-items:center}.stat small .icon{width:14px;height:14px}
+.terrain{gap:8px;border-top:1px solid var(--line);padding:12px 18px;font-weight:450}
+.terrain b{margin-left:auto;color:#e3eaf3;font-weight:500}
+.clock{font-weight:550;letter-spacing:-1.3px;font-size:31px;color:var(--mint);line-height:1.1}.clock em{font-size:.62em;font-style:normal;font-weight:400;margin:0 4px}
+.a .field{height:clamp(236px,76cqw,314px)}
+.a .line{padding:14px 18px}
+.a .data{padding:17px 18px}
+.a .stat:first-child b{color:var(--mint);font-size:21px}
+.a .stat em{font-size:.76em;margin:0 3px;font-style:normal;font-weight:400}
+.a .stat+.stat{padding-left:6cqw;border-left:1px solid var(--line)}
+.a .overlay{position:absolute;inset:auto 16px 13px;display:flex;justify-content:space-between;align-items:center;color:#adbed1;font-size:11px}
+.a .overlay b{color:var(--signal);font-weight:550;font-size:13px}
+.b .panel{background:linear-gradient(125deg,#171f2cee,#0b1019fa)}
+.b .line{padding:16px 16px 4px}
+.b .split{display:grid;align-items:center;grid-template-columns:58% 1fr;padding:12px;gap:12px}
+.b .field,.disc{border-radius:50%;aspect-ratio:1;border:1px solid #c7ddff33;box-shadow:inset 0 0 20px #0008,0 0 0 4px #060b1266}
+.b .read{padding-right:10px}
+.b .clock{margin:5px 0}.b .direct{font-size:11px;color:var(--muted)}
+.b .stats{border-top:1px solid var(--line);margin-top:14px;padding-top:8px}
+.b .stat{flex-direction:row;align-items:baseline;justify-content:space-between;margin:6px 0}
+.b .stat b{font-size:14px;letter-spacing:-.2px}
+.b .terrain{border:0;padding:4px 16px 16px}
+.b .foot{background:#060a116b;border-top:1px solid var(--line);padding:12px 16px}
+.b .foot b{font-size:15px;color:var(--signal);font-weight:550}
+.c .toolbar{border-radius:24px}.c .toolbar button{border-radius:20px}
+.c .disc{position:relative;margin:16px auto;width:75%;background:linear-gradient(150deg,#374456,#0b1018 42%,#273142);padding:7px;box-shadow:0 12px 28px #0006,inset 0 0 0 4px #0e1621}
+.c .field{height:100%;border-radius:50%;border:1px solid #7d8a9e60}
+.c .pod{padding:16px 18px;background:#0d131eee;backdrop-filter:blur(16px)}
+.c .info{display:flex;flex-direction:column;gap:4px}.c .info:last-child{text-align:right}
+.c .info:last-child b{font-size:23px;font-weight:500;color:var(--signal);letter-spacing:-.6px}
+.c .data{border-top:1px solid var(--line);margin-top:14px;padding-top:13px}
+.c .stat b{font-size:16px}.c .stat:last-child{align-items:end}
+.c .label{margin-top:-28px;position:relative;justify-content:center;margin-bottom:10px;display:flex}
+.c .label .status{background:#101a24;border:1px solid #acdbf337;padding:6px 12px;border-radius:20px}
+.c .clock{font-size:26px}
+.laser .field{display:none}.laser .split{display:block}.laser .stats{margin:0;padding:0;border:0}.laser .stat{flex:1}.laser .disc{display:none}.laser .label{margin:10px auto}
+#chooser{display:none}.solo #chooser{display:flex}.solo .title{display:none}.solo .grid{display:block}.solo article{width:min(416px,100%);margin:0}
+.solo .head{margin-bottom:20px}.solo main{padding-top:20px}
+.phone article{margin:auto;width:min(100%,360px)}.phone .grid{justify-items:center}
+.phone .a .field{height:216px}.phone .c .disc{width:64%}
+.solo .target{display:block}
+.target{display:none;pointer-events:none;position:fixed;left:62%;top:51%;transform:translate(-50%,-50%);width:116px;color:var(--signal);z-index:-1}
+.note{font-size:12px;line-height:1.6;color:#b9c6d6;padding:24px 0 0;text-align:center}
+.solo .note{text-align:left}.note button{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+#beam{position:fixed;inset:0;pointer-events:none;z-index:-1;display:none}
+.solo.laser #beam{display:block}
+.solo.laser .target{width:32px}.target .icon{width:100%;height:auto}
+@container(max-width:350px){
+.switch button,.toolbar>button{font-size:12px;padding:6px;gap:4px}
+.toolbar>button:last-child{padding:5px}
+.b .split{grid-template-columns:54% 1fr;gap:8px;padding:9px}
+.b .stat b{font-size:12px}.b .read{padding-right:5px}.b .clock{font-size:25px}
+.b .stats{margin-top:6px;padding:0}.b .stat{margin:4px 0}
+.stat b,.c .stat b{font-size:15px}.stat small{font-size:11px}
+.a .data{padding:14px 12px}.a .stat+.stat{padding-left:3cqw}
+.pole{font-size:13px}
+}
+@media(max-width:1060px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:36px}.grid article:last-child{grid-column:1/-1;width:min(100%,430px);margin:auto}.solo .grid article{margin:0;width:min(100%,416px)}}
+@media(max-width:720px){
+header{padding:12px 4%;gap:10px}.brand{font-size:14px}.brand .icon{width:23px;height:23px}
+main{width:92%}.head{gap:16px;margin-bottom:20px}.controls{gap:6px}
+.controls .group button,.group button{font-size:12px;padding:0 8px;height:29px}
+.grid{grid-template-columns:1fr}.grid article,.grid article:last-child{max-width:416px;margin:auto;width:100%}.title{margin-bottom:12px}
+.solo .grid article{margin:auto}.solo .target,.solo.laser #beam{display:none}
+}
+</style>
+<canvas id="sky"></canvas>
+<header><div class="brand"><span id="logo" style="border:0;padding:0;margin:0"></span>Sadr3D <span>Prototypes</span></div>
+<div class="group" id="views"></div></header>
+<main><div class="head"><h1>Mise en station</h1>
+<div class="controls"><div id="chooser" class="group"></div><div class="group" id="side"></div><div class="group" id="aim"></div></div></div>
+<div id="cards" class="grid"></div>
+<div class="target"></div><svg id="beam" width="100%" height="100%"><line x1="50%" y1="100%" x2="62%" y2="51%" stroke="var(--signal)" stroke-width="2"/></svg>
+<p class="note">Simulation visuelle · Les réglages sont synchronisés entre les trois versions. <button id="reset">Réinitialiser</button></p></main>
+<script>
+const $=s=>document.querySelector(s)
+const paths={
+logo:'<circle cx="12" cy="12" r="9"/><path d="M2 12h5m10 0h5M12 2v5m0 10v5M6 17l5-6 3 3 4-5"/>',
+scope:'<circle cx="12" cy="12" r="8"/><path d="M1 12h7m8 0h7M12 1v7m0 8v7"/>',
+laser:'<circle cx="17" cy="6" r="4"/><path d="M3 20 14 9"/>',
+mountain:'<path d="M2 19 10 5l5 8 3-5 4 11ZM7 10l3 2 3-2"/>',
+check:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+expand:'<path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/>',
+grid:'<path d="M3 4h7v16H3zm11 0h7v16h-7z"/>',
+phone:'<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>',
+sky:'<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 17 6-7 4 5 3-3 5 5"/>',
+down:'<path d="m6 9 6 6 6-6"/>',up:'<path d="m6 15 6-6 6 6"/>'}
+const icon=k=>'<svg aria-hidden="true" class="icon" viewBox="0 0 24 24">'+paths[k]+'</svg>'
+$('#logo').innerHTML=icon('logo')
+const names=['Plein ciel','Compacte','Oculaire']
+const defaults={view:0,side:0,aim:0,mode:0,chosen:0,fold:0}
+let state={...defaults}
+function random(seed){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
+function sky(){
+const el=$('#sky'),w=innerWidth,h=innerHeight,d=Math.min(devicePixelRatio,2)
+el.width=w*d;el.height=h*d
+const ctx=el.getContext('2d'),rand=random(332)
+ctx.scale(d,d)
+const g=ctx.createLinearGradient(0,0,0,h)
+;['#070c14','#121e30','#25344b','#44526a'].forEach((v,i)=>g.addColorStop(i/3,v))
+ctx.fillStyle=g;ctx.fillRect(0,0,w,h)
+for(let i=0;i<w*h/62;i++){
+ const x=rand()*w,y=rand()*h,r=.18+rand()**8*1.05
+ ctx.fillStyle='rgba(219,232,255,'+(.07+rand()*.63)+')'
+ ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()
+}
+for(let j=0;j<3;j++){
+ctx.fillStyle=['#192438','#111b2b','#090f1a'][j];ctx.beginPath();ctx.moveTo(0,h)
+for(let x=0;x<w+4;x+=3){
+ const f=x/w+j*1.8
+ ctx.lineTo(x,h*(.89+j*.052+.047*Math.sin(10*f)+.024*Math.sin(29*f)+.009*Math.sin(80*f))+rand()*6)
+}
+ctx.lineTo(w,h);ctx.fill()
+}}
+onresize=sky;sky()
+function drawing(id,wide=false){
+ const south=state.side,rand=random(52+south)
+ const [x,y]=south?[-41,39]:[143,88]
+ const n=state.aim?1:0
+ const box=wide?'-375 -280 750 560':'-267 -267 534 534'
+ let s='<svg class="drawing" viewBox="'+box+'" preserveAspectRatio="xMidYMid meet"><defs><radialGradient id="glow'+id+'"><stop stop-color="#fff"/><stop offset=".18" stop-color="#f4faff"/><stop offset=".32" stop-color="#b2d8ff" stop-opacity=".58"/><stop offset="1" stop-color="#72baff" stop-opacity="0"/></radialGradient></defs>'
+ const star=(a,b,r)=>'<circle cx="'+(a-n*57)+'" cy="'+(b+n*39)+'" r="'+r+'" fill="url(#glow'+id+')"/>'
+ for(let i=0;i<660;i++)s+=star(rand()*920-460,rand()*700-350,1.3+rand()**6*5)
+ s+='<g stroke="#c3d6e8" fill="none" stroke-width="2.1" opacity=".87">'
+ const oct=[[x,y],[-139,-119],[105,-117],[70,26]]
+ if(south){
+ s+='<path d="M-25 91h50M0 66v50"/><polygon points="'+oct.join(' ')+'" stroke-dasharray="6 5"/>'
+ oct.forEach(([a,b],i)=>{s+='<circle cx="'+a+'" cy="'+b+'" r="14"/><text x="'+(a+20)+'" y="'+(b-14)+'" font-size="32" fill="#fff" stroke="none">'+'σχυτ'[i]+'</text>'})
+ }else{
+ for(const r of [160,168,176])s+='<circle r="'+r+'" stroke-width="'+(r===168?1.4:2.2)+'"/>'
+ for(let i=0;i<72;i++){
+ const mark=i%18===0?'M0 0V-202M0 -240V-247M-8 -156H8M-8 -164H8M-8 -172H8M-8 -180H8':i%6===0?'M0 -176V-193M0 -160V-142':'M0 -176V-184M0 -160V-152'
+ s+='<path transform="rotate('+i*5+')" d="'+mark+'"/>'
+ }
+ s+='<g font-size="33" fill="#fff" stroke="none" text-anchor="middle" dominant-baseline="central"><text y="-222">0</text><text x="222">3</text><text y="222">6</text><text x="-222">9</text></g>'
+ }
+ s+='</g><g stroke="#83e5bb" fill="none"><path d="M0 '+(south?91:0)+'L'+x+' '+y+'" stroke-dasharray="6 7" stroke-width="2"/><circle cx="'+x+'" cy="'+y+'" r="18" stroke-width="3"/></g>'
+ if(south)oct.slice(1).forEach(([a,b])=>s+=star(a,b,13))
+ return s+star(x,y,21)+'</svg>'
+}
+const btn=(key,v,label,title='')=>'<button data-k="'+key+'" data-v="'+v+'" aria-pressed="'+(state[key]===v)+'" title="'+title+'">'+label+'</button>'
+function render(){
+ const {view,side,aim,chosen,mode,fold}=state
+ document.body.className=['compare','solo','phone'][view]+(mode?' laser':'')
+ document.body.style.setProperty('--signal',aim?'#ffbf7b':'#83e5bb')
+ for(const [id,key,labels] of [['views','view',['grid','sky','phone'].map((k,i)=>icon(k)+['Comparer','Dans le ciel','Mobile'][i])],['chooser','chosen',['A','B','C']],['side','side',['Nord','Sud']],['aim','aim',['Aligné','Décalé']]]){
+ $('#'+id).innerHTML=labels.map((v,i)=>btn(key,i,v)).join('')
+ }
+ const pole=side?'Pôle sud céleste':'Pôle nord céleste',name=side?'σ Octantis':'Polaire',az=side?'180°':'0°',alt=side?'33,90°':'45,92°',margin=side?'28,14°':'35,72°'
+ const clock=(side?'10':'4')+'<em>h</em>'+(side?'44':'03')
+ const offset=aim?(side?'38′':'16′'):'0′',status=aim?'À ajuster':'Pôle visé'
+ const badge='<span class="status">'+icon(aim?'scope':'check')+status+'</span>'
+ const terrain='<div class="terrain">'+icon('mountain')+'Marge sur le relief<b>+'+margin+'</b></div>'
+ const stat=(l,v)=>'<div class="stat"><small>'+l+'</small><b>'+v+'</b></div>'
+ const coords=stat('Azimut',az)+stat('Hauteur',alt)
+ const bar='<div class="toolbar"><div class="switch">'+btn('mode',1,icon('laser')+'Laser')+btn('mode',0,icon('scope')+'Viseur')+'</div><button data-k="locate">Voir le pôle</button>'+btn('fold',1-fold,icon(fold?'up':'down'),fold?'Déplier':'Replier')+'</div>'
+ const field=(i,extra='')=>'<div class="field">'+drawing(i,i===0)+extra+'</div>'
+ const title='<span class="pole">'+pole+'</span>'
+ const mini='<div class="panel"><div class="line" style="padding:14px 16px">'+badge+'<small>Écart · '+offset+'</small></div></div>'
+ const a='<div class="panel"><div class="line">'+title+'<span class="tag">'+status+'</span></div>'+field(0,'<div class="overlay"><span>Vue directe</span><b>Écart '+offset+'</b></div>')+'<div class="data">'+(mode?stat('Écart',offset):stat(name,clock))+coords+'</div>'+terrain+'</div>'
+ const b='<div class="panel"><div class="line">'+title+badge+'</div><div class="split">'+field(1)+'<div class="read">'+(mode?'':'<small>'+name+'</small><div class="clock">'+clock+'</div><div class="direct">Vue directe</div>')+'<div class="stats">'+coords+'</div></div></div>'+terrain+'<div class="line foot"><small>Écart au pôle</small><b>'+offset+'</b></div></div>'
+ const c='<div class="disc">'+field(2)+'</div><div class="label">'+badge+'</div><div class="pod"><div class="line"><div class="info">'+(mode?title:'<small>'+name+' · Vue directe</small><div class="clock">'+clock+'</div>')+'</div><div class="info"><small>Écart au pôle</small><b>'+offset+'</b></div></div><div class="data">'+coords+stat('Marge relief','+'+margin)+'</div></div>'
+ $('#cards').innerHTML=[a,b,c].map((content,i)=>view===1&&chosen!==i?'':'<article class="'+'abc'[i]+'"><div class="title"><h2><i>'+'ABC'[i]+'</i>'+names[i]+'</h2><button class="expand" data-k="open" data-v="'+i+'">Isoler '+icon('expand')+'</button></div><div class="wrap">'+bar+(fold?mini:content)+'</div></article>').join('')
+ $('.target').innerHTML=mode?icon('scope'):drawing(3)
+}
+document.addEventListener('click',e=>{
+ const button=e.target.closest('button')
+ if(!button)return
+ const k=button.dataset.k,v=Number(button.dataset.v)
+ if(button.id==='reset')state={...defaults}
+ else if(k==='open'){state.view=1;state.chosen=v}
+ else if(k==='locate'){state.view=1;state.chosen='abc'.indexOf(button.closest('article').className)}
+ else if(k)state[k]=v
+ render()
+ if(['open','view','locate'].includes(k))scrollTo(0,0)
+})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){state.view=0;render()}})
+render()
+</script>
+</html>

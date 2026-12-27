@@ -124,7 +124,6 @@ import { useDockSkyOverlay } from './useDockSkyOverlay'
 import { setLandscapeTarget } from './landscapeTarget'
 import { ToastHost } from './AppToast'
 import { useAppToast } from './useAppToast'
-import { ShareLinkIcon } from './psIcons'
 import { sampleElevationM } from './lightPollution/sampleElevation'
 import {
   currentShareUrl,
@@ -2120,25 +2119,6 @@ export default function App() {
                 <MapDockIcon size={16} state={dockLayout ?? 'hidden'} />
               </button>
               ) : null}
-              {!isPhone && <button
-                type="button"
-                className="celestial-dock__toggle immersive__share-btn"
-                aria-label={
-                  isPhone
-                    ? t('immersive.share.shareView')
-                    : t('immersive.share.copyLink')
-                }
-                title={
-                  isPhone
-                    ? t('immersive.share.shareView')
-                    : t('immersive.share.copyLink')
-                }
-                onClick={() => {
-                  void shareCurrentView()
-                }}
-              >
-                <ShareLinkIcon size={16} />
-              </button>}
               </>
             }
             onExit={() => leaveFraming(() => {

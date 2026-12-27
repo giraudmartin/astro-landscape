@@ -115,8 +115,8 @@ function Cube({size=24,strokeWidth=2}={}){
     <path d="M12 22V12"/>
   </svg>
 }
-export function ForegroundTools({store,phone,grouped,share,onOpen,disabled}:{
-  store:ForegroundStore;phone:boolean;grouped:boolean;share:()=>void;onOpen:()=>void;disabled:boolean
+export function ForegroundTools({store,phone,onPolar,share,onOpen,disabled}:{
+  store:ForegroundStore;phone:boolean;onPolar?:()=>void;share:()=>void;onOpen:()=>void;disabled:boolean
 }){
   const {t,locale}=useLocale()
   const {panel,items,selected,pending,sizes,error}=useSyncExternalStore(store.subscribe,store.read)
@@ -195,7 +195,7 @@ export function ForegroundTools({store,phone,grouped,share,onOpen,disabled}:{
       document.removeEventListener('keydown',key,true)
     }
   },[open,panel,close,disabled,item,pending,limit,store,deleting])
-  const title=t(grouped?'objects.more':'objects.title')
+  const title=t('objects.more')
   const library=()=>store.update({panel:'library',pending:null,selected:null,error:null})
   const dismiss=<button type="button" className="fg-close" aria-label={t('common.close')} onClick={close}><CompactCloseIcon/></button>
   const h=item?.human
@@ -230,20 +230,25 @@ export function ForegroundTools({store,phone,grouped,share,onOpen,disabled}:{
       aria-label={title} aria-expanded={open} title={title} onClick={()=>{
         if(open)return close()
         // Keep the framing rail open until a desktop tool is chosen.
-        if(phone||!grouped)onOpen()
-        if(grouped)store.update({panel:'more'})
-        else library()
+        if(phone)onOpen()
+        store.update({panel:'more'})
       }}>
-      {grouped?<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <g transform="translate(2 2) scale(0.8)">
           {[4,10,16].map(y=><circle key={y} cx="10" cy={y} r="1.6"/>)}
         </g>
-      </svg>:<Cube size={16} strokeWidth={1.6}/>}
+      </svg>
     </button>
     {open&&overlay(<div ref={sheet} data-tour-anchor={browsing ? "foreground" : undefined} className={'fg-sheet '+(phone?'phone ':'')+(panel??(pending?'placing':'editing'))}
-      role="group" aria-label={t('objects.title')}>
+      role="group" aria-label={panel==='more'?title:t('objects.title')}>
       {panel==='more'?<>
         <button onClick={()=>{if(!phone)onOpen();library()}}><Cube size={20} strokeWidth={1.5}/>{t('objects.title')}</button>
+        <button disabled={!onPolar} onClick={()=>{close();if(!phone)onOpen();trigger.current?.focus();onPolar?.()}}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/>
+            <circle cx="15" cy="9" r="1.4" fill="currentColor"/>
+          </svg>{t('polar.title')}
+        </button>
         <button onClick={()=>{close();share()}}><ShareLinkIcon size={20}/>{t('immersive.share.shareView')}</button>
       </>:panel==='library'?<>
         <header><b>{t('objects.foreground')}</b>

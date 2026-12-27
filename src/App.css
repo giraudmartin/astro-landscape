@@ -1967,10 +1967,6 @@ html:is(.map-dock-large, .map-dock-half)
 }
 
 @container immersive-stage (max-width: 1060px) {
-  .immersive__top-bar .immersive__share-btn {
-    display: none;
-  }
-
   .vf-capture-capsule__mode > span,
   .vf-capture-capsule__timelapse > span {
     display: none;

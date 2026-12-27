@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-250 -250 500 500" fill="none" stroke="currentColor">
+  <title>Réticule polaire nord</title>
+  <g id="northPlate" stroke-width="3">
+    <circle r="160"/><circle r="168" stroke-width="1.8"/><circle r="176"/>
+    <g id="quarter">
+      <path transform="rotate(5)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(10)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(15)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(20)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(25)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(30)" d="M0 -176V-192M0 -160V-143"/>
+      <path transform="rotate(35)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(40)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(45)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(50)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(55)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(60)" d="M0 -176V-192M0 -160V-143"/>
+      <path transform="rotate(65)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(70)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(75)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(80)" d="M0 -176V-184M0 -160V-152"/>
+      <path transform="rotate(85)" d="M0 -176V-184M0 -160V-152"/>
+      <path d="M0 0V-206M0 -237V-244M-8 -156H8M-8 -164H8M-8 -172H8M-8 -180H8"/>
+    </g>
+    <use href="#quarter" transform="rotate(90)"/><use href="#quarter" transform="rotate(180)"/><use href="#quarter" transform="rotate(270)"/>
+    <g font-family="Arial,sans-serif" font-size="36" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" dominant-baseline="central">
+      <text y="-223">0</text><text x="223">3</text><text y="223">6</text><text x="-223">9</text>
+    </g>
+  </g>
+</svg>

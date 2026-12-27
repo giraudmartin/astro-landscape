@@ -264,17 +264,23 @@ export function createNightSky(opts?: {
   const mwPhotoUniform = { value: 0 }
   const mwBrightnessUniform = { value: 1 }
   const mwSaturationUniform = { value: 1 }
+  const polarCaps = {
+    uMwCap: { value: null as THREE.Texture | null },
+    uMwPole: { value: 0 },
+  }
 
   const milkyShaderHook = (material: THREE.MeshBasicMaterial, neighbors: SkyTileNeighbors) => {
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, neighbors)
+      Object.assign(shader.uniforms, neighbors, polarCaps)
       shader.uniforms.uMwArc = vectorLayers.trailArcRad
       shader.uniforms.uMoonContrast = vectorLayers.moonContrast
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
           ${MOON_CONTRAST_GLSL}
+          varying vec3 vMwDirection;
           varying float vMoonContrast;`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vMwDirection = normalize(position);
           vMoonContrast = moonContrast(1.0);`)
       shader.uniforms.uMilkyWayExposure = exposureUniform
       shader.uniforms.uMilkyWayAmount = milkyWayAmountUniform
@@ -287,6 +293,9 @@ export function createNightSky(opts?: {
           '#include <map_pars_fragment>',
           /* glsl */ `
             #include <map_pars_fragment>
+            varying vec3 vMwDirection;
+            uniform sampler2D uMwCap;
+            uniform float uMwPole;
             varying float vMoonContrast;
             uniform float uMilkyWayExposure;
             uniform float uMilkyWayAmount;
@@ -343,6 +352,14 @@ export function createNightSky(opts?: {
             // a longitude shift. The sphere projection handles declination.
             if (uMwArc <= 0.0) {
               #include <map_fragment>
+              // Same J2000 directions as the atlas, orthographic within 11.25°.
+              // Blend before the display curve, leaving the layer opacity intact.
+              if (uMwPhoto > 0.5 && uMwPole * vMwDirection.y > 0.9807) {
+                vec2 disk = normalize(vMwDirection).xz / sin(PI / 16.0);
+                float weight = 1.0 - smoothstep(0.74, 0.995, length(disk));
+                vec3 cap = textureLod(uMwCap, disk * 0.5 + 0.5, 0.).rgb;
+                diffuseColor.rgb = mix(diffuseColor.rgb, cap, weight);
+              }
               diffuseColor = milkyDisplay(diffuseColor);
             } else {
               float span = uMwArc * uMwGrid.x / (2.0 * PI);
@@ -361,7 +378,7 @@ export function createNightSky(opts?: {
         )
         .replace('#include <colorspace_fragment>', '')
     }
-    material.customProgramCacheKey = () => 'astro-milky-way-v12'
+    material.customProgramCacheKey = () => 'astro-milky-way-v13'
     material.depthWrite = false
     material.needsUpdate = true
     attachStelProjector(material, { refractSky: true })
@@ -382,6 +399,7 @@ export function createNightSky(opts?: {
       return true
     }
     milkyWayTiles = createNasaSkyTileLayer({
+      polarCaps: folder === 'milkyway' ? polarCaps : undefined,
       mobile: opts?.mobile,
       layer: folder,
       manifest: milkyManifest,

@@ -39,7 +39,7 @@ function largeModel(){
 }
 
 test.use({trace:'off'})
-test('prompt, import GLB local, réouverture, placement et suppression',async({page,isMobile,context},info)=>{
+test('prompt, import GLB local, réouverture, placement et suppression',async({page,context},info)=>{
   test.setTimeout(150000)
   const shots='artifacts/foreground/'+info.project.name+'-'
   await context.grantPermissions(['clipboard-write','clipboard-read'])
@@ -53,7 +53,7 @@ test('prompt, import GLB local, réouverture, placement et suppression',async({p
   }
   const gallery=async()=>{
     await page.locator('.fg-toggle').click()
-    if(isMobile)await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
+    await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
   }
   await openPlanner(page)
   await enter()

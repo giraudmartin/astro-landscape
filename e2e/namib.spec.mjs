@@ -22,7 +22,7 @@ test('Namib 06 en 3D locale et en vues rendues, sans accès direct au scan', asy
   for(const mode of modes){
     if(mode==='views')await page.route('**/api/scans/*',route=>route.fulfill({status:204}))
     await page.locator('.fg-toggle').click()
-    if(isMobile)await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
+    await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
     await expect(page.locator('.fg-sheet input[type=file]')).toHaveCount(0)
     await page.locator('[data-object=namib06]').click()
     const loaded=page.waitForResponse(r=>r.url().endsWith('/api/scans/namib06'))
@@ -42,7 +42,7 @@ test('Namib 06 en 3D locale et en vues rendues, sans accès direct au scan', asy
     await page.screenshot({path:'artifacts/namib/'+info.project.name+'-'+mode+'.png'})
     if(mode==='visitor'&&response.status()===200)expect(sawSheet).toBe(false)
     await page.locator('.fg-toggle').click()
-    if(isMobile)await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
+    await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
     await page.locator('.fg-placed button').click()
     await expect(editor.locator('input').first()).toHaveValue('45')
     await editor.getByRole('button',{name:'Supprimer'}).click()

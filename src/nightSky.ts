@@ -305,15 +305,17 @@ export function createNightSky(opts?: {
               return (uv - 0.5) * (1.0 - 1.0 / uMwGrid.y) + 0.5;
             }
             vec4 exposureSample(vec2 uv) {
+              vec4 sampleColor = vec4(0.);
               if (uv.x < 0.0 && uMwLeftUv.z > 0.0) {
                 vec2 left = (uv + vec2(1.,0.) + uMwLeftUv.xy) * uMwLeftUv.z;
-                return textureLod(uMwLeft, tileUv(left), 0.);
-              }
-              if (uv.x > 1.0 && uMwRightUv.z > 0.0) {
+                sampleColor = textureLod(uMwLeft, tileUv(left), 0.);
+              } else if (uv.x > 1.0 && uMwRightUv.z > 0.0) {
                 vec2 right = (uv - vec2(1.,0.) + uMwRightUv.xy) * uMwRightUv.z;
-                return textureLod(uMwRight, tileUv(right), 0.);
+                sampleColor = textureLod(uMwRight, tileUv(right), 0.);
+              } else {
+                sampleColor = textureLod(map, tileUv(uv), 0.);
               }
-              return textureLod(map, tileUv(uv), 0.);
+              return sampleColor;
             }
 
             vec4 milkyDisplay(vec4 color) {
@@ -398,7 +400,6 @@ export function createNightSky(opts?: {
     celestialLayers.add(vectorLayers.root)
     milkyFolderMounted = folder
     milkyLayers.set(folder, milkyWayTiles)
-    console.info('[nightSky] milky layer mounted', folder)
     return true
   }
 

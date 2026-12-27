@@ -15,10 +15,11 @@ const response = () => Response.json({ hourly, timezone: 'Europe/Paris', utc_off
 const network = vi.fn<typeof fetch>()
 
 beforeEach(() => {
+  vi.useFakeTimers({ now: new Date('2026-06-10T12:00Z') })
   network.mockReset()
   vi.stubGlobal('fetch', network)
 })
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('planner to Open-Meteo', () => {
   it('coalesces nearby concurrent requests and preserves valid zero values', async () => {
@@ -51,7 +52,26 @@ describe('planner to Open-Meteo', () => {
     expect(result.timezone).toBe('Europe/Paris')
     const [live, archive] = network.mock.calls.map(([url]) => new URL(String(url)))
     expect(archive.origin + archive.pathname).toBe(OPEN_METEO_ARCHIVE_URL)
-    expect(archive.search).toBe(live.search)
+    expect(archive.searchParams.get('start_date')).toBe(live.searchParams.get('start_date'))
+    expect(archive.searchParams.get('hourly')).not.toMatch(/visibility|precipitation_probability/)
+  })
+
+  it('uses the archive directly for old dates without visibility', async () => {
+    vi.setSystemTime(new Date('2026-12-01T12:00Z'))
+    network.mockResolvedValueOnce(Response.json({ hourly: { ...hourly, visibility: undefined } }))
+    const result = await fetchWeatherForecast({ ...query, longitude: 14 })
+    expect(String(network.mock.calls[0][0])).toContain(OPEN_METEO_ARCHIVE_URL)
+    expect(result.hours[0].visibilityMeters).toBeNaN()
+  })
+
+  it('skips distant future dates and never falls back to archives for today', async () => {
+    vi.setSystemTime(new Date('2026-01-01T12:00Z'))
+    await expect(fetchWeatherForecast({ ...query, longitude: 15 })).rejects.toThrow('coverage')
+    expect(network).not.toHaveBeenCalled()
+    vi.setSystemTime(new Date('2026-06-01T12:00Z'))
+    network.mockRejectedValueOnce(new Error('offline'))
+    await expect(fetchWeatherForecast({ ...query, longitude: 15 })).rejects.toThrow('offline')
+    expect(network).toHaveBeenCalledTimes(1)
   })
 
   it('evicts a rejected request so a later retry can succeed', async () => {

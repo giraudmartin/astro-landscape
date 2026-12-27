@@ -1184,6 +1184,8 @@ export function ImmersiveView({
       forecast: null,
     }),
   )
+  const [weatherPanelOpen, setWeatherPanelOpen] = useState(false)
+  const wantsForecast = weatherSettings.followForecast && (weatherPanelOpen || weatherSettings.enabled)
   const [weatherForecast, setWeatherForecast] =
     useState<ViewfinderWeatherForecast | null>(null)
   const [weatherForecastStatus, setWeatherForecastStatus] =
@@ -1367,9 +1369,7 @@ export function ImmersiveView({
   ])
 
   useEffect(() => {
-    // Fetch whenever Prévisions is selected so the card can show Open-Meteo
-    // data even while simulation is Off (toggle alone gates the 3D render).
-    if (!weatherSettings.followForecast) {
+    if (!wantsForecast) {
       setWeatherForecast(null)
       setWeatherForecastStatus('idle')
       return
@@ -1399,7 +1399,7 @@ export function ImmersiveView({
     return () => {
       cancelled = true
     }
-  }, [weatherSettings.followForecast, date, observerLat, observerLon])
+  }, [wantsForecast, date, observerLat, observerLon])
 
   const renderDiagLiveRef = useRef<RenderDiagLive>(createRenderDiagLive())
   const qaPerfRef = useRef<QaPerfApi | null>(null)
@@ -6329,6 +6329,8 @@ export function ImmersiveView({
         {chromeCompact ? (
           <>
             <ViewfinderWeatherControl
+              open={weatherPanelOpen}
+              onOpenChange={setWeatherPanelOpen}
               preparing={weatherActivation !== null}
               manual={weatherSettings}
               weather={weatherControls}
@@ -6362,6 +6364,8 @@ export function ImmersiveView({
             aria-label={t('immersive.toolCapsuleAria')}
           >
             <ViewfinderWeatherControl
+              open={weatherPanelOpen}
+              onOpenChange={setWeatherPanelOpen}
               preparing={weatherActivation !== null}
               manual={weatherSettings}
               weather={weatherControls}

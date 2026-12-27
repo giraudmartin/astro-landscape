@@ -164,13 +164,6 @@ function WeatherGlyph({
   return <CloudIcon className={className} />
 }
 
-function initialWeatherCollapsed(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false
-  }
-  return window.matchMedia('(max-width: 720px)').matches
-}
-
 function formatNumber(
   value: number,
   locale: string,
@@ -190,9 +183,7 @@ export function WeatherCard({
   const locale = intlLocale(appLocale)
   const fmt = (value: number, options?: Intl.NumberFormatOptions) =>
     formatNumber(value, locale, options)
-  const [collapsed, setCollapsed] = useState(() =>
-    embedded ? false : initialWeatherCollapsed(),
-  )
+  const [collapsed, setCollapsed] = useState(true)
   const isCollapsed = embedded ? false : collapsed
   const [forecast, setForecast] = useState<WeatherForecast | null>(null)
   const [state, setState] = useState<'idle' | 'loading' | 'error' | 'ready'>(
@@ -201,7 +192,7 @@ export function WeatherCard({
 
   useEffect(() => {
     let active = true
-    if (!location || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (isCollapsed || !location || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       setForecast(null)
       setState('idle')
       return () => {
@@ -230,7 +221,7 @@ export function WeatherCard({
     return () => {
       active = false
     }
-  }, [date, location?.lat, location?.lon])
+  }, [isCollapsed, date, location?.lat, location?.lon])
 
   const liveCurrent = useMemo(() => {
     if (!forecast) return null
@@ -437,10 +428,9 @@ export function WeatherCard({
                         <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
                         <circle cx="12" cy="12" r="3" />
                       </svg>
-                      {fmt(
-                        Math.round(current.visibilityMeters / 1000),
-                      )}{' '}
-                      km
+                      {Number.isFinite(current.visibilityMeters)
+                        ? fmt(Math.round(current.visibilityMeters / 1000)) + ' km'
+                        : '—'}
                     </strong>
                   </div>
                 </div>

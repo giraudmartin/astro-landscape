@@ -347,10 +347,6 @@ function buildStyle(): StyleSpecification {
         },
       },
     ],
-    terrain: {
-      source: 'terrain',
-      exaggeration: TERRAIN_EXAGGERATION,
-    },
     light: {
       anchor: 'map',
       color: '#ffffff',
@@ -915,6 +911,7 @@ export function MapCanvas({
         }
       }
       void waitForStyleLoaded(map).then(() => {
+        if (mapRef.current !== map || !map.style) return
         applyPlMapOverlay(map, {
           enabled: plHeatmapEnabledRef.current,
           opacity: plHeatmapOpacityRef.current,
@@ -1085,6 +1082,14 @@ export function MapCanvas({
       showAllPersonalSpots,
     }
 
+    // MapLibre's globe switches to Mercator at z12. Its terrain pass
+    // requires a fog matrix that the spherical projection doesn't provide.
+    const syncTerrain = () => {
+      if (!map.style || dockedRef.current) return
+      const enabled = map.getZoom() >= 12
+      if (enabled === Boolean(map.getTerrain())) return
+      map.setTerrain(enabled ? { source: 'terrain', exaggeration: TERRAIN_EXAGGERATION } : null)
+    }
     let mapReadyDone = false
     const onMapReady = () => {
       if (mapReadyDone) return
@@ -1092,20 +1097,8 @@ export function MapCanvas({
       // A single raster level avoids a visible boundary between the overview
       // and detailed light maps when the camera looks towards the horizon.
       map.setSourceTileLodParams(1, 3, PL_MAP_OVERLAY_SOURCE_ID)
-      // Satellite imagery needs distance-based detail as the horizon comes into view.
-      // Docked immersive maps stay flat mercator — never arm 3D terrain there.
-      if (!dockedRef.current) {
-        map.setTerrain({
-          source: 'terrain',
-          exaggeration: TERRAIN_EXAGGERATION,
-        })
-      } else {
-        try {
-          map.setTerrain(null)
-        } catch {
-          /* style mid-reload */
-        }
-      }
+      syncTerrain()
+      map.on('zoom', syncTerrain)
       ensureGlobeMilkyWayLayer(map)
       // Playhead UTC — never Date.now(), or first shade tiles disagree with the dock.
       ensureNightShadeLayer(map, skyUtcMsRef.current)
@@ -1364,6 +1357,7 @@ export function MapCanvas({
       clearLongPressTimer()
       clearSpotActionOpenTimer()
       spotActionOpenGen += 1
+      map.off('zoom', syncTerrain)
       map.off('click', onMapClick)
       map.off('contextmenu', onMapContextMenu)
       map.off('dragstart', onMapGestureStart)

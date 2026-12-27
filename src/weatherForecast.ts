@@ -56,7 +56,6 @@ export function isUsableWeatherHour(hour: WeatherHour): boolean {
     Number.isFinite(hour.cloudCoverMid) &&
     Number.isFinite(hour.cloudCoverHigh) &&
     Number.isFinite(hour.precipitationMm) &&
-    Number.isFinite(hour.visibilityMeters) &&
     Number.isFinite(hour.windSpeedKmh) &&
     Number.isFinite(hour.weatherCode)
   )
@@ -70,12 +69,12 @@ const hourlyFields = [
   'cloud_cover_mid',
   'cloud_cover_high',
   'precipitation',
-  'precipitation_probability',
-  'visibility',
   'wind_speed_10m',
   'relative_humidity_2m',
   'weather_code',
-].join(',')
+]
+const archiveFields = hourlyFields.join(',')
+const forecastFields = [...hourlyFields, 'precipitation_probability', 'visibility'].join(',')
 
 async function loadOpenMeteoHours(
   baseUrl: string,
@@ -95,7 +94,7 @@ async function loadOpenMeteoHours(
   url.search = new URLSearchParams({
     latitude: String(latitude),
     longitude: String(longitude),
-    hourly: hourlyFields,
+    hourly: baseUrl === OPEN_METEO_ARCHIVE_URL ? archiveFields : forecastFields,
     timezone: 'auto',
     start_date: startDate,
     end_date: endDate,
@@ -125,7 +124,8 @@ async function loadOpenMeteoHours(
       humidity: value(hourly.relative_humidity_2m, index),
       weatherCode: value(hourly.weather_code, index),
     }))
-    .filter(isUsableWeatherHour)
+    .filter(hour => isUsableWeatherHour(hour) &&
+      (baseUrl === OPEN_METEO_ARCHIVE_URL || Number.isFinite(hour.visibilityMeters)))
   // Open-Meteo often returns hourly timestamps with null metrics for dates
   // outside its usable forecast/archive window — treat that as unavailable.
   if (!hours.length) {
@@ -154,25 +154,25 @@ export function fetchWeatherForecast({
   const existing = cache.get(key)
   if (existing) return existing
 
-  const request = (async () => {
-    try {
-      return await loadOpenMeteoHours(OPEN_METEO_FORECAST_URL, {
-        latitude,
-        longitude,
-        startDate,
-        endDate,
+  // Open-Meteo includes today in its 16-day forecast window.
+  const day = 86_400_000
+  const today = Math.floor(Date.now() / day)
+  const first = Date.parse(startDate) / day
+  const last = Date.parse(endDate) / day
+  if (!(first >= Date.parse('1940-01-01') / day && first <= last && first <= today + 15)) {
+    return Promise.reject(new Error('Date outside Open-Meteo coverage'))
+  }
+  const range = {
+    latitude, longitude, startDate,
+    endDate: last > today + 15 ? new Date((today + 15) * day).toISOString().slice(0, 10) : endDate,
+  }
+  const archive = () => loadOpenMeteoHours(OPEN_METEO_ARCHIVE_URL, range)
+  const request = first < today - 92
+    ? archive()
+    : loadOpenMeteoHours(OPEN_METEO_FORECAST_URL, range).catch(error => {
+        if (last >= today) throw error
+        return archive()
       })
-    } catch {
-      // Past planner days fall outside the live forecast window. Archive keeps
-      // Viewfinder cloud bands able to follow the playhead on those dates.
-      return await loadOpenMeteoHours(OPEN_METEO_ARCHIVE_URL, {
-        latitude,
-        longitude,
-        startDate,
-        endDate,
-      })
-    }
-  })()
   cacheSetBounded(cache, key, request, 16)
   request.catch(() => {
     if (cache.get(key) === request) cache.delete(key)

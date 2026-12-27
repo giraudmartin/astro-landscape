@@ -2187,7 +2187,7 @@ export default function App() {
             <WeatherCard
               date={date}
               playheadUtcMs={playheadUtcMs}
-              location={weatherLocation}
+              location={infoDrawerOpen ? weatherLocation : null}
               embedded
               onHourSelect={(utcMs) => onPlayheadChange(utcMs)}
             />

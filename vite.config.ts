@@ -28,6 +28,11 @@ export default defineConfig({
       '#tzf-wasm-bytes': resolve(rootDir, 'src/tzfWasmBytes.ts'),
     },
   },
+  // Serve GeoTIFF’s lazy codecs at stable module paths across dev cache rebuilds.
+  optimizeDeps: {
+    exclude: ['geotiff'],
+    include: ['geotiff > xml-utils/get-attribute', 'geotiff > xml-utils/find-tags-by-name'],
+  },
   plugins: [react(), localScans(), mapterhornProxyPlugin()],
   build: {
     rolldownOptions: { input: { main: resolve(rootDir, 'index.html'), aurores: resolve(rootDir, 'aurores.html') } },

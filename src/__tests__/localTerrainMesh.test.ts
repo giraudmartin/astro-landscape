@@ -73,6 +73,17 @@ describe('terrain radii', () => {
 })
 
 describe('enhanceOceanPixelData', () => {
+  it('uses the same exposure gain for every channel, even near clipping', () => {
+    const data = new Uint8ClampedArray([6, 14, 36, 255, 0, 3, 210, 255])
+    enhanceOceanPixelData(data)
+    const gain = data[2]! / 36
+    expect(gain).toBeGreaterThan(1)
+    expect(Math.abs(data[0]! - 6 * gain)).toBeLessThan(1)
+    expect(Math.abs(data[1]! - 14 * gain)).toBeLessThan(1)
+    expect(data[4]).toBe(0)
+    expect(data[6]).toBe(255)
+  })
+
   it('lifts near-black blue sea pixels and leaves basalt alone', () => {
     const data = new Uint8ClampedArray([
       6, 14, 36, 255, // dark blue ocean

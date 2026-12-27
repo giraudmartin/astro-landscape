@@ -1435,6 +1435,7 @@ export const fr = {
       "direction": "Direction du vent",
       "roughness": "Rugosité",
       "reflection": "Intensité des reflets",
+      "satellite": "Influence satellite",
       "wet": "Sable mouillé",
       "advanced": "Réglages avancés",
       "quality": "Résolution du miroir",

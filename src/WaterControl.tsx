@@ -11,7 +11,7 @@ export type WaterControlProps = {
 export function WaterControl({value, onChange}: WaterControlProps) {
   const t = useT()
   const patch = (change: Partial<WaterSettings>) => onChange({...value,...change})
-  const range = (key: 'wind'|'direction'|'reflection'|'roughness'|'wet', max: number, unit='%') => (
+  const range = (key: 'wind'|'direction'|'reflection'|'satellite'|'roughness'|'wet', max: number, unit='%') => (
     <label className="vf-landscape-menu__field">
       <span className="vf-landscape-menu__label">
         <span>{t(`viewfinder.water.${key}`)}</span>
@@ -36,7 +36,10 @@ export function WaterControl({value, onChange}: WaterControlProps) {
           {WATER_TYPES.map(type=><option key={type} value={type}>{t(`viewfinder.water.${type}`)}</option>)}
         </select>
       </label>
-      <div className="vf-sky-panel__section-body">{range('reflection',150)}</div>
+      <div className="vf-sky-panel__section-body">
+        {range('reflection',150)}
+        {range('satellite',100)}
+      </div>
       <details>
         <summary>{t('viewfinder.water.advanced')}</summary>
         <div className="vf-sky-panel__section-body">

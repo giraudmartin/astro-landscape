@@ -91,7 +91,7 @@ uniform vec3 hydroBounds, wSun, wMoon;
 uniform vec4 wParams, wFlags;
 uniform vec2 wWind, wSize, wFlow, wShutter;
 uniform float wBase, wTime, wSeaMesh, wOcean;
-uniform float wType, wWet, wShelter;
+uniform float wType, wWet, wShelter, wSatellite;
 uniform float wMoonlight, wPlane, wCapture, wAtmosphere;
 varying vec3 wPoint;
 uniform mat3 wMirrorRotation;
@@ -142,6 +142,9 @@ vec3 water(vec3 base) {
   if(mask.a<0.5) return base;
   bool sand=max(max(mask.r,mask.g),mask.b)<.3;
   bool marine=mask.r>.5;
+  // The untextured ocean disc can intersect low-lying salt lagoons.
+  // Only the terrain carries the satellite imagery for inland water.
+  if(wSeaMesh>.5 && !marine && !sand) discard;
   bool bay=wType==2. || (wType==0. && marine && wShelter>0.);
   bool sea=wType==3. || (wType==0. && marine && !bay);
   bool river=wType==4. || (wType==0. && mask.b>.5);
@@ -226,10 +229,17 @@ vec3 water(vec3 base) {
     sky=pow(reflected,vec3(2.2));
     if(sceneMirror) light=vec3(0.);
   }
-  vec3 tint=sea?vec3(.007,.045,.077):river?vec3(.037,.068,.052):vec3(.009,.072,.088);
-  vec3 body=tint*(.018+day+.09*wMoonlight);
+  vec3 body=vec3(.045)*(.018+day+.09*wMoonlight);
+  #ifdef USE_MAP
+  // Use the lit terrain after its saturation and contrast corrections.
+  // Fade brightness first, keeping channel ratios until low influence.
+  float luma=dot(base,vec3(.2126,.7152,.0722));
+  vec3 dimmed=base*min(1.,body.r/max(luma,.00001));
+  body=mix(mix(body,dimmed,smoothstep(0.,.5,wSatellite)),base,wSatellite);
+  #endif
   f*=lake ? (1.-.46*chop)*(bay ? .74+.26*wShelter : 1.) : .55;
-  vec3 water=body*(1.-f)+wParams.w*(f*sky+light);
+  // Only remove the fraction of body light actually replaced by reflections.
+  vec3 water=body*(1.-f*min(wParams.w,1.))+wParams.w*(f*sky+light);
   // Linear light. Leave nearby ripples and steep downward views clear.
   float mist=wAtmosphere*smoothstep(.17,.31,-wSun.y)
     *smoothstep(25.,220.,dist)*(1.-smoothstep(0.,.10,abs(v.y)));
@@ -272,7 +282,7 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
     wParams:{value:new T.Vector4()},wFlags:{value:new T.Vector4()},wAtmosphere:{value:0},
     wWind:{value:new T.Vector2()},wSize:{value:new T.Vector2()},
     wBase:{value:0},wFlow:{value:new T.Vector2()},wTime:{value:0},wShutter:{value:new T.Vector2()},wOcean:{value:0},
-    wType:{value:0},wWet:{value:0},wShelter:{value:0},
+    wType:{value:0},wWet:{value:0},wShelter:{value:0},wSatellite:{value:0},
     wPlane:{value:0},wCapture:{value:0},mirrorMap:{value:null as T.Texture|null}
   }
   function patch(mat:T.Material) {
@@ -376,6 +386,7 @@ export function createWaterSurface(invalidate: () => void, report: (status: Wate
       }
       kind=['', 'Lac','Baie','Mer','Rivière'][typeIndex]||detected
       u.wType.value=typeIndex
+      u.wSatellite.value=settings.satellite/100
       u.wShelter.value=kind==='Baie' ? shelter||.65 : 0
       u.wWet.value=beach ? wet/100 : 0
       const landscape=variant>=3 && (((kind==='Lac'||kind==='Baie') &&

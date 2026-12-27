@@ -2763,8 +2763,8 @@ async function liftImageryExposure(
 }
 
 /**
- * Open-ocean Esri tiles crush to near-black in mid/far atlases. Lift dark,
- * cool pixels toward a readable sea tone without inventing inland water.
+ * Open-ocean tiles can be nearly black. Increase exposure without
+ * shifting the source RGB ratios toward a predefined sea colour.
  */
 export function enhanceOceanPixelData(data: Uint8ClampedArray): void {
   for (let i = 0; i < data.length; i += 4) {
@@ -2775,13 +2775,10 @@ export function enhanceOceanPixelData(data: Uint8ClampedArray): void {
     // Strict sea only â loose "cool+dark" painted basalt ridges blue.
     const seaBlue = b > r + 12 && b > g + 8
     if (lum >= 0.13 || !seaBlue) continue
-    const targetR = 58
-    const targetG = 96
-    const targetB = 118
-    const w = 0.55 * (1 - lum / 0.13)
-    data[i] = Math.round(r + (targetR - r) * w)
-    data[i + 1] = Math.round(g + (targetG - g) * w)
-    data[i + 2] = Math.round(b + (targetB - b) * w)
+    const gain = Math.min(255 / b, 1 + 1.5 * (1 - lum / 0.13))
+    data[i] = Math.round(r * gain)
+    data[i + 1] = Math.round(g * gain)
+    data[i + 2] = Math.round(b * gain)
   }
 }
 

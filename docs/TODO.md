@@ -52,6 +52,8 @@
 
 ### Eau en immersion
 
+- [ ] Quand l’eau simulée est désactivée, empêcher le disque océanique de traverser le terrain des lagunes basses sans charger de tuiles hydrographiques supplémentaires. Reproduire les stries à Hutt Lagoon (−28.15881, 114.24017, hauteur 1,70 m, azimut 75°).
+
 - [ ] Sur téléphone physique, mesurer le temps GPU par image à cadrage fixe avec et sans reflets des nuages, puis avec les aurores activées. [Corrections déjà vérifiées dans Chromium](DONE.md#nuages-aurores-et-reflets).
 - [ ] Vérifier la détection des baies sur des côtes découpées et des fjords, avec plusieurs points de mesure par bassin. Confronter la bande de sable réfléchissante à des photos prises à différentes marées.
 - [ ] Segmenter les plans d’eau par composante, comparer les cotes à des stations datées et construire un indice de confiance par berge. Reproduire les rejets du lac Blanc et la coupure de la pointe du Raz avec les [mesures de l’étude](ETUDE_EAU.md).

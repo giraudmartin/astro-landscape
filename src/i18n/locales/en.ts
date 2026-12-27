@@ -1425,6 +1425,7 @@ export const en = {
       "direction": "Wind direction",
       "roughness": "Roughness",
       "reflection": "Reflection strength",
+      "satellite": "Satellite influence",
       "wet": "Wet sand",
       "advanced": "Advanced settings",
       "quality": "Mirror resolution",

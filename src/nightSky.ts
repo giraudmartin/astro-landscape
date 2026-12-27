@@ -261,9 +261,8 @@ export function createNightSky(opts?: {
 
   const exposureUniform = { value: MILKY_WAY_EXPOSURE }
   const milkyWayAmountUniform = { value: 1 }
-  const mwGradeOnUniform = { value: 0 }
+  const mwPhotoUniform = { value: 0 }
   const mwBrightnessUniform = { value: 1 }
-  const mwContrastUniform = { value: 1 }
   const mwSaturationUniform = { value: 1 }
 
   const milkyShaderHook = (material: THREE.MeshBasicMaterial, neighbors: SkyTileNeighbors) => {
@@ -279,9 +278,8 @@ export function createNightSky(opts?: {
           vMoonContrast = moonContrast(1.0);`)
       shader.uniforms.uMilkyWayExposure = exposureUniform
       shader.uniforms.uMilkyWayAmount = milkyWayAmountUniform
-      shader.uniforms.uMwGradeOn = mwGradeOnUniform
+      shader.uniforms.uMwPhoto = mwPhotoUniform
       shader.uniforms.uMwBrightness = mwBrightnessUniform
-      shader.uniforms.uMwContrast = mwContrastUniform
       shader.uniforms.uMwSaturation = mwSaturationUniform
 
       shader.fragmentShader = shader.fragmentShader
@@ -292,9 +290,8 @@ export function createNightSky(opts?: {
             varying float vMoonContrast;
             uniform float uMilkyWayExposure;
             uniform float uMilkyWayAmount;
-            uniform float uMwGradeOn;
+            uniform float uMwPhoto;
             uniform float uMwBrightness;
-            uniform float uMwContrast;
             uniform float uMwSaturation;
             uniform float uMwArc;
             uniform vec2 uMwGrid;
@@ -320,12 +317,19 @@ export function createNightSky(opts?: {
 
             vec4 milkyDisplay(vec4 color) {
               color.rgb *= uMilkyWayAmount * uMilkyWayExposure;
-              if (uMwGradeOn > 0.5) {
-                color.rgb *= uMwBrightness;
-                color.rgb = (color.rgb - 0.5) * uMwContrast + 0.5;
-                float luma = dot(max(color.rgb, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
-                color.rgb = max(mix(vec3(luma), color.rgb, uMwSaturation), vec3(0.0));
+              const vec3 weights = vec3(0.2126, 0.7152, 0.0722);
+              vec3 rgb = max(color.rgb, vec3(0.0));
+              float luma = dot(rgb, weights);
+              if (uMwPhoto > 0.5) {
+                // In linear light, keep faint dust distinct from the bright bulge.
+                // Ease off the gain for HDR peaks to preserve their colours.
+                float clouds = smoothstep(0.035, 0.30, luma);
+                float peaks = smoothstep(0.45, 1.0, luma);
+                float gain = mix(0.94, 1.12, clouds) - 0.12 * peaks;
+                rgb *= gain * mix(vec3(1.0), vec3(1.045, 1.01, 0.95), clouds * (1.0 - peaks));
+                luma = dot(rgb, weights);
               }
+              color.rgb = max(mix(vec3(luma), rgb, uMwSaturation), vec3(0.0)) * uMwBrightness;
               // Average the same displayed layer as in the viewfinder. Applying
               // the nonlinear output curve after averaging lifts dark dust lanes.
               return linearToOutputTexel(color);
@@ -357,7 +361,7 @@ export function createNightSky(opts?: {
         )
         .replace('#include <colorspace_fragment>', '')
     }
-    material.customProgramCacheKey = () => 'astro-milky-way-v11'
+    material.customProgramCacheKey = () => 'astro-milky-way-v12'
     material.depthWrite = false
     material.needsUpdate = true
     attachStelProjector(material, { refractSky: true })
@@ -605,13 +609,9 @@ export function createNightSky(opts?: {
           ? MILKY_WAY_EXPOSURE
           : nebExp
       exposureUniform.value = THREE.MathUtils.lerp(expNoAtmo, expAtmo, atmoAmt)
-      const gradeLive =
-        Math.abs(milkyWayNebLook.brightness - 1) > 0.001 ||
-        Math.abs(milkyWayNebLook.saturation - 1) > 0.001
-      mwGradeOnUniform.value = gradeLive ? 1 : 0
-      mwBrightnessUniform.value = gradeLive ? milkyWayNebLook.brightness : 1
-      mwContrastUniform.value = 1
-      mwSaturationUniform.value = gradeLive ? milkyWayNebLook.saturation : 1
+      mwPhotoUniform.value = nakedEye ? 0 : 1
+      mwBrightnessUniform.value = milkyWayNebLook.brightness
+      mwSaturationUniform.value = milkyWayNebLook.saturation * (nakedEye ? 1 : 1.17)
 
       const deepEnough = nightOn && deepNight > 0.05
       const mwBaseOp =

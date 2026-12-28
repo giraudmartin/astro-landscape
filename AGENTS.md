@@ -4,6 +4,10 @@ Quand une idée émerge pendant le travail et qu’on manque de temps pour la tr
 
 À chaque fonctionnalité terminée, vérifier [docs/TODO.md](docs/TODO.md) et supprimer les entrées correspondantes. Si une entrée regroupe plusieurs tâches, conserver celles qui restent à faire.
 
+# Reels Instagram de Sphere
+
+Pour chaque Reel de démonstration, lire le [processus de production](docs/VIDEOS_INSTAGRAM.md#production-des-reels) et la fiche du sujet avant de commencer. Utiliser le Reel Atacama comme référence. Faire valider le montage sans texte ajouté avant de passer à After Effects. Travailler sur une copie, ranger les livrables dans `photo-sightline/reseaux/reels` hors du dépôt et mettre à jour le suivi.
+
 # Notes de version et validation avant push
 
 - À chaque merge vers `develop`, relire les changements et mettre à jour la fiche en cours dans [src/releases/notes.json](src/releases/notes.json) en français et en anglais. Regrouper les changements visibles par nouveauté, amélioration ou correctif. Signaler les changements purement internes pendant la revue.

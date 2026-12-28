@@ -28,6 +28,8 @@ export type SkySample = {
   azimuthDeg: number
   altitudeApparentDeg: number
   sunRadiusDeg: number
+  /** Apparent vertical diameter relative to the unrefracted diameter. */
+  sunVerticalScale?: number
   separationDeg: number
   angularDiameterDeg: number
   /** Apparent solar altitude (deg) at the same instant — drives sky lighting. */
@@ -97,6 +99,11 @@ function sampleAt(
     const radiusKm = MOON_MEAN_RADIUS_KM - depth * slope
     if (radiusKm > 0) umbra = { axis, offsetKm: moon.addScaledVector(axis, -depth), radiusKm }
   }
+  const sunRadiusDeg = RAD2DEG * Math.asin(695700 / (sunEq.dist * KM_PER_AU))
+  const sunVerticalScale = sunHoriz.altitude < 12 && sunHoriz.altitude > -2
+    ? clamp((apparentAltitudeDeg(sunHoriz.altitude + sunRadiusDeg, elevationMeters) -
+        apparentAltitudeDeg(sunHoriz.altitude - sunRadiusDeg, elevationMeters)) / (2 * sunRadiusDeg), .78, 1)
+    : 1
   return {
     datetimeUtc: datetimeUtc.toISOString(),
     azimuthDeg: geometric.azimuth,
@@ -105,7 +112,8 @@ function sampleAt(
       elevationMeters,
     ),
     angularDiameterDeg: angularDiameterDegFromDistanceKm(distanceKm),
-    sunRadiusDeg: RAD2DEG * Math.asin(695700 / (sunEq.dist * KM_PER_AU)),
+    sunRadiusDeg,
+    sunVerticalScale,
     separationDeg,
     umbra,
     sunAltitudeDeg: apparentAltitudeDeg(sunHoriz.altitude, elevationMeters),

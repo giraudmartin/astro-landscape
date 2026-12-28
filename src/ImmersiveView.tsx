@@ -146,6 +146,7 @@ import {
   type MilkyWayNebLook,
 } from './milkyWayNebLook'
 import { createSkyBodies } from './skyBodies'
+import { TelescopeInspector, type TelescopeObservation } from './TelescopeInspector'
 import { PanoDraw } from './PanoDraw'
 import { PanoReview } from './PanoReview'
 import { PhotoFrameOverlay } from './PhotoFrameOverlay'
@@ -1030,6 +1031,11 @@ export function ImmersiveView({
   const groundNightRef = useRef(effectiveGround)
   groundNightRef.current = effectiveGround
   const [moonlightEnabled, setMoonlightEnabled] = useState(savedImmersive.moonlightEnabled)
+  const [sunGlare, setSunGlare] = useState(savedImmersive.sunGlare)
+  const [moonGlare, setMoonGlare] = useState(savedImmersive.moonGlare)
+  const [classicMoon, setClassicMoon] = useState(savedImmersive.classicMoon)
+  const [inspection, setInspection] = useState<TelescopeObservation | null>(null)
+  useEffect(() => { if (!active) setInspection(null) }, [active])
   const [showTrajectories, setShowTrajectories] = useState(
     savedImmersive.showTrajectories,
   )
@@ -1274,6 +1280,9 @@ export function ImmersiveView({
     atmosphereAmount: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.atmosphereAmount : atmosphereAmount,
     moonlightEnabled: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.moonlightEnabled : moonlightEnabled,
     showTrajectories: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.showTrajectories : showTrajectories,
+    sunGlare,
+    moonGlare,
+    classicMoon,
     airglowGreen: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowGreen : airglowGreen,
     airglowRed: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowRed : airglowRed,
     airglowWaves: nakedEye ? DEFAULT_IMMERSIVE_SETTINGS.airglowWaves : airglowWaves,
@@ -1313,6 +1322,9 @@ export function ImmersiveView({
         starGlow,
         showMilkyWay,
         showTrajectories,
+        sunGlare,
+        moonGlare,
+        classicMoon,
         atmosphereAmount,
         autoSatellite,
         moonlightEnabled,
@@ -1364,6 +1376,9 @@ export function ImmersiveView({
     starGlow,
     showMilkyWay,
     showTrajectories,
+    sunGlare,
+    moonGlare,
+    classicMoon,
     atmosphereAmount,
     autoSatellite,
     moonlightEnabled,
@@ -4613,6 +4628,13 @@ export function ImmersiveView({
           elevationM: sceneGroundElevM,
           camera,
           showTrajectories: skyTogglesRef.current.showTrajectories,
+          sunGlare: skyTogglesRef.current.sunGlare,
+          moonGlare: skyTogglesRef.current.moonGlare,
+          // Use the same geometric altitude as the overlay. Refraction on
+          // the apparent Sun otherwise leaves a visible twilight seam.
+          moonlightStrength: lpMat.uniforms.uMoonStrength.value *
+            (1 - THREE.MathUtils.smoothstep(lpMat.uniforms.uSunAltitude.value, -14, -3)),
+          classicMoon: skyTogglesRef.current.classicMoon,
         })
         auroraAnimating = aurora.update(auroraRef.current.settings, auroraRef.current.field,
           siteAt(camera.position.x,camera.position.z), utc, sunAlt, lock?.now ?? performance.now(),
@@ -5234,6 +5256,9 @@ export function ImmersiveView({
     atmosphereAmount,
     autoSatellite,
     moonlightEnabled,
+    sunGlare,
+    moonGlare,
+    classicMoon,
     airglowUserAdjusted,
     airglowGreen,
     airglowRed,
@@ -5639,6 +5664,12 @@ export function ImmersiveView({
       atmosphereAmount,
       moonlightEnabled,
       onMoonlightChange: editLook(setMoonlightEnabled),
+      sunGlare,
+      moonGlare,
+      classicMoon,
+      onClassicMoonChange: editLook(setClassicMoon),
+      onSunGlareChange: editLook(setSunGlare),
+      onMoonGlareChange: editLook(setMoonGlare),
       showTrajectories,
       onShowTrajectoriesChange: editLook(setShowTrajectories),
       airglowAuto: !airglowUserAdjusted,
@@ -5927,6 +5958,7 @@ export function ImmersiveView({
           ))}
         </div>
       ) : null}
+      {active && inspection && <TelescopeInspector observation={inspection} onClose={() => setInspection(null)} />}
       <div className="moon-preview-pitch-stack">
         <ViewPitchHud pitchDeg={pitchDeg} stageVfovDeg={stageVfovDeg} stripView={stripOpen ? stripFrameView : null} viewportHeight={size.h} />
       </div>
@@ -6264,6 +6296,7 @@ export function ImmersiveView({
               canCenter
               targetLocked={targetLocked}
               onMinimize={() => setTargetMinimized(true)}
+              onInspect={setInspection}
               onFind={openFinder}
               onClose={() => onSelectCelestial(null)}
               onToggleTargetLock={() => {

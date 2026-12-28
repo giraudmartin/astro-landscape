@@ -362,7 +362,6 @@ export function ViewfinderCaptureCapsule({
           data-tour-anchor="vf-lens"
           onClick={openCameraFromPill}
         >
-          <span className="vf-capture-capsule__phone-camera"><CameraBodyIcon size={17} /></span>
           <span className="moon-preview-dock__rec" aria-hidden="true" />
           {lensSummary}
         </button>

@@ -4,6 +4,10 @@
 
 ## À faire
 
+### Rendu lunaire
+
+- [ ] Calibrer les croissants à 15°, 20° et 30° du Soleil (hauteurs de 1° et 8°) et les éclipses annulaires à 14 et 35 mm sur des photos de référence à exposition connue. Vérifier la lumière cendrée et le contraste des mers sur les gibbeuses au téléobjectif.
+
 ### Mini-carte
 
 - [ ] Étendre l’affichage des GLB importés sur la mini-carte aux objets du catalogue et aux personnages.
@@ -34,8 +38,8 @@
 
 ### Lancement de Sphere
 
-- [ ] Valider le [montage V5 du Reel en musique](VIDEOS_INSTAGRAM.md) et publier après vérification de la mise en production.
-- [ ] Lancer les [démonstrations détaillées](VIDEOS_INSTAGRAM.md) avec le nouveau timelapse sur rail, puis les éclipses.
+- [ ] Finaliser l’intro et l’outro du [Reel V15](VIDEOS_INSTAGRAM.md) dans After Effects et publier après vérification de la mise en production.
+- [ ] Choisir la musique et publier le Reel photo Atacama (montage validé et exporté). Poursuivre les [démonstrations](VIDEOS_INSTAGRAM.md#les-15-reels-de-démonstration) avec le panorama aux Tre Cime puis le timelapse fixe et motorisé à Deadvlei.
 
 ### Référencement de Sadr3D
 

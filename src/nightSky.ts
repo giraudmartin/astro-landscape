@@ -203,6 +203,7 @@ export function createNightSky(opts?: {
   const starMaterial = vectorLayers.points.material as THREE.ShaderMaterial
   const eclipsePlanets = new THREE.Points(new THREE.BufferGeometry(), starMaterial)
   eclipsePlanets.name = 'eclipsePlanets'
+  eclipsePlanets.renderOrder = vectorLayers.points.renderOrder
   eclipsePlanets.frustumCulled = false
   eclipsePlanets.visible = false
   vectorLayers.root.add(eclipsePlanets)
@@ -614,7 +615,11 @@ export function createNightSky(opts?: {
       vectorLayers.updateGrid(gridView)
       azimuthGrid.update(gridView)
 
-      milkyWayAmountUniform.value = showMilkyWay ? 1 : 0
+      // The diffuse atlas contains unresolved stars. At telephoto scale
+      // let the point catalogue take over without changing the sky veil.
+      milkyWayAmountUniform.value = showMilkyWay
+        ? THREE.MathUtils.lerp(.09, 1, THREE.MathUtils.smoothstep(Math.log2(stageFov), 0, 4))
+        : 0
       if (milkyManifest) {
         const eyeLayer = nakedEye && milkyManifest.layers['milkyway-eye']
         remountMilkyFolder(eyeLayer ? 'milkyway-eye' : MILKY_WAY_TILE_LAYER)

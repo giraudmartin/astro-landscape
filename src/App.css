@@ -12658,6 +12658,31 @@ button.ov-capsule:hover {
   margin: 12px 0 0;
 }
 
+.celestial-target__grid--moon {
+  grid-template-columns: 1fr 1fr minmax(max-content, 1fr);
+  column-gap: 6px;
+}
+
+.celestial-target__illumination {
+  white-space: nowrap;
+}
+
+.celestial-target--sheet:has(.moon-inspect-trigger, .sun-inspect-trigger) {
+  max-height: min(580px, 70dvh, calc(100dvh - var(--mobile-above-dock, 162px) - 80px));
+  background: rgba(14, 16, 22, 0.94);
+}
+
+/* The collapsed clock occupies only 56px above the bottom inset. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body:not(:has(.moon-timeline-dock)) .celestial-target--sheet:has(.moon-inspect-trigger, .sun-inspect-trigger) {
+    max-height: calc(100dvh - var(--mobile-dock-bottom, 10px) - 120px);
+  }
+}
+
+.alignment-entry button + button {
+  margin-top: 8px;
+}
+
 .celestial-target__grid dt {
   margin: 0;
   color: var(--ui-text-muted);
@@ -15081,15 +15106,6 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
       padding: 0;
       gap: 0;
     }
-
-    .vf-capture-capsule.is-compact:not(.is-expanded)
-      .vf-capture-capsule__bar--pill
-      .moon-preview-dock__rec {
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-    }
   }
 
   /* Expanded: full capture bar only (Libre/Photo/Pano) — tools gone from layout. */
@@ -15751,7 +15767,8 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
       100dvh - var(--imm-phone-top) - var(--imm-phone-bar-h) -
         max(12px, env(safe-area-inset-bottom, 0px)) - var(--float-bottom, 28px)
     ) !important;
-    z-index: 31;
+    /* With the map above the viewfinder, the toolbar (34) crosses the sheet. */
+    z-index: 35;
     transform: none !important;
     background: rgba(14, 16, 22, 0.78);
     border: 1px solid rgba(255, 255, 255, 0.14);
@@ -15947,12 +15964,17 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   /* Bearing in the top-bar band (same row as the buttons) — saves a full row. */
   .moon-preview-bearing-tape {
     top: calc(var(--imm-phone-top) + (var(--imm-phone-bar-h) - 28px) / 2);
-    width: min(220px, calc(100vw - 280px));
+    /* Eight 34px tools, seven gaps and clearance on the right. */
+    --bearing-clearance: calc(8 * var(--imm-phone-bar-h) + 7 * var(--imm-phone-gap) + max(16px, env(safe-area-inset-right) + 8px));
+    --bearing-width: clamp(72px, 100vw - 2 * var(--bearing-clearance), 220px);
+    width: var(--bearing-width);
+    left: min(50%, 100% - var(--bearing-clearance) - var(--bearing-width) / 2);
   }
 
   .moon-preview-bearing-tape__readout {
     /* Hang just under the bar; keep the tape window itself in the button row. */
     margin-top: 1px;
+    white-space: nowrap;
   }
 
   /* Pitch + tools: side gutters beside the centered dock, so the band runs
@@ -16782,11 +16804,8 @@ html.keyboard-open .spot-save-card {
 }
 html.keyboard-open .map-card--spot-save { max-height: none; overflow: visible; }
 
-.vf-capture-capsule__phone-camera { display: none; }
 .immersive.immersive--tlapse-playing .immersive__hint { display: none; }
 @media (max-width: 440px) {
-  .vf-capture-capsule__phone-camera { display: flex; }
-  .vf-capture-capsule.is-compact .vf-capture-capsule__bar--pill .moon-preview-dock__rec { display: none; }
   .immersive { --imm-phone-gap: 3px; }
 }
 @media (min-width: 390px) and (max-width: 440px) {
@@ -16798,7 +16817,7 @@ html.keyboard-open .map-card--spot-save { max-height: none; overflow: visible; }
   .immersive .vf-capture-capsule.is-compact:not(.is-expanded) .vf-capture-capsule__lens {
     display: flex;
     flex: none;
-    margin-left: 4px;
+    margin-left: 8px;
   }
   .vf-capture-capsule.is-compact .vf-capture-capsule__bar--pill :is(.vf-capture-capsule__detail,.vf-capture-capsule__dot) { display:none; }
 }

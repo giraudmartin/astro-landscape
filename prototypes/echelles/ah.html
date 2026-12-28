@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Échelles · Entre 02A et 02H</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#7ddea8;--glass:rgba(20,20,26,.72)}
+body{margin:0;background:#07080c;color:#f6f7fa;font:14px/1.45 system-ui,sans-serif}
+main{width:min(1168px,94%);margin:42px auto}
+h1{font-size:clamp(28px,5vw,41px);letter-spacing:-.05em;line-height:1.1;margin:8px 0}
+small{font:600 11px monospace;letter-spacing:.14em;color:var(--mint)}
+p{color:#9aa3b5;margin:10px 0 20px}
+nav,.group,footer,header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{position:sticky;top:0;background:#07080cf5;z-index:2;padding:12px 0;justify-content:space-between}
+.group{background:#202227;border-radius:10px;padding:4px;gap:2px}
+button{color:inherit;background:none;border:0;cursor:pointer;font:inherit;padding:0}
+.group button,footer button{padding:7px 13px;border-radius:7px;font-size:13px;font-weight:550;color:#bec1ca}
+button[aria-pressed=true]{background:#7ddea82e;color:#b8f1cf}
+button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+#grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:8px}
+.card{border-radius:14px;overflow:hidden;text-align:left;background:#11131a;box-shadow:0 0 0 1px #ffffff12}
+.card:hover{box-shadow:0 0 0 1px var(--mint)}
+header{padding:13px 15px;gap:12px;font-weight:600}
+header b,footer b{font:600 12px monospace;color:var(--mint)}
+header span{margin-left:auto;color:#9397a0;font-weight:400;font-size:18px}
+.map{position:relative;isolation:isolate;overflow:hidden;height:146px;display:block;background:#88715b}
+.map:before{content:"";position:absolute;inset:0;z-index:-1;background:url(carte.png) left bottom / 107% auto no-repeat}
+[data-view=terre] .card .map:before{background-position:left top 28%}
+[data-view=route] .card .map:before{background-position:left top 62%}
+
+[data-view=white] .card .map:before{background:#fff}
+[data-view=night] .card .map:before{background:#08090d}
+.scale{
+ position:absolute;bottom:12px;right:10px;display:flex;align-items:center;gap:10px;
+ background:var(--glass);color:#f4f6fb;border:1px solid #ffffff1a;
+ border-radius:999px;padding:8px 13px;
+ box-shadow:inset 0 1px 0 #ffffff0f;
+ backdrop-filter:blur(22px) saturate(1.08);-webkit-backdrop-filter:blur(22px) saturate(1.08);
+ font:650 12px/14px system-ui,sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums
+}
+.line{display:block;width:var(--w);height:2px;position:relative;color:var(--mint);background:currentColor;border-radius:4px}
+.line:before,.line:after{content:"";position:absolute;top:50%;width:2px;height:8px;border-radius:3px;background:currentColor;transform:translate(-50%,-50%)}
+.line:after{left:100%}
+
+.s2,.s5,.s6{--tick:20%}
+.s2{padding:7px 13px;border-color:#7ddea861}
+.s2 .line,.s5 .line,.s6 .line{height:9px;background:linear-gradient(currentColor,currentColor) center bottom / 100% 2px no-repeat,repeating-linear-gradient(90deg,transparent 0 calc(var(--tick) - 1px),currentColor calc(var(--tick) - 1px) var(--tick)) left bottom / 100% 5px no-repeat;border-radius:0}
+.s2 .line:before,.s2 .line:after,.s5 .line:before,.s5 .line:after,.s6 .line:before,.s6 .line:after{height:9px}
+.s2 .line,.s4 .line,.s6 .line{order:-1}
+.s3 .line,.s4 .line{height:8px;background:linear-gradient(currentColor,currentColor) center / 100% 2px no-repeat, linear-gradient(currentColor,currentColor) center / 2px 6px no-repeat}
+.s5,.s6{--tick:25%}
+.s5 .line,.s6 .line{height:8px}
+.s5 .line:before,.s5 .line:after,.s6 .line:before,.s6 .line:after{height:8px}
+dialog{background:#11131a;border:1px solid #ffffff25;border-radius:14px;padding:0;max-width:96vw}
+dialog::backdrop{background:#07080bf0}
+dialog .map{height:auto;width:min(94vw,573px,calc((100dvh - 106px)*.451));aspect-ratio:859/1902}
+dialog .map:before{background-position:left bottom;background-size:107% auto}
+footer{padding:9px;justify-content:space-between;gap:3px;font-size:13px}
+footer button{background:#303239;font-size:17px;padding:4px 10px}
+@media(max-width:760px){#grid{grid-template-columns:1fr}main{margin-top:24px}.group button{padding:6px 9px}nav{gap:5px}}
+</style>
+<main>
+<small>VUE IMMERSIVE &nbsp; / &nbsp; SÉRIE 04</small>
+<h1>Entre 02A et 02H</h1>
+<p>Les deux originales en haut, puis quatre essais avec la capsule de la 02A. Clique sur une variante pour la voir sur la carte entière.</p>
+<nav>
+<div class="group" data-key="view" role="group" aria-label="Fond de carte">
+<button data-v="lac" aria-pressed="true">Lac clair</button>
+<button data-v="terre">Relief</button>
+<button data-v="route">Route</button><button data-v="white">Blanc</button><button data-v="night">Nuit</button>
+</div>
+<div class="group" data-key="distance" role="group" aria-label="Distance simulée">
+<button data-v="0">Proche</button>
+<button data-v="1" aria-pressed="true">Moyenne</button>
+<button data-v="2">Lointaine</button>
+</div>
+<div class="group" data-key="unit" role="group" aria-label="Unité">
+<button data-v="0" aria-pressed="true">km</button><button data-v="1">mi</button>
+</div>
+</nav>
+<div id="grid"></div>
+<p>Maquettes sur capture fixe. Les distances sont illustratives.</p>
+</main>
+<dialog aria-label="Aperçu de la carte agrandie">
+<div class="map"></div>
+<footer><button aria-label="Précédente">←</button><strong></strong><button aria-label="Suivante">→</button><button aria-label="Fermer">×</button></footer>
+</dialog>
+<script>
+const names=['Capsule classique','Règle graduée','Repère central · texte à gauche','Repère central · texte à droite','Quatre divisions · texte à gauche','Quatre divisions · texte à droite']
+const grid=document.querySelector('#grid'), modal=document.querySelector('dialog')
+const state={distance:1,unit:0,view:'lac'}
+const samples=[[['200 m',92],['1 km',110],['10 km',123]],[['500 ft',70],['0.5 mi',89],['5 mi',99]]]
+let active=0
+function title(i){return '<b>'+['02A','02H','AH1','AH2','AH3','AH4'][i]+'</b> '+names[i]}
+function scale(i){return '<div class="scale s'+(i+1)+'"><span></span><i class="line"></i></div>'}
+function update(){
+ const [label,width]=samples[state.unit][state.distance]
+ document.documentElement.style.setProperty('--w',width+'px')
+ document.body.dataset.view=state.view
+ document.querySelectorAll('.scale span').forEach(el=>el.textContent=label)
+}
+function preview(i){
+ active=(i+names.length)%names.length
+ modal.querySelector('.map').innerHTML=scale(active)
+ modal.querySelector('strong').innerHTML=title(active)
+ update()
+ if(!modal.open)modal.showModal()
+}
+names.forEach((name,i)=>{
+ const card=document.createElement('button')
+ card.className='card'
+ card.innerHTML='<header>'+title(i)+'<span aria-hidden="true">↗</span></header><div class="map">'+scale(i)+'</div>'
+ card.onclick=()=>preview(i)
+ grid.append(card)
+})
+document.querySelectorAll('.group').forEach(group=>{
+ const buttons=group.querySelectorAll('button')
+ buttons.forEach(btn=>btn.onclick=()=>{
+  state[group.dataset.key]=btn.dataset.v
+  buttons.forEach(el=>el.setAttribute('aria-pressed',el===btn))
+  update()
+ })
+})
+const [prev,next,closeBtn]=modal.querySelectorAll('button')
+prev.onclick=()=>preview(active-1)
+next.onclick=()=>preview(active+1)
+closeBtn.onclick=()=>modal.close()
+modal.onkeydown=e=>{
+ if(e.key==='ArrowLeft')prev.click()
+ if(e.key==='ArrowRight')next.click()
+}
+modal.onclick=e=>{if(e.target===modal)modal.close()}
+update()
+</script>
+</html>

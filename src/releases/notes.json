@@ -4,6 +4,10 @@
     "announce": true,
     "features": [
       {
+        "fr": "Examinez la Lune et le Soleil en vue télescopique sans changer votre cadrage. Pendant une éclipse solaire, suivez la part du disque masquée par la Lune.",
+        "en": "Inspect the Moon and Sun in telescope view without changing your framing. During a solar eclipse, track how much of the Sun the Moon covers."
+      },
+      {
         "fr": "Prévisualisez les éclipses et les pluies d’étoiles filantes depuis votre spot. Retrouvez les horaires locaux dans Événements.",
         "en": "Preview eclipses and meteor showers from your spot. Find local timings in Events."
       },
@@ -26,6 +30,14 @@
     ],
     "improvements": [
       {
+        "fr": "Choisissez un rendu réaliste ou classique de la Lune. Dans le panneau Ciel, réglez séparément le halo lunaire et l’éblouissement solaire.",
+        "en": "Choose a realistic or classic Moon. In the Sky panel, control the lunar halo and solar glare independently."
+      },
+      {
+        "fr": "Sur les petits écrans, la LED rouge du viseur remplace l’icône de l’appareil photo. Touchez-la pour ouvrir les réglages.",
+        "en": "On small screens, the red viewfinder light replaces the camera icon. Tap it to open the controls."
+      },
+      {
         "fr": "Comparez la vue à l’œil nu et le rendu photo. Réglez séparément les lueurs rouges et vertes du ciel nocturne.",
         "en": "Compare the naked-eye view with the photo preview. Adjust red and green airglow independently."
       },
@@ -43,6 +55,10 @@
       }
     ],
     "fixes": [
+      {
+        "fr": "Sur mobile, les curseurs du panneau Ciel restent accessibles quand la grande mini-carte est ouverte.",
+        "en": "On mobile, the Sky panel sliders stay accessible when the large minimap is open."
+      },
       {
         "fr": "Quand vous déplacez le trépied sur la mini-carte, la timeline affiche la date, l’heure locale et les courbes du ciel du nouveau lieu.",
         "en": "When you move the tripod on the minimap, the timeline updates the date, local time and sky curves for the new location."

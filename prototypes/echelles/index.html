@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Échelles · 10 essais cartographiques</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#70f2bc;--ink:#13171c}
+body{margin:0;background:#101114;color:#f6f7fa;font:14px/1.45 system-ui,sans-serif}
+main{width:min(980px,94%);margin:42px auto}
+h1{font-size:clamp(28px,5vw,41px);letter-spacing:-.05em;line-height:1.1;margin:8px 0}
+small{font:600 11px monospace;letter-spacing:.14em;color:var(--mint)}
+p{color:#abaeb7;margin:10px 0 20px}
+nav,.group,footer,header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{position:sticky;top:0;background:#101114f5;z-index:2;padding:12px 0;justify-content:space-between}
+.group{background:#202227;border-radius:10px;padding:4px;gap:2px}
+button{color:inherit;background:none;border:0;cursor:pointer;font:inherit;padding:0}
+.group button,footer button{padding:7px 13px;border-radius:7px;font-size:13px;font-weight:550;color:#bec1ca}
+button[aria-pressed=true]{background:#374740;color:#9affd4}
+button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+#grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:8px}
+.card{border-radius:14px;overflow:hidden;text-align:left;background:#1c1e23;box-shadow:0 0 0 1px #ffffff12}
+.card:hover{box-shadow:0 0 0 1px var(--mint)}
+header{padding:13px 15px;gap:12px;font-weight:600}
+header b,footer b{font:600 12px monospace;color:var(--mint)}
+header span{margin-left:auto;color:#9397a0;font-weight:400;font-size:18px}
+.map{position:relative;isolation:isolate;overflow:hidden;height:196px;display:block;background:#88715b}
+.map:before{content:"";position:absolute;inset:0;z-index:-1;background:url(carte.png) right -41px bottom -1px / 613px auto no-repeat}
+[data-view=terre] .card .map:before{background-position:right -41px top -310px}
+[data-view=route] .card .map:before{background-position:right -41px top -680px}
+.scale{position:absolute;bottom:15px;right:16px;display:flex;align-items:center;gap:7px;color:white;font:650 12px/1.1 system-ui,sans-serif;white-space:nowrap;letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.line{width:var(--w);height:6px;border:solid currentColor;border-width:0 1.5px 1.5px;position:relative;display:block}
+.s1,.s4,.s6,.s8,.s10{flex-direction:column;gap:4px}
+.s1,.s5,.s9{filter:drop-shadow(0 1px 1px #000) drop-shadow(0 0 1px #000b)}
+.s1 .line{height:5px;border-width:0 2px 2px}
+.s2,.s7{background:#14171cda;box-shadow:0 1px 5px #0003,inset 0 0 0 1px #ffffff18;backdrop-filter:blur(8px);padding:8px 12px;border-radius:24px}
+.s2 .line{border:0;height:2px;background:var(--mint)}
+.s2 .line:before,.s2 .line:after,.s5 .line:before,.s5 .line:after{content:"";position:absolute;width:2px;height:7px;background:inherit;top:50%;transform:translateY(-50%);left:0}
+.s2 .line:after,.s5 .line:after{left:auto;right:0}
+.s3{color:var(--ink);background:#ffffffe3;padding:6px 9px;border-radius:6px;box-shadow:0 1px 4px #0003}
+.s3 .line,.s6 .line{height:6px;border:1px solid var(--ink);background:linear-gradient(to right,#15191d 25%,white 25% 50%,#15191d 50% 75%,white 75%)}
+.s4,.s8{color:var(--ink);text-shadow:0 0 3px white,0 0 2px white,0 0 1px white}
+.s4 .line{height:7px;border-width:0 2px 2px;filter:drop-shadow(0 0 1px white) drop-shadow(0 0 1px white)}
+.s4 .line:after,.s7 .line:after{content:"";position:absolute;bottom:0;left:50%;height:4px;border-left:1px solid}
+.s5{gap:8px;font-size:13px}
+.s5 .line{background:white;border:0;height:2px;order:-1}
+.s6{align-items:flex-end;gap:3px}
+.s6 span{border-radius:5px;padding:3px 6px;background:#14171cdd;font-size:11px}
+.s6 .line{box-shadow:0 0 0 1px #fffd}
+.s7{flex-direction:column;gap:3px;padding:6px 10px 8px;border-radius:10px;background:#171b20c9}
+.s7 .line{height:5px;color:#dcfff1}
+.s8{gap:3px;font:700 12px/1.1 monospace}
+.s8 .line{height:9px;border-width:0 1px 2px;background:repeating-linear-gradient(90deg,currentColor 0 1px,transparent 1px 10%) left bottom/100% 4px no-repeat;filter:drop-shadow(0 0 1px white) drop-shadow(0 0 1px white)}
+.s8 .line:before{content:"";position:absolute;left:50%;height:100%;border-left:1px solid}
+.s9{width:var(--w);justify-content:center;line-height:18px}
+.s9 .line{position:absolute;inset:50% 0 auto;transform:translateY(-50%);border-width:0 2px;height:9px;background:linear-gradient(90deg,white calc(50% - 23px),transparent calc(50% - 23px) calc(50% + 23px),white calc(50% + 23px)) center/100% 2px no-repeat}
+.s10{padding:7px 10px 9px;background:#142121e0;border-radius:8px;gap:5px;box-shadow:0 1px 4px #0003}
+.s10 .line{height:4px;border:0;border-radius:3px;background:linear-gradient(90deg,var(--mint) 49%,transparent 49% 51%,#fff 51%)}
+dialog{background:#1c1e23;border:1px solid #ffffff25;border-radius:14px;padding:0;max-width:96vw}
+dialog::backdrop{background:#07080bf0}
+dialog .map{height:auto;width:min(94vw,573px,calc((100dvh - 106px)*.451));aspect-ratio:859/1902}
+dialog .map:before{background-position:left bottom;background-size:107% auto}
+footer{padding:9px;justify-content:space-between;gap:3px;font-size:13px}
+footer button{background:#303239;font-size:17px;padding:4px 10px}
+@media(max-width:760px){#grid{grid-template-columns:1fr}main{margin-top:24px}.group button{padding:6px 9px}nav{gap:5px}}
+</style>
+<main>
+<small>VUE IMMERSIVE &nbsp; / &nbsp; 01 — 10</small>
+<h1>Échelle de la carte</h1>
+<p>Choisis un fond pour comparer les contrastes. Clique sur une variante pour la voir sur la carte entière.</p>
+<nav>
+<div class="group" data-key="view" role="group" aria-label="Fond de carte">
+<button data-v="lac" aria-pressed="true">Lac clair</button>
+<button data-v="terre">Relief</button>
+<button data-v="route">Route</button>
+</div>
+<div class="group" data-key="distance" role="group" aria-label="Distance simulée">
+<button data-v="0">Proche</button>
+<button data-v="1" aria-pressed="true">Moyenne</button>
+<button data-v="2">Lointaine</button>
+</div>
+<div class="group" data-key="unit" role="group" aria-label="Unité">
+<button data-v="0" aria-pressed="true">km</button><button data-v="1">mi</button>
+</div>
+</nav>
+<div id="grid"></div>
+<p>Maquettes sur capture fixe. Les distances sont illustratives.</p>
+</main>
+<dialog aria-label="Aperçu de la carte agrandie">
+<div class="map"></div>
+<footer><button aria-label="Précédente">←</button><strong></strong><button aria-label="Suivante">→</button><button aria-label="Fermer">×</button></footer>
+</dialog>
+<script>
+const names=['Filet blanc','Capsule menthe','Damier sur ivoire','Encre noire','Ligne et légende','Damier et étiquette','Verre fumé','Règle graduée','Cote centrale','Deux segments']
+const grid=document.querySelector('#grid'), modal=document.querySelector('dialog')
+const state={distance:1,unit:0,view:'lac'}
+const samples=[[['200 m',92],['1 km',110],['10 km',123]],[['500 ft',70],['0.5 mi',89],['5 mi',99]]]
+let active=0
+function title(i){return '<b>'+String(i+1).padStart(2,'0')+'</b> '+names[i]}
+function scale(i){return '<div class="scale s'+(i+1)+'"><span></span><i class="line"></i></div>'}
+function update(){
+ const [label,width]=samples[state.unit][state.distance]
+ document.documentElement.style.setProperty('--w',width+'px')
+ document.body.dataset.view=state.view
+ document.querySelectorAll('.scale span').forEach(el=>el.textContent=label)
+}
+function preview(i){
+ active=(i+names.length)%names.length
+ modal.querySelector('.map').innerHTML=scale(active)
+ modal.querySelector('strong').innerHTML=title(active)
+ update()
+ if(!modal.open)modal.showModal()
+}
+names.forEach((name,i)=>{
+ const card=document.createElement('button')
+ card.className='card'
+ card.innerHTML='<header>'+title(i)+'<span aria-hidden="true">↗</span></header><div class="map">'+scale(i)+'</div>'
+ card.onclick=()=>preview(i)
+ grid.append(card)
+})
+document.querySelectorAll('.group').forEach(group=>{
+ const buttons=group.querySelectorAll('button')
+ buttons.forEach(btn=>btn.onclick=()=>{
+  state[group.dataset.key]=btn.dataset.v
+  buttons.forEach(el=>el.setAttribute('aria-pressed',el===btn))
+  update()
+ })
+})
+const [prev,next,closeBtn]=modal.querySelectorAll('button')
+prev.onclick=()=>preview(active-1)
+next.onclick=()=>preview(active+1)
+closeBtn.onclick=()=>modal.close()
+modal.onkeydown=e=>{
+ if(e.key==='ArrowLeft')prev.click()
+ if(e.key==='ArrowRight')next.click()
+}
+modal.onclick=e=>{if(e.target===modal)modal.close()}
+update()
+</script>
+</html>

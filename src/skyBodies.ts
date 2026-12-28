@@ -35,6 +35,7 @@ import {
 import { solarEclipse } from './solarEclipse'
 import { lunarShadowAt, localShadowOffset } from './lunarEclipse'
 import { createSunDisc } from './sunDisc'
+import { lunarGlare, moonVisibility, projectedFocalMm } from './celestialGlare'
 import { sunDirectionFromAltAz } from './skyDome'
 import {
   sampleMoonSkyAt,
@@ -52,6 +53,7 @@ export { MOON_MODEL_CREDIT }
 
 export type SkyBodiesHandle = {
   root: THREE.Group
+  readonly moonSample: SkySample | undefined
   paths: readonly THREE.LineSegments[]
   update: (input: {
     utcMs: number
@@ -60,6 +62,14 @@ export type SkyBodiesHandle = {
     elevationM: number
     camera: THREE.PerspectiveCamera
     showTrajectories?: boolean
+    sunGlare?: boolean
+    moonGlare?: boolean
+    /** Foreground lunar veil strength, including the sky's twilight fade. */
+    moonlightStrength?: number
+    classicMoon?: boolean
+    /** Synthetic sky for the lunar simulator, without date-based lunar shadows. */
+    manualSky?: SkySample
+    inspectMoon?: boolean
   }) => void
   dispose: () => void
 }
@@ -144,7 +154,7 @@ function pathKey(
 /**
  * Sun + Moon discs and their civil-day arcs — same models as PlanetStudio.
  */
-export function createSkyBodies(): SkyBodiesHandle {
+export function createSkyBodies(inspector?: { onReady: (loaded: boolean) => void }): SkyBodiesHandle {
   const root = new THREE.Group()
   root.name = 'skyBodies'
 
@@ -162,31 +172,77 @@ export function createSkyBodies(): SkyBodiesHandle {
   })
   const moonGlowMat = createMoonGlowMaterial()
   attachStelProjectorMv(moonGlowMat)
-  const moonGlow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), moonGlowMat)
+  // As for the solar halo, anchor the centre on the projected lunar direction.
+  const moonGlow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 16, 16), moonGlowMat)
   moonGlow.name = 'immersiveMoonGlow'
-  moonGlow.renderOrder = 1
+  moonGlow.renderOrder = 19.25
   moonGlow.visible = false
 
   let moonAlbedo: THREE.Texture | null = null
   let moonMat: ReturnType<typeof createMoonGlobeMaterial> | null = null
   let moonRig: ReturnType<typeof createMoonOrientationRig> | null = null
+  let reliefDepth: THREE.ShaderMaterial | undefined
   let moonAlbedoReady = false
   let disposed = false
 
   const applyMoonGlobe = (
     texture: THREE.Texture | null,
     topoRoot: THREE.Object3D | null,
+    pending = false,
   ): void => {
     if (disposed) return
+    // Replace the temporary sphere once the shared LRO mesh is available.
+    if (moonRig) {
+      root.remove(moonRig.root)
+      moonRig.root.traverse(node => {
+        if (node instanceof THREE.Mesh && !node.geometry.userData.moonTopoShared) node.geometry.dispose()
+      })
+      moonMat?.dispose()
+    }
     moonAlbedo = texture
     moonMat = createMoonGlobeMaterial(texture)
-    attachStelProjectorMv(moonMat)
+    const vertexShader = moonMat.vertexShader
+    // The inspector owns a rectilinear camera independent of the stage projection.
+    if (!inspector) attachStelProjectorMv(moonMat)
     moonRig = createMoonOrientationRig(moonMat, topoRoot)
-    moonRig.root.name = 'immersiveMoonGlobe'
+    // Three sorts by the innermost Group before mesh.renderOrder. Normalize
+    // the GLB and the fallback so both sit between nightVeil (19) and MW (20).
+    moonRig.root.traverse(node => {
+      if (node instanceof THREE.Group) node.renderOrder = 0
+      if (node instanceof THREE.Mesh) node.renderOrder = 19.5
+    })
+    if (topoRoot && !inspector) {
+      // At grazing angles several slopes cover the same pixel. Resolve the
+      // nearest one before adding foreground light, otherwise it accumulates.
+      reliefDepth = new THREE.ShaderMaterial({
+        uniforms: moonMat.uniforms,
+        vertexShader,
+        fragmentShader: `
+          #include <common>
+          #include <logdepthbuf_pars_fragment>
+          void main() {
+            #include <logdepthbuf_fragment>
+            gl_FragColor = vec4(0.);
+          }`,
+        transparent: true, colorWrite: false, depthWrite: true,
+      })
+      attachStelProjectorMv(reliefDepth)
+      const surfaces: THREE.Mesh[] = []
+      topoRoot.traverse(node => { if (node instanceof THREE.Mesh) surfaces.push(node) })
+      for (const mesh of surfaces) {
+        const depth = new THREE.Mesh(mesh.geometry, reliefDepth)
+        depth.renderOrder = 19.4
+        depth.frustumCulled = false
+        mesh.add(depth)
+      }
+    }
+    moonRig.root.name = pending ? 'pendingMoonGlobe' : 'immersiveMoonGlobe'
     moonRig.root.visible = false
     root.add(moonRig.root)
     moonAlbedoReady = true
-    requestRender()
+    if (pending) return
+    if (inspector) inspector.onReady(true)
+    else requestRender()
   }
 
   let moonRequested = false
@@ -198,6 +254,7 @@ export function createSkyBodies(): SkyBodiesHandle {
     if (disposed) return
     if (!texture && !topoRoot) {
       console.error('[sky bodies] Moon albedo is unavailable')
+      inspector?.onReady(false)
       return
     }
     applyMoonGlobe(texture, topoRoot)
@@ -227,6 +284,8 @@ export function createSkyBodies(): SkyBodiesHandle {
   const localSun = new THREE.Vector3()
   const localMoon = new THREE.Vector3()
   const moonLightView = new THREE.Vector3()
+  const glowSun = new THREE.Vector3()
+  const glowInverse = new THREE.Quaternion()
   const shadowOffset = new THREE.Vector3()
   const shadowRotation = new THREE.Matrix3()
   const identityWorld = new THREE.Quaternion()
@@ -262,15 +321,16 @@ export function createSkyBodies(): SkyBodiesHandle {
 
   return {
     root,
+    get moonSample() { return lastObservation?.sample },
     paths: [sunPath, moonPath],
-    update: ({ utcMs, lat, lon, elevationM, camera, showTrajectories = true }) => {
+    update: ({ utcMs, lat, lon, elevationM, camera, showTrajectories = true, sunGlare = true, moonGlare = true, moonlightStrength = 0, classicMoon = false, manualSky, inspectMoon = !!inspector }) => {
       if (disposed) return
       root.position.copy(camera.position)
-      if (!lastObservation || lastObservation.utcMs !== utcMs ||
+      if (manualSky || !lastObservation || lastObservation.utcMs !== utcMs ||
           lastObservation.lat !== lat || lastObservation.lon !== lon ||
           lastObservation.elevationM !== elevationM) {
-        ensurePathSamples(utcMs, lat, lon, elevationM)
-        const sample = sampleMoonSkyAt({
+        if (!manualSky && !inspector) ensurePathSamples(utcMs, lat, lon, elevationM)
+        const sample = manualSky ?? sampleMoonSkyAt({
           latitude: lat,
           longitude: lon,
           elevationMeters: elevationM,
@@ -292,25 +352,47 @@ export function createSkyBodies(): SkyBodiesHandle {
           CELESTIAL_SKY_DISTANCE_M,
           Number.isFinite(sample.angularDiameterDeg) ? sample.angularDiameterDeg : 0.5,
         )
-        const shadow = lunarShadowAt(utcMs, sample.illuminationFraction)
+        const shadow = manualSky ? null : lunarShadowAt(utcMs, sample.illuminationFraction)
         if (shadow) shadowOffset.copy(localShadowOffset(shadow, lat, lon, elevationM))
         lastObservation = { utcMs, lat, lon, elevationM, sample, sunDir, moonSize, eclipse, shadow }
       }
       const { sample, sunDir, moonSize, eclipse, shadow } = lastObservation
+      if (manualSky) lastObservation = undefined
+      const classic = classicMoon && !inspectMoon && eclipse.proximity === 0
+      const visibility = inspectMoon || classic ? 1 : moonVisibility(sample.separationDeg, eclipse.light,
+        sample.sunAltitudeDeg, sample.altitudeApparentDeg)
 
       sunRig.root.position.copy(localSun)
       sunRig.root.scale.setScalar(CELESTIAL_SKY_DISTANCE_M * Math.tan(sample.sunRadiusDeg * DEG))
-      sunRig.setSolarLight(eclipse.light)
-      sunRig.faceCamera(camera)
-      sunRig.setAltitudeDeg(sample.sunAltitudeDeg)
+      sunRig.setAltitudeDeg(sample.sunAltitudeDeg, utcMs, sample.sunVerticalScale)
+      sunRig.faceCamera(camera, sunGlare, localMoon, eclipse.light,
+        sample.separationDeg / sample.sunRadiusDeg, sample.angularDiameterDeg / (2 * sample.sunRadiusDeg))
 
-      // Separate the two depth shells without changing apparent angular size.
-      const distanceScale = 1 - 0.1 * eclipse.proximity
+      // In front of the tessellated sky, behind the terrain (300 km).
+      // Scale radius and distance together to preserve the angular diameter.
+      const distanceScale = .95
+      if (!moonRequested && (inspectMoon || sample.altitudeApparentDeg > -3)) {
+        moonRequested = true
+        // Occlude stars even on the first frame or a failed texture request.
+        if (!inspector) applyMoonGlobe(null, null, true)
+        void loadMoon()
+      }
       moonRig?.root.position.copy(localMoon).multiplyScalar(distanceScale)
       moonRig?.root.scale.setScalar(moonSize * distanceScale)
       moonGlow.position.copy(localMoon)
-      moonGlow.scale.setScalar(moonSize * 2.8)
+      const focal = projectedFocalMm(camera)
+      const { wide, day, strength, bloom } = lunarGlare(focal, sample.sunAltitudeDeg,
+        sample.altitudeApparentDeg, sample.illuminationFraction)
+      const effect = moonGlare && !inspectMoon && !classic ? (shadow?.light ?? 1) : 0
+      const extent = 1.4 + wide * effect * Math.min(24, 570 / focal)
+      moonGlow.scale.setScalar(moonSize * 2 * extent)
+      moonGlowMat.uniforms.uExtent.value = extent
+      moonGlowMat.uniforms.uGlare.value = moonGlare && !classic ? strength : 0
       moonGlow.lookAt(camera.position)
+      glowSun.copy(sunDir).applyQuaternion(glowInverse.copy(moonGlow.quaternion).invert())
+      moonGlowMat.uniforms.uArc.value.set(glowSun.x, glowSun.y).normalize()
+        .multiplyScalar(.82 * (1 - sample.illuminationFraction))
+      moonGlowMat.uniforms.uBloom.value = moonGlare && !classic ? bloom : 0
 
       camera.updateMatrixWorld(true)
       moonLightView
@@ -318,18 +400,42 @@ export function createSkyBodies(): SkyBodiesHandle {
         .transformDirection(camera.matrixWorldInverse)
 
       if (moonMat && moonRig) {
+        const nightOpacity = inspectMoon ? 0 : THREE.MathUtils.smoothstep(-sample.sunAltitudeDeg, 5, 12)
+        moonMat.uniforms.uNightOpacity.value = nightOpacity
+        moonMat.uniforms.uMoonScatter.value = inspectMoon ? 0 : moonlightStrength
+        // Keep normal alpha compositing for the opaque eclipse silhouette.
+        const daylight = THREE.MathUtils.smoothstep(sample.sunAltitudeDeg, -7, 0)
+        const screen = inspectMoon || (!classic && eclipse.proximity === 0)
+        moonMat.uniforms.uClassic.value = classic
+        moonMat.blending = screen ? THREE.CustomBlending : THREE.NormalBlending
+        moonMat.blendSrc = THREE.OneFactor
+        // Only air and local glare have been drawn at this point. Screen
+        // against them even at night. Depth rejects the later sky layers.
+        moonMat.blendDst = screen && !inspectMoon && !shadow && moonlightStrength > .001
+          ? THREE.OneMinusSrcAlphaFactor : THREE.OneMinusSrcColorFactor
+        moonMat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor
+        if (reliefDepth) reliefDepth.visible = screen && moonlightStrength > .001
+        // A thin crescent sees a nearly full Earth. Fade earthshine as
+        // the sunlit fraction grows, independently of the halo switch.
+        const crescent = (1 - sample.illuminationFraction) ** 3
+        const earthshine = (.105 + .21 * nightOpacity) * crescent *
+          THREE.MathUtils.smoothstep(sample.separationDeg, 7, 23)
+        moonMat.uniforms.uMoonGlare.value.set(effect, inspectMoon || classic ? 0 : daylight, classic ? 0 : strength,
+          inspectMoon ? .48 : screen ? earthshine : -1)
         moonMat.uniforms.uShadowRadii.value.set(shadow?.umbra ?? 0, shadow?.penumbra ?? 0)
         if (shadow) {
           // Rotate without normalizing: the length carries the shadow displacement.
           moonMat.uniforms.uShadowOffset.value.copy(shadowOffset)
             .applyMatrix3(shadowRotation.setFromMatrix4(camera.matrixWorldInverse))
         }
+        moonMat.uniforms.uVisibility.value = visibility
         moonMat.uniforms.uEclipse.value.set(eclipse.proximity, eclipse.light ** 0.39)
         setMoonGlobePhase(moonMat, {
           illuminationFraction: sample.illuminationFraction,
           waxing: sample.waxing,
           brightness: 1.16,
-          moonAltitudeDeg: sample.altitudeApparentDeg,
+          // Below the horizon only the isolated inspector can see the globe.
+          moonAltitudeDeg: inspectMoon && sample.altitudeApparentDeg < 0 ? 90 : sample.altitudeApparentDeg,
           angularDiameterDeg: sample.angularDiameterDeg,
           lightViewDir: moonLightView,
         })
@@ -350,7 +456,8 @@ export function createSkyBodies(): SkyBodiesHandle {
         ),
         0.28,
       )
-      moonGlowMat.uniforms.uBrightness.value = (0.45 + 1.16 * 0.15) * (1 - eclipse.proximity) * (shadow?.light ?? 1)
+      moonGlowMat.uniforms.uBrightness.value = (0.45 + 1.16 * 0.15) * visibility *
+        (1 - eclipse.proximity) * (shadow?.light ?? 1) * (classic ? 1 : 1 - day)
       moonGlowMat.uniforms.uLit.value = Math.min(
         1,
         0.3 + sample.illuminationFraction * 0.55,
@@ -361,17 +468,12 @@ export function createSkyBodies(): SkyBodiesHandle {
         centreT[2] * 0.95,
       )
 
-      sunRig.root.visible = sample.sunAltitudeDeg > -4
+      sunRig.root.visible = !inspectMoon && sample.sunAltitudeDeg > -4
       const moonAboveHorizon = sample.altitudeApparentDeg > -0.75
-      // Prefetch before moonrise, including when scrubbing across the horizon.
-      if (!moonRequested && sample.altitudeApparentDeg > -3) {
-        moonRequested = true
-        void loadMoon()
-      }
       if (moonRig) {
-        moonRig.root.visible = moonAlbedoReady && moonAboveHorizon
+        moonRig.root.visible = moonAlbedoReady && (inspectMoon || (moonAboveHorizon && (visibility > 0 || sample.sunAltitudeDeg < 0)))
       }
-      moonGlow.visible = moonAlbedoReady && moonAboveHorizon
+      moonGlow.visible = !inspectMoon && moonAlbedoReady && moonAboveHorizon && moonGlowMat.uniforms.uBrightness.value > 0
       sunPath.visible =
         showTrajectories &&
         sunPath.geometry.getAttribute('position')?.count >= 2
@@ -384,6 +486,7 @@ export function createSkyBodies(): SkyBodiesHandle {
       sunRig.dispose()
       moonGlow.geometry.dispose()
       moonGlowMat.dispose()
+      reliefDepth?.dispose()
       moonRig?.root.traverse((object) => {
         const mesh = object as THREE.Mesh
         if (!mesh.isMesh || !mesh.geometry) return

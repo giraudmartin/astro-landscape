@@ -36,9 +36,9 @@ export const MOON_NEAR_SIDE_YAW = -Math.PI / 2
  * Bump when moon globe shading/orientation contract changes so the trajectory
  * preview remounts its WebGL scene (HMR alone keeps the old ShaderMaterial).
  */
-export const MOON_GLOBE_SCENE_REVISION = 26
+export const MOON_GLOBE_SCENE_REVISION = 31
 /** Bump when `prepareMoonTopoModel` bake changes so the GLB prototype rebakes. */
-export const MOON_TOPO_BAKE_REVISION = 3
+export const MOON_TOPO_BAKE_REVISION = 4
 
 export function orientMoonNearSide(root: THREE.Object3D): void {
   root.rotation.set(0, MOON_NEAR_SIDE_YAW, 0)
@@ -312,6 +312,11 @@ export type MoonGlobeUniforms = {
   uTerminatorCos: { value: number }
   uWaxing: { value: number }
   uEclipse: { value: THREE.Vector2 }
+  uVisibility: { value: number }
+  uMoonGlare: { value: THREE.Vector4 }
+  uClassic: { value: boolean }
+  uNightOpacity: { value: number }
+  uMoonScatter: { value: number }
   uShadowRadii: { value: THREE.Vector2 }
   uShadowOffset: { value: THREE.Vector3 }
   uBrightness: { value: number }
@@ -323,6 +328,7 @@ export type MoonGlobeUniforms = {
   uUseSunLight: { value: number }
   /** 1 when disc mesh carries real topographic normals / depressions. */
   uTopoRelief: { value: number }
+  uTerrain: { value: THREE.DataTexture | null }
   uMap: { value: THREE.Texture | null }
   uHasMap: { value: number }
 }
@@ -341,6 +347,11 @@ function createMoonUniforms(map: THREE.Texture | null): MoonGlobeUniforms {
     uWaxing: { value: 1 },
     // Stellarium-like: luminous cream disc, low local contrast.
     uEclipse: { value: new THREE.Vector2(0, 1) },
+    uVisibility: { value: 1 },
+    uMoonGlare: { value: new THREE.Vector4() },
+    uClassic: { value: false },
+    uNightOpacity: { value: 0 },
+    uMoonScatter: { value: 0 },
     uShadowRadii: { value: new THREE.Vector2() },
     uShadowOffset: { value: new THREE.Vector3() },
     uBrightness: { value: 1.16 },
@@ -351,6 +362,7 @@ function createMoonUniforms(map: THREE.Texture | null): MoonGlobeUniforms {
     uLightViewDir: { value: new THREE.Vector3(0, 0, 1) },
     uUseSunLight: { value: 0 },
     uTopoRelief: { value: 0 },
+    uTerrain: { value: null },
     uMap: { value: map },
     uHasMap: { value: map ? 1 : 0 },
   }
@@ -369,17 +381,18 @@ export function createMoonGlobeMaterial(
   const material = new THREE.ShaderMaterial({
     uniforms: uniforms as unknown as Record<string, THREE.IUniform>,
     fog: false,
-    // Mostly opaque so the trajectory depth-tests behind the disc; tiny night
-    // translucency still lets sky bleed without showing the arc through.
+    // Blend with foreground air in daylight, but write depth over the whole
+    // disc, including unilluminated terrain. Stars use the same log depth.
     transparent: true,
     depthTest: true,
     depthWrite: true,
-    // Bias moon closer in Z so the arc (same km range) loses the depth fight.
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
     vertexShader: /* glsl */ `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
       uniform float uTopoRelief;
+      uniform vec3 uLightViewDir;
+      flat varying vec3 vLocalSun;
+      flat varying vec3 vObserver;
 
       varying vec3 vViewNormal;
       varying vec3 vRadialView;
@@ -388,6 +401,8 @@ export function createMoonGlobeMaterial(
 
       void main() {
         vUv = uv;
+        vLocalSun = normalize(uLightViewDir * normalMatrix);
+        vObserver = normalize(-modelViewMatrix[3].xyz);
         vec3 radial = normalize(position);
         // Radial from authored position for sphere-vs-mesh shade.
         vRadialView = normalize(normalMatrix * radial);
@@ -403,12 +418,19 @@ export function createMoonGlobeMaterial(
         vec4 mv = modelViewMatrix * vec4(shadedPos, 1.0);
         vViewNormal = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * mv;
+        #include <logdepthbuf_vertex>
       }
     `,
     fragmentShader: /* glsl */ `
+      #include <logdepthbuf_pars_fragment>
       uniform float uTerminatorCos;
+      uniform float uNightOpacity;
+      uniform float uMoonScatter;
       uniform float uWaxing;
       uniform vec2 uEclipse;
+      uniform float uVisibility;
+      uniform vec4 uMoonGlare;
+      uniform bool uClassic;
       uniform vec2 uShadowRadii;
       uniform vec3 uShadowOffset;
       uniform float uBrightness;
@@ -419,11 +441,14 @@ export function createMoonGlobeMaterial(
       uniform vec3 uLightViewDir;
       uniform float uUseSunLight;
       uniform float uTopoRelief;
+      uniform sampler2D uTerrain;
+      flat varying vec3 vLocalSun;
       uniform sampler2D uMap;
       uniform float uHasMap;
 
       varying vec3 vViewNormal;
       varying vec3 vRadialView;
+      flat varying vec3 vObserver;
       varying vec3 vLocalPos;
       varying vec2 vUv;
 
@@ -441,7 +466,31 @@ export function createMoonGlobeMaterial(
           * sin(p.y * 1.7 - p.x * 0.9);
       }
 
+      // Height in lunar radii, reconstructed from the same LRO mesh.
+      float terrain(vec3 d) {
+        vec2 uv = vec2(atan(d.z,d.x)*.159154943, asin(clamp(d.y,-1.,1.))*.318309886)+.5;
+        return (textureLod(uTerrain,uv,0.).r-.5)*.032;
+      }
+
+      float solarAccess(vec3 p, float incidence) {
+        if (incidence < -.16) return 0.;
+        if (incidence > .32) return 1.;
+        float base = terrain(p);
+        float obstruction = -1.;
+        // March toward the Sun. Curvature lowers the horizon with distance.
+        for(int i=1;i<=18;i++){
+          float t=float(i);
+          float distanceR=.004*t+.00023*t*t;
+          vec3 q = p+vLocalSun*distanceR;
+          float slope = (terrain(normalize(q))-base-.000065)/distanceR-.5*distanceR;
+          obstruction=max(obstruction,slope);
+        }
+        float access=smoothstep(-.029,.029,incidence-obstruction);
+        return mix(access,1.,smoothstep(.20,.32,incidence));
+      }
+
       void main() {
+        #include <logdepthbuf_fragment>
         // Mesh normals (topo) or sphere normals — never rebuild from ideal radius.
         vec3 N = normalize(vViewNormal);
         vec3 Ns = normalize(vRadialView);
@@ -458,25 +507,35 @@ export function createMoonGlobeMaterial(
         float ndotl = dot(N, L);
         float ndotlSphere = dot(Ns, L);
 
-        // Soft telephoto terminator. Phase from mean sphere so crater walls
-        // cannot light the night side.
-        float wrap = 0.08;
+        // Resolve illuminated peaks and shadows only when the disc spans
+        // enough pixels. Small discs use the antialiased geometric phase.
         float phaseNdotL = uTopoRelief > 0.5 ? ndotlSphere : ndotl;
-        float wrapped = (phaseNdotL + wrap) / (1.0 + wrap);
-        float lit = smoothstep(0.02, 0.18, wrapped);
+        float penumbra = clamp(fwidth(phaseNdotL), .012, .075);
+        float lit = smoothstep(-penumbra, penumbra, phaseNdotL);
         float slopeShade = 1.0;
 
         if (uTopoRelief > 0.5) {
-          // Crater relief on the sunlit crescent only — never on earthshine.
+          float pixelSlope = length(fwidth(Ns));
+          float resolved=1.-smoothstep(.012,.065,pixelSlope);
+          if (uClassic) {
+            lit = smoothstep(.02,.18,(phaseNdotL+.08)/1.08);
+          } else if (resolved > 0. && uUseSunLight > .5 && phaseNdotL < .32) {
+            float access=solarAccess(normalize(vLocalPos),phaseNdotL);
+            float localLight = access*smoothstep(-.08,.12,ndotl);
+            float diffuse = smoothstep(-.035,.175,phaseNdotL);
+            float footprint = min(pixelSlope * 14., .45);
+            lit=mix(lit,mix(localLight,diffuse,.2 + footprint),resolved);
+          }
+          // Crater relief on the sunlit crescent only - never on earthshine.
           float dayMask = smoothstep(0.08, 0.55, lit);
           float grazing = 1.0 - smoothstep(0.04, 0.42, abs(ndotlSphere));
           float meshSlope = clamp(ndotl - ndotlSphere, -0.45, 0.45);
-          slopeShade = 1.0 + grazing * meshSlope * 1.8 * dayMask;
+          slopeShade = 1.0 + grazing * meshSlope * (uClassic ? 1.8 : .82) * dayMask;
           float away = 1.0 - smoothstep(-0.05, 0.2, ndotl);
-          slopeShade *= 1.0 - grazing * away * 0.55 * dayMask;
+          slopeShade *= 1.0 - grazing * away * (uClassic ? .55 : .36) * dayMask;
           float meshGate = smoothstep(-0.03, 0.16, ndotl);
           lit *= mix(1.0, meshGate, grazing * 0.55 * dayMask);
-          slopeShade = clamp(slopeShade, 0.65, 1.35);
+          slopeShade = uClassic ? clamp(slopeShade,.65,1.35) : clamp(slopeShade, 0.54, 1.2);
         }
 
         // Opaque enough that the arc stays behind; still a soft night disc.
@@ -495,7 +554,7 @@ export function createMoonGlobeMaterial(
 
         // Lit path: luminous cream telephoto with readable maria near full.
         vec3 litAlbedo = mix(vec3(mapLuma), mapRgb, 0.34);
-        litAlbedo = mix(vec3(0.60), litAlbedo, 0.46);
+        litAlbedo = mix(vec3(0.60), litAlbedo, uClassic ? .46 : .82);
         litAlbedo = pow(max(litAlbedo, vec3(0.0)), vec3(0.88));
         litAlbedo *= vec3(1.03, 1.0, 0.94);
         litAlbedo *= uAlbedoGain;
@@ -520,14 +579,16 @@ export function createMoonGlobeMaterial(
 
         // Scientific extinction (Krisciunas–Schaefer X × τ_R+a), display-softened:
         // keep luminance high, apply mild cream/amber chroma — never tomato/rose.
-        float limbAlt = uMoonAltDeg + p.y * uMoonRadiusDeg;
+        // Local texture north rotates with libration. Extinction follows
+        // the actual vertical in the ENU scene, even with camera roll.
+        float limbAlt = uMoonAltDeg + dot(Ns, viewMatrix[1].xyz) * uMoonRadiusDeg;
         float X = extinctionAirmass(limbAlt);
         vec3 T = exp(-uTauRgb * X);
         // Display scale ≈ displayExtinctionArgb: T^k then chroma blend.
         vec3 Tsoft = pow(max(T, vec3(1e-6)), vec3(0.28));
         float lumT = dot(Tsoft, vec3(0.2126, 0.7152, 0.0722));
         vec3 chroma = Tsoft / max(lumT, 1e-4);
-        float low = smoothstep(22.0, 1.0, uMoonAltDeg);
+        float low = 1. - smoothstep(1., 22., uMoonAltDeg);
         chroma = mix(vec3(1.0), chroma, 0.22 + 0.38 * low);
         // Cream bias on the sunlit limb only (Stellarium twilight Moon).
         vec3 cream = mix(vec3(1.0), vec3(1.06, 1.0, 0.88), low);
@@ -541,6 +602,99 @@ export function createMoonGlobeMaterial(
         litColor += litColor * lightGlow * 0.22;
 
         vec3 color = mix(moonshine, litColor, lit);
+        // The optional glow controls night exposure only.
+        float effect = uMoonGlare.x;
+        float day = uMoonGlare.y;
+        vec3 bright = mix(litColor, vec3(1., .99, .965), .86 * uMoonGlare.z);
+        vec3 faint = moonshine * .38;
+        color = mix(color, mix(faint, bright, lit), effect);
+        alpha = mix(alpha, mix(.16, 1., lit), effect);
+
+        // Use the surface before highlight compression to retain the slope
+        // contrast of crater walls and the darker lunar maria.
+        // Lunar regolith is strongly backscattering. A softened
+        // Lommel-Seeliger term keeps the full disc flat and gives the
+        // terminator a continuous falloff at oblique incidence.
+        float incidence = max(0., phaseNdotL + .36 * (ndotl - phaseNdotL));
+        float ls = 2. * incidence / max(.035, incidence + facing);
+        float relief = mix(.23, 1., sqrt(clamp(ls, 0., 1.2)));
+        vec3 surface = litAlbedo * slopeShade * uBrightness * relief;
+        float reflected = dot(surface, vec3(.2126, .7152, .0722));
+        float dayAlpha = lit * (1. - exp(-1.22 * reflected));
+        dayAlpha *= mix(.5, 1., sqrt(clamp(lumT, 0., 1.)));
+        if (uMoonGlare.w >= 0. && uShadowRadii.y <= 0.) {
+          // Add lunar radiance to the foreground air. The entire mesh
+          // writes depth, even where reflected light goes to zero.
+          vec3 tintDay = surface * chroma * cream;
+          tintDay /= max(.001, max(tintDay.r, max(tintDay.g, tintDay.b)));
+          // Retain surface contrast when the sky already supplies much of
+          // the final brightness, without clipping the sunlit crater rims.
+          float exposure = 1.62 + 2.4 * uNightOpacity * max(uMoonGlare.w, 0.);
+          // Retain separation between maria and highlands under the
+          // near-full Moon's veil. Keep crater shadows and hue intact.
+          float contrast = uNightOpacity * smoothstep(.08, .55, uMoonScatter);
+          float gain = mix(1., .78 + .62 * smoothstep(.18, .72, reflected), contrast);
+          vec3 sunlit = 1. - exp(-exposure * gain * surface * chroma * cream);
+          sunlit *= mix(.68, 1., pow(clamp(lumT, .001, 1.), .36));
+          sunlit = mix(sunlit, vec3(1.,.992,.96), (.52 + .46 * uNightOpacity) * effect * uMoonGlare.z);
+          vec3 earthlit = (moonshine + .32 * uNightOpacity * (moonshine - vec3(.6,.62,.68)))
+            * uMoonGlare.w * mix(.65, 1., lumT);
+          vec3 nightLight = mix(earthlit, sunlit, lit);
+          // Foreground moonlight on the unlit limb, independent of the
+          // background pixels. Keep the same warm falloff as the halo.
+          float nearHorizon = 1. - smoothstep(0., .36, sin(radians(uMoonAltDeg)));
+          vec3 scatterTint = mix(vec3(.80,.89,1.),vec3(1.,.81,.60),nearHorizon);
+          float veil = .563 + .035 * (1. - max(0.,sin(radians(limbAlt))));
+          // Screen the reflected daytime signal against the existing
+          // sky. Avoid clipping the highlands in a bright blue sky.
+          // In daylight the arc is seen through the foreground air. Keep
+          // colour from the transmitted light without applying the warm
+          // sunset tint a second time against an already golden background.
+          float daylightSignal = lit * (1. - exp(-1.95 * reflected));
+          // At small scales the sunlit strip can fall between pixel centres.
+          // Integrate its projected width along the radius, in the tangent
+          // plane of the Moon (also valid away from the screen centre).
+          if (uTerminatorCos < -.76 && day > 0.) {
+            vec3 tangent = Ns - vObserver * dot(Ns, vObserver);
+            float radius = length(tangent);
+            // Use the tangential derivative. The radial slope is unstable
+            // on the triangles that turn away from the viewer at the limb.
+            vec3 along = cross(vObserver, tangent) / max(.001, radius);
+            float pixel = max(.0001, length(vec2(dot(dFdx(tangent), along), dot(dFdy(tangent), along))));
+            float side = max(0., dot(tangent, L) / max(.001, radius));
+            float back = max(.1, -dot(vObserver, L));
+            float width = 1. - back / length(vec2(back, side));
+            float area = smoothstep(-pixel, pixel, radius - 1. + width)
+                       - smoothstep(-pixel, pixel, radius - 1.);
+            float unresolved = smoothstep(.009, .055, pixel)
+                             * (1. - smoothstep(-.88, -.76, uTerminatorCos));
+            float strip = 1. - exp(-1.95 * dot(litAlbedo, vec3(.2126,.7152,.0722)) * uBrightness);
+            daylightSignal = mix(daylightSignal, area * strip, unresolved);
+          }
+          daylightSignal *= mix(.36, 1., sqrt(clamp(lumT, 0., 1.)));
+          vec3 reflectedDay = mix(tintDay, vec3(1.), .46 * low) * daylightSignal;
+          vec3 light = mix(nightLight, reflectedDay, day);
+          light = clamp(light, 0., 1.) * uVisibility;
+          // Only reflected light attenuates the existing air. The additive
+          // veil in front of the Moon must match the one outside its limb.
+          float coverage = dot(light,vec3(.2126,.7152,.0722));
+          vec3 foreground = scatterTint * (veil * uMoonScatter);
+          // Compress the veil continuously with surface brightness. Using
+          // the phase mask here made shaded crater walls darker than the air.
+          float headroom = 1. - coverage;
+          // A strong veil needs a shallower roll-off, otherwise faint
+          // reflected light would make the surface darker than the sky.
+          float compression = .72 * smoothstep(.42, .94, uMoonScatter);
+          float veilWeight = mix(headroom * headroom * (1. - .65 * coverage),
+            headroom, compression);
+          gl_FragColor = vec4(light + foreground * veilWeight, coverage);
+          return;
+        }
+        // Interpolate premultiplied contributions so the fading earthshine
+        // cannot turn into a pale disc partway through twilight.
+        vec3 twilight = mix(color * alpha, vec3(dayAlpha), day);
+        alpha = mix(alpha, dayAlpha, day);
+        color = twilight / max(alpha, .00001);
         if (uShadowRadii.y > 0.) {
           // Distance to Earth's shadow axis in the plane normal to sunlight.
           vec3 q = Ns - uShadowOffset;
@@ -557,6 +711,18 @@ export function createMoonGlobeMaterial(
           float exposure = mix(1., 5., smoothstep(.1, .9, depth));
           float illuminated = 1. - pow(1. - pow(direct, .48), exposure);
           color = mix(indirect, color, illuminated);
+          // During a lunar eclipse the atmosphere is still in front of the
+          // umbra. Keep its transmitted sky light even in civil twilight.
+          if (uMoonGlare.w >= 0.) {
+            // The umbra receives much less light than the exposed limb.
+            // It fades first as dawn brightens, especially near the horizon.
+            float umbraTransmission = mix(.24, 1., sqrt(clamp(lumT, 0., 1.)));
+            vec3 umbra = indirect * umbraTransmission * mix(1., .055, day);
+            vec3 directLight = mix(twilight, vec3(dayAlpha), day);
+            vec3 eclipseLight = mix(umbra, directLight, illuminated);
+            gl_FragColor = vec4(clamp(eclipseLight, 0., 1.), 1.) * uVisibility;
+            return;
+          }
         }
 
         // Keep earthshine visible while fully blocking the photosphere.
@@ -564,7 +730,7 @@ export function createMoonGlobeMaterial(
         // Retain faint maria at totality, blending back to the partial-phase curve.
         float earthshine = .085 + .75 * uEclipse.y + .085 * (1. - smoothstep(0., .20, uEclipse.y));
         color = mix(color, moonshine * tint * earthshine, uEclipse.x);
-        gl_FragColor = vec4(color, mix(alpha, 1.0, uEclipse.x));
+        gl_FragColor = vec4(color, mix(uVisibility * mix(alpha, 1.0, uEclipse.x),1.,uNightOpacity));
       }
     `,
   }) as THREE.ShaderMaterial & {
@@ -595,6 +761,10 @@ export function createMoonGlowMaterial(): THREE.ShaderMaterial {
       uBrightness: { value: 1 },
       uLit: { value: 1 },
       uGlowTint: { value: new THREE.Color(1, 0.97, 0.9) },
+      uExtent: { value: 1.4 },
+      uGlare: { value: 0 },
+      uArc: { value: new THREE.Vector2() },
+      uBloom: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -607,16 +777,28 @@ export function createMoonGlowMaterial(): THREE.ShaderMaterial {
       uniform float uBrightness;
       uniform float uLit;
       uniform vec3 uGlowTint;
+      uniform float uExtent;
+      uniform float uGlare;
+      uniform vec2 uArc;
+      uniform float uBloom;
       varying vec2 vUv;
 
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
-        float r = length(p);
-        // Quiet atmospheric spill only — do not stamp a loud orange disc.
+        float d = length(p);
+        float r = d * uExtent / 1.4;
         float halo = exp(-r * r * 3.2) * 0.22;
-        float rim = smoothstep(1.05, 0.5, r) * 0.06;
+        float rim = (1. - smoothstep(.5, 1.05, r)) * 0.06;
         float a = (halo + rim) * uBrightness * mix(0.25, 0.7, uLit);
-        gl_FragColor = vec4(uGlowTint * a, a);
+        float x = max(0., d - 1. / uExtent);
+        float spill = .24 / (1. + 840. * x*x) + .065 * exp(-8. * x);
+        float veil = uGlare * uBrightness * spill * (1. - smoothstep(.65, 1., d));
+        // Scale the near bloom in lunar radii, biased toward the bright arc.
+        vec2 delta = p * uExtent - uArc;
+        float r2 = dot(delta, delta);
+        float bloom = uBloom * uBrightness * (1. - smoothstep(.55, 1., d))
+          * (1.55 * exp(-2.2 * r2) + .61 / (1. + .75 * r2) + .12 * exp(-.04 * r2));
+        gl_FragColor = vec4(uGlowTint * (a*a + veil * (1. - smoothstep(0., .2, uBloom)) + bloom), 1.);
       }
     `,
   })
@@ -879,6 +1061,48 @@ export function prepareMoonTopoModel(root: THREE.Object3D): void {
   root.updateMatrixWorld(true)
 }
 
+const terrainCache = new WeakMap<THREE.BufferGeometry, THREE.DataTexture>()
+
+// One 512 KiB spherical height field shared by all clones. The GLB has
+// duplicated vertices at face boundaries, so accumulate weighted samples.
+function lunarTerrain(geometry: THREE.BufferGeometry) {
+  const cached = terrainCache.get(geometry)
+  if (cached) return cached
+  const width = 1024, height = 512
+  const sum = new Float32Array(width * height)
+  const weight = new Float32Array(sum.length)
+  const p = geometry.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+    const radius = Math.sqrt(x*x + y*y + z*z)
+    if (!radius) continue
+    const u = (Math.atan2(z,x) / (2*Math.PI) + .5) * width - .5
+    const v = (Math.asin(y/radius) / Math.PI + .5) * height - .5
+    const col = Math.floor(u), row = Math.floor(v)
+    const h = (radius - 1) / .58
+    for (let j = 0; j < 2; j++) {
+      if (row+j < 0 || row+j >= height) continue
+      for (let k = 0; k < 2; k++) {
+        const index = (row+j)*width + ((col+k+width)%width)
+        const w = (1-Math.abs(u-col-k)) * (1-Math.abs(v-row-j))
+        sum[index] += w*h
+        weight[index] += w
+      }
+    }
+  }
+  const data = new Uint8Array(sum.length)
+  for (let i = 0; i < sum.length; i++) {
+    const h = weight[i] > 0 ? sum[i]/weight[i] : 0
+    data[i] = Math.round(255*THREE.MathUtils.clamp(.5+h/.032,0,1))
+  }
+  const texture = new THREE.DataTexture(data,width,height,THREE.RedFormat)
+  texture.wrapS = THREE.RepeatWrapping
+  texture.minFilter = texture.magFilter = THREE.LinearFilter
+  texture.needsUpdate = true
+  terrainCache.set(geometry,texture)
+  return texture
+}
+
 /** Enable crater-aware lighting terms on an existing moon shader. */
 export function setMoonTopoReliefEnabled(
   material: THREE.ShaderMaterial,
@@ -899,6 +1123,7 @@ export function attachMoonGlobeMaterial(
     mesh.morphTargetInfluences = undefined
     mesh.morphTargetDictionary = undefined
     const prev = mesh.material
+    material.uniforms.uTerrain.value = lunarTerrain(mesh.geometry)
     mesh.material = material
     mesh.renderOrder = 2
     mesh.frustumCulled = false

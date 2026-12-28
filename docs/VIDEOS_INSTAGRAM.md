@@ -4,7 +4,113 @@
 
 Pour [@sadr3d_com](https://www.instagram.com/sadr3d_com/), publier un Reel d’annonce le jour de la mise en production, puis une série de démonstrations. Refilmer le timelapse déjà présenté avec la nouvelle interface.
 
-## 1 · Reel de lancement — V5 en musique, 37,67 secondes
+## Sphere 1.0 · Reel de lancement
+
+[Montage V15 validé, sans texte](../artifacts/lancement/v15/Sphere-V15-sans-texte.mp4) · [Aperçu de l’ouverture](../artifacts/lancement/v15/Ouverture-V15.mp4) · [Piste avec 4 s pour l’outro](../artifacts/lancement/v15/Sphere-V15-intro-originale-outro-4s.wav)
+
+La V15 dure 39,67 s en 1080 × 1920 à 30 i/s. Dans After Effects, poser la piste longue à zéro en coupant le son de la vidéo. Garder les trois lignes de même taille sur l’Atacama jusqu’à la coupe à `00:00:03:19`, puis les paysages seuls jusqu’à l’outro existante.
+
+> SPHERE 1.0\
+> NEW VERSION AVAILABLE\
+> DISCOVER WHAT’S NEW
+
+Ordre retenu — Atacama, Louxor, Espagne, Hawaï, Aoraki, Tre Cime, globe NOAA, Vestrahorn, Grand Teton, Patagonie, Deadvlei. Publier après vérification de la mise en production sur téléphone. Partager le Reel en story, puis présenter les nouveautés sur le [fond étoilé](../artifacts/story-sphere/Sphere-Story-sans-lueur.png) avec le lien vers Sphere.
+
+## Production des Reels
+
+Le Reel 01 Atacama sert de référence pour les démonstrations. Le Reel de lancement suit son propre découpage.
+
+### Dossiers et modèle
+
+Le dossier de travail sur le poste de Martin est `C:\Users\mgira\Documents\photo-sightline\reseaux\reels`. Créer un sous-dossier par Reel, par exemple `Tre-Cime-Panorama`. Garder les captures et les essais dans un sous-dossier temporaire du Reel, hors du dépôt de l’application.
+
+- Comparer le cadrage au [Reel du Teide](https://www.instagram.com/p/Dg-y6WxNfGz/) et à `Atacama/Sphere-Atacama-V2.mp4`.
+- Pour le montage sans texte ajouté, voir `Atacama/Atacama-Desktop-V3-sans-texte.mp4` (35,5 s).
+- Pour l’habillage, copier `Atacama/Sphere-Atacama-V2.aep` (After Effects 2025). L’outro commune est `reels/Sphere-Outro.mp4`, un niveau au-dessus du projet.
+
+### 1. Préparer le scénario
+
+Choisir un résultat à obtenir, un lieu et les gestes utiles. Fixer le cadrage, l’heure, les mouvements et les réglages de départ avec Martin. Conserver le lien de la scène et noter les réglages absents du lien. Montrer d’abord le résultat plein écran pendant environ 3 s, puis sa préparation dans Sphere et enfin le résultat sans interface. Intégrer la carte ou l’export quand ils aident à comprendre la démonstration.
+
+### 2. Capturer et faire valider le montage
+
+1. Utiliser la vraie interface desktop en anglais, avec un zoom navigateur de 90 %. Pour reproduire la capture Atacama, utiliser une fenêtre logique de 2560 × 1600 avec un facteur de pixels de 1,35, soit une capture de 3456 × 2160. Ce facteur inclut déjà le zoom.
+2. Recadrer en 9:16 sur la zone manipulée. Pour la timeline, partir d’une fenêtre de 900 × 1600 pixels logiques centrée. La timeline entière occupe environ 80 % de la largeur et 10 % de la hauteur. Laisser le paysage visible.
+3. Suivre le curseur avec des déplacements fluides, marquer discrètement les clics en vert, stabiliser le cadre pendant la lecture et revenir au paysage pour montrer l’effet du réglage. Garder le recadrage dans les limites de la capture à chaque image. Éviter les bandes noires, y compris pendant les transitions. Si nécessaire, superposer les panneaux capturés sur la photo correspondante comme dans Atacama.
+4. Exporter le premier montage en MP4 vertical 1080 × 1920 à 30 i/s. Conserver les libellés de Sphere. Réserver les titres, les légendes, la musique et l’outro pour la suite. Vérifier la lisibilité à taille téléphone, les clics, les transitions et les bords sur toute la vidéo.
+5. Présenter le MP4 à Martin et attendre sa validation explicite de cette version avant de passer à After Effects. Conserver le montage validé comme source du projet.
+
+### 3. Habiller la copie dans After Effects
+
+- Préserver le modèle et les projets ouverts. Dans la copie, renommer les compositions `ATACAMA - PHOTO MODE` et `ATACAMA - INTRO`, remplacer le métrage par le montage validé et relier l’outro commune. Adapter les durées, les fondus et la zone de travail à la nouvelle vidéo.
+- Reprendre les calques éditables, leurs animations et les deux coins verts du viseur. Intro en anglais sur le paysage, trois lignes de même taille, ligne clé en vert. Référence Atacama en Barlow Condensed ExtraBold Italic, taille 92 pour l’intro et 58 pour les légendes.
+- Écrire des légendes courtes en anglais. Garder le blanc et appliquer le vert de l’intro (`#81F1B0`) aux mots clés et aux durées. Alterner haut et bas selon les commandes visibles. Vérifier que les légendes ne couvrent ni le curseur, ni les valeurs, ni le sujet.
+- Reprendre la transition de l’outro. Sur Atacama, elle commence 0,4 s avant la fin du paysage. Exporter directement depuis After Effects en H.264, 1080 × 1920, 30 i/s, 15 Mbit/s, sans musique par défaut. Contrôler le MP4 rendu, notamment la dernière image et les changements de texte.
+
+### 4. Livrer et ranger
+
+Dans le dossier du Reel, garder le MP4 final, le projet AEP modifiable, le MP4 validé sans texte ajouté, le ZIP autonome et les deux fichiers texte UTF-8. Reprendre le nommage du dossier Atacama en adaptant les versions.
+
+- `<Sujet>-description.txt` contient la légende Instagram prête à publier en anglais. Inclure une accroche, le lieu, les gestes montrés, la mention de simulation dans Sphere, la signature « Be there. Before you go. », le lien https://sphere.sadr3d.com et quelques hashtags ciblés.
+- `<Sujet>-musiques.txt` propose en français cinq titres, un favori et les points de synchronisation dans le montage final. Privilégier une ambiance cinématique et un rythme lisible. Distinguer les suggestions de la musique effectivement intégrée.
+- Relier le projet de travail à l’outro du dossier parent. Inclure dans le ZIP le projet, le montage source, une copie de l’outro et tout autre média nécessaire. Contrôler les liens en rouvrant le projet et vérifier l’archive après extraction.
+- Fournir les liens vers la vidéo, le projet, le ZIP et les deux textes. Après validation finale, supprimer les fichiers temporaires créés pour ce Reel. Vérifier les dépendances avant tout nettoyage et demander l’accord avant de supprimer des versions conservées. Mettre à jour la ligne du Reel et `docs/TODO.md` en distinguant montage validé et publication.
+
+## Les 15 Reels de démonstration
+
+Le lancement est hors série. Ouvrir chaque démo sur le résultat, montrer les gestes dans Sphere, puis revenir à la composition sans interface. Intégrer les reflets et les objets 3D quand ils servent la photo.
+
+| N° | Sujet et lieu | Démonstration à filmer |
+|---|---|---|
+| 1 | Photo de la Voie lactée · Atacama | **Montage validé et exporté** (41,47 s, sans musique). Eau active dès le départ, reflet de 85 à 135 %, vent de 5 à 0 m/s, Canon EOS 6D en portrait, 35 → 24 → 14 mm, déclenchement, exposition, NPF et filés de 30 min, 1 h et 3 h. Voir le [modèle](#dossiers-et-modèle). |
+| 2 | Panorama de la Voie lactée · Tre Cime | Partir d’un cadre trop étroit pour l’arche. Régler la grille adaptative et le recouvrement, puis montrer l’assemblage. |
+| 3 | Timelapse fixe et motorisé · Deadvlei | Placer l’arbre 3D et comparer caméra fixe, rotation et déplacement sur rail. Terminer sur l’export MP4. Voir le découpage ci-dessous. |
+| 4 | Éclipse solaire · Espagne | Ouvrir l’événement et ses horaires locaux. Comparer deux spots pour distinguer éclipse partielle et totale, puis passer de l’ombre sur le paysage à la couronne au téléobjectif. |
+| 5 | Aurores · Vestrahorn | Distinguer les prévisions NOAA sur le globe de la simulation dans le viseur. Terminer sur les aurores et leur reflet dans la lagune. |
+| 6 | Perséides · Tre Cime | Choisir la pluie dans le calendrier, repérer le radiant et cadrer les trajectoires. Finir sur la [prise V5](../artifacts/tre-reel/Tre-Cime-Perseides-V5.mp4). |
+| 7 | Andromède · Aoraki, lac Pukaki | Rechercher M31, lire sa courbe de hauteur et avancer sur la frise pour retrouver le [passage au-dessus du sommet](../artifacts/m31-spots/Aoraki-M31.mp4). |
+| 8 | Pleine Lune sur un sommet · Dolomites | Dans Trouver un spot, choisir la Lune et le sommet. Explorer le corridor, déplacer le trépied et vérifier la focale. |
+| 9 | Éclipse lunaire · Hawaï | Suivre les phases de l’éclipse, examiner la Lune au télescope puis dézoomer pour la situer dans le paysage. |
+| 10 | Bivouac · Kel-Suu | Placer et déplacer une tente, montrer son éclairage au crépuscule et son reflet. Ajouter un personnage avec frontale si les droits de diffusion du modèle sont vérifiés. |
+| 11 | Trouver un ciel sombre · Deux spots à comparer | Croiser pollution lumineuse, classe de Bortle, météo et heures sans Lune. Comparer les deux vues à réglages identiques. |
+| 12 | Étoiles nettes · Monument Valley | Comparer règle des 500 et NPF, puis zoomer sur une étoile pour montrer le filé. Vérifier la profondeur de champ du premier plan. |
+| 13 | Empilement de poses · Grand Teton | Simuler une série sur trépied fixe. Montrer la dérive des étoiles et la surface conservée après recadrage quand le nombre de poses augmente. |
+| 14 | Mise en station · Islande et Nouvelle-Zélande | Montrer les repères du ciel dans chaque hémisphère et suivre le guide d’alignement polaire. |
+| 15 | Photo urbaine · Ville à choisir | Activer les bâtiments 3D, importer un modèle GLB à l’échelle et chercher un alignement solaire entre les toits. Préciser que le modèle reste local au navigateur. |
+
+### Reel 3 · Deadvlei, 45 secondes
+
+**Même arbre, même nuit. Que change le mouvement de la caméra ?**
+
+| Temps | Plan |
+|---|---|
+| 0–3 s | Montrer le résultat avec la Voie lactée derrière les branches. |
+| 3–10 s | Placer l’arbre Namib 06, régler la hauteur du trépied, le boîtier et la focale. |
+| 10–17 s | Choisir le début, la fin et l’intervalle. Montrer la durée obtenue et lancer l’aperçu fixe. |
+| 17–25 s | Fixer les cadrages de départ et d’arrivée. Comparer rotation courte et longue. |
+| 25–33 s | Dans l’éditeur 3D, déplacer le point B du rail. Montrer comment l’arbre se décale devant les dunes. |
+| 33–40 s | Comparer les simulations fixe et motorisée au même instant, avec le même arbre et la même focale. |
+| 40–45 s | Montrer l’export MP4 et terminer sur le résultat plein écran. |
+
+[Prise de référence pour la rotation longue](../artifacts/lancement/v4/Deadvlei-Sphere-33fps.mp4). Refilmer les réglages avec l’interface actuelle et préparer une prise distincte pour le rail. Sphere simule le mouvement de la caméra sans piloter le matériel.
+
+### À intégrer au fil des démonstrations
+
+- **Carte et cadrages** — enregistrer un spot, le classer, verrouiller un cadrage et le retrouver sur un autre trépied. Partager l’éclipse à la seconde près.
+- **Ciel et paysage** — montrer les guides de composition, les constellations et les trajectoires. Comparer l’airglow rouge et vert, puis l’effet du vent et de la rugosité sur le reflet.
+- **Météo** — distinguer prévisions et conditions personnalisées. Conserver le Teide pour une démonstration de mer de nuages.
+
+### Sujets à approfondir si besoin
+
+- Importer et dimensionner un GLB personnel.
+- Comparer en détail les mouvements fixe, rotation et rail.
+- Préparer une conjonction Lune–Vénus dans l’explorateur d’événements.
+- Aligner le Soleil avec un monument au lever ou au coucher.
+- Isoler l’influence de la Lune sur la visibilité de la Voie lactée.
+
+## Archives du lancement
+
+### V5 en musique, 37,67 secondes
 
 [V5 avec titres](../artifacts/lancement/v5/Sphere-V5.mp4) · [V5 sans titres](../artifacts/lancement/v5/Sphere-V5-sans-titres.mp4)
 
@@ -33,7 +139,7 @@ Vertical 9:16, 1080 × 1920, 30 images/s. Les onze plans sont muets et sans inte
 
 [Prise complète sans filigrane](../artifacts/lancement/v4/Deadvlei-Sphere-33fps.mp4) · 1 134 images à 33 i/s, 1080 × 1620. Le 13 juin 2026 à 19 h 06 locales, départ à 131,95° et +40,56°, rotation longue de −260,56°, intervalle de 35 s. Position de Namib 06 estimée à 1,55 m, hauteur de caméra 60 cm, focale 14 mm. [Comparaison avec le MP4 fourni](../artifacts/lancement/deadvlei/Comparaison.jpg).
 
-**Légende proposée**
+**Ancienne légende de travail (V4)**
 
 > De l’éclipse au timelapse sur rail, voici un aperçu de la nouvelle version de Sphere. 🌒
 >
@@ -43,53 +149,9 @@ Vertical 9:16, 1080 × 1920, 30 images/s. Les onze plans sont muets et sans inte
 
 Publier une fois la version déployée et vérifiée sur téléphone.
 
-## Après le lancement · 24 vidéos détaillées
+### Comparaison initiale entre main et develop
 
-Chaque Reel répond à une seule question. Montrer le résultat, refaire le geste dans Sphere, puis revenir au résultat en laissant le temps de le lire.
-
-### 2 · Nouveau timelapse, 30 secondes
-
-**« Même nuit, même départ. Qu’est-ce que le rail change ? »**
-
-- **0–5 s** — Alterner deux extraits synchronisés, « Fixe » puis « Rail ». Garder un rocher proche au bord du cadre pour rendre le déplacement visible sur le fond lointain.
-- **5–11 s** — Régler la plage horaire sur la frise et montrer le cadrage de départ.
-- **11–18 s** — Dans la vue 3D du rail, déplacer le point B. Garder la même focale et la même orientation pour isoler l’effet du déplacement.
-- **18–27 s** — Rejouer les deux simulations l’une au-dessus de l’autre, sur la même durée. Laisser le temps de voir le rocher se déplacer par rapport à la crête.
-- **27–30 s** — Montrer l’export MP4 puis demander « Tu choisirais quel mouvement ? »
-
-Garder la rotation motorisée courte ou longue pour une autre démonstration. La vidéo présente une simulation du mouvement, sans suggérer que Sphere pilote déjà le matériel.
-
-### 3 à 25 · Ordre de publication proposé
-
-| N° | Question d’ouverture | Démonstration à filmer |
-|---|---|---|
-| 3 | Depuis mon spot, est-ce que je verrai la totalité ? | Ouvrir une éclipse solaire dans Événements. Montrer les horaires locaux, puis le maximum dans le viseur. Comparer avec un second spot où la même éclipse est partielle. |
-| 4 | Où sera la Lune quand elle entrera dans l’ombre ? | Sélectionner une éclipse lunaire, passer de la pénombre à la totalité et dézoomer pour retrouver le paysage. Choisir une éclipse totale visible depuis le spot. |
-| 5 | Qu’est-ce que je peux photographier cette année ? | Parcourir les événements du lieu, repérer une super lune et une opposition, puis ouvrir une conjonction Lune–Vénus dans le viseur. |
-| 6 | Comment retrouver mes compositions entre plusieurs spots ? | Passer d’un spot à l’autre dans Mes cadrages, verrouiller une vue et retrouver le trépied du Reel de lancement. |
-| 7 | Où poser le trépied pour avoir la Lune sur ce sommet ? | Choisir le sommet et la Lune dans Trouver un spot. Montrer le corridor, déplacer le point de vue et vérifier l’alignement dans le viseur. |
-| 8 | Est-ce que toute l’arche rentre dans mon panorama ? | Partir d’un cadre trop étroit, élargir la grille de prises et montrer l’aperçu assemblé. |
-| 9 | À partir de quelle pose mes étoiles s’allongent-elles ? | Garder la même focale, allonger la pose et agrandir la même étoile sur les deux aperçus. |
-| 10 | Pourquoi la Voie lactée disparaît-elle ce soir ? | Comparer deux passages au même endroit avec et sans Lune au-dessus de l’horizon. Garder les réglages photo identiques. |
-| 11 | Où regarder pour les Perséides ? | Choisir la pluie dans Événements, repérer le radiant et montrer les trajectoires simulées dans le viseur. |
-| 12 | Où placer la tente dans ma photo ? | Déplacer une tente sur le terrain, passer au crépuscule et montrer son éclairage automatique. |
-| 13 | À quoi ressemblerait une aurore au-dessus de ce lac ? | Montrer la prévision NOAA sur le globe, puis une scène avec reflets. Légender séparément « Prévision » et « Simulation ». |
-| 14 | Comment préparer la mise en station dans l’hémisphère Sud ? | Afficher les repères du ciel austral et suivre le guide jusqu’au pôle céleste. |
-| 15 | Qu’est-ce que je verrai vraiment à l’œil nu ? | Alterner vision à l’œil nu et aperçu photo au même instant. Présenter les deux rendus comme des simulations. |
-| 16 | Quelle part de mon cadre vais-je perdre en empilant mes poses ? | Sur trépied fixe, montrer la première image, le décalage puis le recadrage estimé. Allonger la série et comparer la surface conservée. |
-| 17 | Mon premier plan sera-t-il net ? | Faire varier la distance de mise au point et l’ouverture, puis lire les limites de profondeur de champ. |
-| 18 | Règle des 500 ou NPF, quelle durée choisir ? | À focale identique, comparer les durées indicatives avec la NPF standard et stricte, puis montrer l’aperçu du filé. |
-| 19 | À quelle heure ma cible sera-t-elle la plus haute ? | Filtrer la recherche céleste par direction, ouvrir une courbe de hauteur et vérifier le relief dans le viseur. |
-| 20 | Et si j’ajoutais mon propre objet au paysage ? | Importer un GLB statique, régler sa hauteur réelle et le placer au premier plan. Préciser que le modèle reste local au navigateur. |
-| 21 | Que change une frontale sur une crête ? | Placer un photographe, changer sa posture puis allumer la frontale. Attendre la vérification des droits du mannequin avant diffusion. |
-| 22 | Est-ce que le reflet rentre dans le cadre ? | Au bord d’un lac, activer l’eau, basculer le cadrage vers le bas et comparer les compositions avec et sans reflet. |
-| 23 | Pourquoi le fond du ciel tire-t-il vers le vert ou le rouge ? | Sur une nuit sombre, isoler les deux composantes de l’airglow puis faire défiler la frise. |
-| 24 | Que change la ville dans mon cadrage ? | Activer les bâtiments 3D, puis comparer deux points de vue au ras des toits. |
-| 25 | Quel chemin prendra la caméra entre deux cadrages ? | Conserver les mêmes extrémités et comparer les rotations courte et longue du timelapse motorisé. |
-
-## Ce qui change entre main et develop
-
-Comparaison du code de `main` (0.7.3, `55169eb`) et `develop` (0.9.0, `e0c6f80`). Les numéros indiquent un ordre de publication proposé. Les vidéos 15 à 25 sont une réserve de sujets.
+Comparaison du code de `main` (0.7.3, `55169eb`) et `develop` (0.9.0, `e0c6f80`).
 
 - **Nouveautés de la version** — éclipses et horaires locaux, explorateur d’événements, météores, aurores, vision à l’œil nu, recherche de spot par corridor, premiers plans 3D et simulations photo.
 - **Modes déjà présents sur main** — présenter les ajouts précis. Le timelapse gagne le rail 3D, les mouvements motorisés et l’export MP4. Le panorama gagne la grille adaptative et l’éditeur d’assemblage. Les cadrages gagnent la gestion entre spots et le verrouillage. L’alignement gagne la recherche de points de vue. L’airglow gagne les réglages rouge et vert séparés.
@@ -113,4 +175,4 @@ Comparaison du code de `main` (0.7.3, `55169eb`) et `develop` (0.9.0, `e0c6f80`)
 
 - Tourner en vertical 9:16. Garder les heures, les gestes et les titres lisibles sans son, à distance des commandes Instagram.
 - Enregistrer chaque plan avec deux secondes de marge. Conserver une copie sans texte ajouté pour la landing page et une prise horizontale du plan final.
-- Au Vestrahorn, finir sur la lagune. À Kel-Suu, tester les reflets au crépuscule puis filmer la tente pour la vidéo 12. Si les parois masquent le ciel, essayer le plan des reflets à Ala-Kul. À Deadvlei, essayer Namib 06 et Namib 01 en silhouette. Conserver l’arbre dès la première image. À Deadvlei, enregistrer le timelapse sur rail avec le même arbre et la même focale. Conserver les captures de l’éditeur pour le tutoriel.
+- Au Vestrahorn, finir sur la lagune. À Kel-Suu, tester les reflets au crépuscule puis filmer la tente pour la vidéo 10. Si les parois masquent le ciel, essayer le plan des reflets à Ala-Kul. À Deadvlei, essayer Namib 06 et Namib 01 en silhouette. Conserver l’arbre dès la première image. À Deadvlei, enregistrer le timelapse sur rail avec le même arbre et la même focale. Conserver les captures de l’éditeur pour le tutoriel.

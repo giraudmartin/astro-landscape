@@ -68,6 +68,12 @@ type ViewfinderSceneSettingsControlProps = {
     moonlightEnabled: boolean
     onMoonlightChange: (enabled: boolean) => void
     showTrajectories: boolean
+    sunGlare: boolean
+    moonGlare: boolean
+    classicMoon: boolean
+    onClassicMoonChange: (enabled: boolean) => void
+    onSunGlareChange: (enabled: boolean) => void
+    onMoonGlareChange: (enabled: boolean) => void
     onShowTrajectoriesChange: (enabled: boolean) => void
     airglowAuto: boolean
     onAirglowAutoChange: (auto: boolean) => void

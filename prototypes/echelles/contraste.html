@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Échelles · Essais de contraste</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#83efc0}
+body{margin:0;background:#111316;color:#f5f6f7;font:14px/1.45 system-ui,sans-serif}
+main{width:min(1140px,94%);margin:35px auto 60px}
+small,.id{color:var(--mint);font:600 12px monospace;letter-spacing:.08em}
+h1{font-size:clamp(26px,4vw,40px);margin:4px 0;letter-spacing:-.045em}
+p{margin:0 0 16px;color:#b8bbc1}
+nav,section,footer,.group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{justify-content:space-between;margin:16px 0}
+.group{background:#24272b;border-radius:10px;padding:4px;gap:1px}
+button{color:inherit;background:none;border:0;cursor:pointer;font:inherit;padding:0}
+.group button,footer button{padding:7px 12px;border-radius:7px;font-size:13px;font-weight:550;color:#c7cbd0}
+button[aria-pressed=true]{background:#344940;color:#a6ffda}
+button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+h2{font-size:17px;letter-spacing:-.02em;margin:19px 0 10px}
+h2 span{color:#8f969f;margin-right:10px;font:13px monospace}
+.cols,.row{display:grid;grid-template-columns:150px repeat(3,minmax(0,1fr));gap:5px}
+.cols{position:sticky;top:0;z-index:2;background:#111316f7;padding:9px 0;color:#aeb5bd;font-size:12px}
+.cols span{text-align:center}
+.row{width:100%;margin-bottom:5px;text-align:left;border-radius:9px;overflow:hidden}
+.row:hover{box-shadow:0 0 0 1px var(--mint)}
+.meta{background:#202327;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:12px;font-weight:560}
+.sample{height:80px;position:relative;display:block;overflow:hidden}
+.white{background:#fff}
+.dark{background:#101112;box-shadow:inset 0 0 0 1px #303338}
+.photo{background:url(carte.png) right -41px bottom -145px / 613px auto no-repeat}
+[data-bg=terre] .photo{background-position:right -41px top -310px}
+[data-bg=route] .photo{background-position:right -41px top -680px}
+[data-bg=mix] .photo{background:linear-gradient(115deg,#16191b 0 65%,white 65%)}
+svg{position:absolute;right:9px;bottom:8px;overflow:visible}
+dialog{background:#202327;border:1px solid #ffffff25;border-radius:14px;padding:0;max-width:96vw}
+dialog::backdrop{background:#07080bf0}
+dialog .sample{height:auto;width:min(94vw,573px,calc((100dvh - 106px)*.451));aspect-ratio:859/1902}
+dialog .photo{background-position:left bottom!important;background-size:107% auto!important}
+footer{padding:9px;justify-content:space-between;gap:3px;font-size:13px}
+footer button{background:#303239;font-size:17px;padding:4px 10px}
+@media(max-width:740px){
+ .row,.cols{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .meta{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:start;padding:6px 10px}
+ .row .photo{grid-row:3;grid-column:1/-1;background-size:max(613px,108%) auto}
+ .cols{display:none}.row{margin-bottom:15px;gap:2px}
+ .sample{height:66px}.group button{padding:6px 9px}main{margin-top:22px}
+ svg{right:4px;max-width:96%}
+}
+</style>
+<main>
+<small>CARTE AGRANDIE &nbsp; / &nbsp; SÉRIE 02</small>
+<h1>Lisibilité sans fond</h1>
+<p>Chaque échelle est répétée sur blanc pur, sur la carte et sur fond sombre. Clique sur une ligne pour voir la carte entière.</p>
+<nav>
+<div class="group" data-key="bg" role="group" aria-label="Fond intermédiaire">
+<button data-v="lac">Sel blanc</button><button data-v="terre">Relief</button><button data-v="route">Route</button><button data-v="mix">Noir et blanc</button>
+</div>
+<div class="group" data-key="distance" role="group" aria-label="Distance simulée">
+<button data-v="0">Proche</button><button data-v="1">Moyenne</button><button data-v="2">Lointaine</button>
+</div>
+<div class="group" data-key="unit" role="group" aria-label="Unité">
+<button data-v="0">km</button><button data-v="1">mi</button>
+</div>
+</nav>
+<div class="cols"><span>Contour</span><span>Blanc pur</span><span id="middle">Sel blanc</span><span>Fond sombre</span></div>
+<div id="grid"></div>
+<p>Distances simulées sur une capture fixe. Le liseré entoure le texte et le trait, sans cartouche.</p>
+</main>
+<dialog aria-label="Aperçu de la carte agrandie">
+<div class="sample photo"></div>
+<footer><button aria-label="Précédente">←</button><strong></strong><button aria-label="Suivante">→</button><button aria-label="Fermer">×</button></footer>
+</dialog>
+<script>
+const grid=document.querySelector('#grid'),modal=document.querySelector('dialog')
+const families=[['01','Filet blanc'],['05','Ligne et légende'],['09','Cote centrale']]
+const styles=[['A','Fin',1.5,0.9,1.1,650],['B','Standard',2,1.25,1.5,700],['C','Renforcé',2.4,1.7,1.85,750],['D','Inversé',2,1.25,1.5,700]]
+const state={bg:'lac',distance:1,unit:0}
+const samples=[[['200 m',92],['1 km',106],['5 km',94]],[['500 ft',70],['0.5 mi',85],['3 mi',91]]]
+const code=i=>families[Math.floor(i/4)][0]+styles[i%4][0]
+function draw(i){
+ const family=Math.floor(i/4)
+ const [letter,name,weight,edge,halo,bold]=styles[i%4]
+ const [label,w]=samples[state.unit][state.distance]
+ const [ink,outline]=letter==='D'?['#12151a','#fff']:['#fff','#101316']
+ const x=156,mid=x-w/2
+ const labelWidth=label.length===4?30:37
+ const left=x-labelWidth-9
+ const gap=labelWidth/2+5
+ const [path,tx,ty,anchor]=[
+  ['M'+(x-w)+' 28v6h'+w+'v-6',mid,22,'middle'],
+  ['M'+(left-w)+' 24v8m0 -4h'+w+'m0 -4v8',x,32,'end'],
+  ['M'+(x-w)+' 24v8m0 -4H'+(mid-gap)+' M'+x+' 24v8m0 -4H'+(mid+gap),mid,32,'middle']
+ ][family]
+ return `<svg width="163" height="42" viewBox="0 0 163 42" aria-label="${label}" role="img">
+ <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+ <path d="${path}" stroke="${outline}" stroke-width="${weight+edge*2}"/>
+ <path d="${path}" stroke="${ink}" stroke-width="${weight}"/></g>
+ <text x="${tx}" y="${ty}" text-anchor="${anchor}" font-family="system-ui,sans-serif" font-size="12" font-weight="${bold}" fill="${ink}" stroke="${outline}" stroke-width="${halo*2}" stroke-linejoin="round" paint-order="stroke fill">${label}</text></svg>`
+}
+let active=0
+function preview(i){
+ active=(i+12)%12
+ modal.querySelector('.sample').innerHTML=draw(active)
+ modal.querySelector('strong').textContent=code(active)+' · '+styles[active%4][1]
+ if(!modal.open)modal.showModal()
+}
+function render(){
+ document.body.dataset.bg=state.bg
+ grid.replaceChildren()
+ families.forEach(([n,title],f)=>{
+  grid.insertAdjacentHTML('beforeend','<h2><span>'+n+'</span>'+title+'</h2>')
+  styles.forEach(([letter,name],s)=>{
+   const i=f*4+s,svg=draw(i),row=document.createElement('button')
+   row.className='row'
+   row.innerHTML=`<span class="meta"><span class="id">${code(i)}</span>${name}</span>`+
+     ['white','photo','dark'].map(bg=>`<span class="sample ${bg}">${svg}</span>`).join('')
+   row.onclick=()=>preview(i)
+   grid.append(row)
+  })
+ })
+}
+document.querySelectorAll('.group').forEach(group=>{
+ const buttons=group.querySelectorAll('button'),key=group.dataset.key
+ buttons.forEach(btn=>{
+  btn.setAttribute('aria-pressed',String(state[key])===btn.dataset.v)
+  btn.onclick=()=>{
+   state[key]=btn.dataset.v
+   if(key==='bg')document.querySelector('#middle').textContent=btn.textContent
+   buttons.forEach(el=>el.setAttribute('aria-pressed',el===btn))
+   render()
+  }
+ })
+})
+const [prev,next,exit]=modal.querySelectorAll('button')
+prev.onclick=()=>preview(active-1)
+next.onclick=()=>preview(active+1)
+exit.onclick=()=>modal.close()
+modal.onkeydown=e=>{
+ if(e.key==='ArrowLeft')prev.click()
+ if(e.key==='ArrowRight')next.click()
+}
+modal.onclick=e=>{if(e.target===modal)modal.close()}
+render()
+</script>
+</html>

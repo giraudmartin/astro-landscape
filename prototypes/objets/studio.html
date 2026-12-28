@@ -1,0 +1,115 @@
+<!doctype html><html lang="fr"><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sphere · Atelier 3D</title>
+<style>
+/* tokens */
+*{box-sizing:border-box}
+body{margin:0;background:var(--ui-bg);color:var(--ui-text);font:13px var(--font-ui);font-variant-numeric:tabular-nums}
+canvas{display:block;touch-action:none;width:100vw;height:100dvh}
+aside,nav,section,footer,#hint{position:absolute;background:var(--vf-chrome-bg);backdrop-filter:var(--vf-chrome-blur);border:1px solid var(--ui-stroke);box-shadow:var(--vf-chrome-inset);padding:5px;border-radius:22px}
+nav,footer,.row{display:flex;align-items:center;gap:4px}
+nav,footer,#hint{left:50%;transform:translateX(-50%);white-space:nowrap}
+nav{top:14px}footer{bottom:14px}aside,section{padding:12px}
+button,input{cursor:pointer;accent-color:var(--ui-primary)}
+button{min-height:40px;min-width:40px;border:none;border-radius:18px;padding:0 12px;color:inherit;background:transparent;font:600 13px var(--font-ui)}
+button:hover{background:var(--surface-glass)}
+.active,.action{background:var(--ui-primary);color:var(--ui-bg)}
+.active:hover,.action:hover{background:var(--ui-primary-hover)}
+small,#dims{color:var(--ui-text-muted);font-size:12px;font-weight:400}
+aside{left:16px;top:80px}
+h2{font-size:14px;margin:2px 6px 12px}
+#items{display:flex;flex-direction:column;gap:6px}
+#items button{background:var(--surface-glass);display:flex;align-items:center;text-align:left;width:190px;padding:4px;border-radius:14px;gap:8px}
+#items button:hover,#items .chosen{box-shadow:inset 0 0 0 1px var(--ui-primary)}
+img{width:78px;height:76px;object-fit:contain}
+section{right:16px;top:80px;width:255px}
+#dims{margin:5px}
+label{display:flex;align-items:center;justify-content:space-between;margin:10px 4px;gap:6px}
+label input{width:44%;min-width:0}
+output{width:49px;text-align:right}
+section .row{justify-content:space-between}
+section button{padding:0 8px;background:var(--surface-glass)}
+#hint{top:76px;padding:10px 16px;pointer-events:none}
+#rail{width:115px}
+.b aside{left:50%;transform:translateX(-50%);bottom:80px;top:auto}
+.b #items,.c #items{flex-direction:row}
+.b #items button,.c #items button{flex-direction:column;width:110px;text-align:center;padding:6px;gap:0}
+.b h2,.c h2{display:none}
+.c aside{left:50%;top:50%;transform:translate(-50%,-50%);padding:18px}
+.c #items button{width:158px}
+.c img{width:100%;height:145px}
+[hidden]{display:none!important}
+@media(max-width:850px),(max-height:540px){
+nav{top:6px}footer{bottom:6px}button{padding:0 8px;min-width:34px}
+aside,.b aside,.c aside{padding:6px;top:auto;bottom:67px;left:50%;transform:translateX(-50%)}
+#items{flex-direction:row}
+#items button,.b #items button,.c #items button{width:min(28vw,112px);flex-direction:column;gap:0;text-align:center}
+img,.c img{height:62px;width:72px}
+h2{display:none}
+section{top:auto;bottom:65px;right:50%;transform:translateX(50%);width:min(96vw,360px);padding:9px}
+label{margin:4px}
+.a aside{left:6px;top:65px;bottom:auto;transform:none}
+.a #items{flex-direction:column}
+.a #items button{width:82px}
+.c aside{top:50%;bottom:auto;transform:translate(-50%,-50%)}
+.c img{height:96px}
+#hint{top:64px;font-size:12px}#rail{width:72px}
+}
+@media(max-height:500px){section{right:6px;transform:none}#hint{display:none}}
+aside{max-height:calc(100dvh - 156px);overflow:auto;scrollbar-color:var(--ui-primary) transparent;scrollbar-width:thin}
+.b aside{max-width:94vw}
+.b #items button{flex:none}
+.c aside{width:min(94vw,850px);padding:10px}
+.c #items{display:grid;grid-template-columns:repeat(5,1fr)}
+.c #items button{width:100%;min-width:0}
+.c img{height:clamp(72px,16vh,155px)}
+#viewer{width:max-content;max-width:98vw}
+#viewer button{flex-shrink:0}
+#viewer strong{white-space:normal;text-align:center}
+@media(max-width:680px){
+  .c #items{grid-template-columns:repeat(3,1fr)}
+  .c img{height:74px}
+  .c #items button{font-size:12px}
+  #viewer button{padding:0 6px}
+}
+section{width:min(310px,95vw);max-height:calc(100dvh - 150px);overflow:auto;scrollbar-width:thin}
+#lighting{margin:10px 0;padding:9px 0;border-block:1px solid var(--ui-border-strong)}
+#lighting button{flex:1}
+#lighting .row{margin:6px 0}
+#lighting small{display:block;text-align:center}
+#lighting output{width:63px}
+#time{width:78px;border:0;border-radius:12px;padding:5px 2px;color:var(--ui-text);background:var(--surface-glass);font:inherit;color-scheme:dark}
+#time::-webkit-calendar-picker-indicator{display:none}
+#light{padding:0 6px}
+@media(max-width:520px){
+  footer{gap:2px;max-width:99vw}
+  footer button{padding:0 5px}
+  #rail{width:clamp(34px,13vw,64px)}
+  #time{width:65px}
+  section{width:min(360px,96vw)}
+  #lighting{margin:5px 0;padding:5px 0}
+}
+</style>
+<body class="a">
+<canvas></canvas>
+<nav><button id="a"></button><button id="b"></button><button id="c"></button><button id="lang">EN</button></nav>
+<aside><h2></h2><div id="items"></div></aside>
+<div id="hint">…</div>
+<section hidden>
+<div class="row"><strong></strong><button id="inspect">360°</button><button id="done" class="action">✓</button></div>
+<div id="dims"></div>
+<label><span></span><input id="yaw" type="range" min="-180" max="180"><output></output></label>
+<label><span></span><input id="size" type="range" min="40" max="180"><output></output></label>
+<label><span></span><input id="lift" type="range" min="-30" max="100"><output></output></label>
+<div id="lighting" hidden>
+  <div class="row"><b id="lightTitle"></b><small id="status"></small></div>
+  <div class="row"><button id="off"></button><button id="on"></button><button id="auto">Auto</button></div>
+  <label><span></span><input id="power" type="range" min="0" max="200"><output></output></label>
+  <label><span></span><input id="kelvin" type="range" min="1800" max="9000" step="100"><output></output></label>
+  <small id="schedule"></small>
+</div>
+<div class="row"><button id="copy"></button><button id="remove"></button><button id="reset"></button></div>
+</section>
+<nav id="viewer" hidden><button id="prev">‹</button><strong id="name"></strong><button id="next">›</button><button id="place" class="action"></button><button id="back">×</button></nav>
+<footer><button id="add"></button><button id="light"></button><input id="time" type="time" value="14:00" required>Rail<input aria-label="Rail" id="rail" type="range" min="-100" max="100" value="0"><button id="view"></button></footer>
+<script>/* bundle */</script></body></html>

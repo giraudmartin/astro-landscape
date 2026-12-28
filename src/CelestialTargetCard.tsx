@@ -7,8 +7,11 @@ import {
   typeLabel,
   type CelestialObject,
 } from './celestialObjects'
-import { useT } from './i18n'
-import { CalendarIcon } from './psIcons'
+import { phaseLabelFromFraction } from './celestial'
+import { sampleMoonSkyAt } from './skySamples'
+import type { TelescopeObservation } from './TelescopeInspector'
+import { useLocale, useT } from './i18n'
+import { AlignmentIcon, CalendarIcon } from './psIcons'
 import { AltitudeCurve } from './SkySearchPreview'
 import { OPERATE_PHONE_MQ, useMatchMedia } from './useMatchMedia'
 
@@ -29,6 +32,7 @@ type CelestialTargetCardProps = {
   onCenter: () => void
   onClose: () => void
   onMinimize: () => void
+  onInspect: (observation: TelescopeObservation) => void
   onFind?: () => void
 })
 
@@ -107,7 +111,13 @@ export function CelestialTargetCard(props: CelestialTargetCardProps) {
     [object, date, playheadUtcMs, lat, lon, elevationM],
   )
 
-  const ids = catalogIdLine(object)
+  const { locale } = useLocale()
+  const sample = useMemo(() => object.type === 'moon' || object.type === 'sun' ? sampleMoonSkyAt({
+    latitude: lat, longitude: lon, elevationMeters: elevationM, utcMs: playheadUtcMs,
+  }) : null, [object.type, lat, lon, elevationM, playheadUtcMs])
+  const moon = object.type === 'moon' ? sample : null
+  const phase = moon && phaseLabelFromFraction(moon.illuminationFraction, moon.waxing)
+  const ids = moon ? null : catalogIdLine(object)
   const belowHorizon =
     info.position != null && info.position.altitudeDeg < 0
   const pitchClamped =
@@ -124,7 +134,7 @@ export function CelestialTargetCard(props: CelestialTargetCardProps) {
       <header className="celestial-target__header">
         <div className="celestial-target__titles">
           <p className="celestial-target__type">
-            {typeLabel(object.type)}
+            {phase ?? typeLabel(object.type)}
           </p>
           <h2 className="celestial-target__name">{celestialObjectDisplayName(object)}</h2>
           {ids ? <p className="celestial-target__ids">{ids}</p> : null}
@@ -161,7 +171,7 @@ export function CelestialTargetCard(props: CelestialTargetCardProps) {
         </>}
       </header>
 
-      <dl className="celestial-target__grid">
+      <dl className={moon ? 'celestial-target__grid celestial-target__grid--moon' : 'celestial-target__grid'}>
         {object.mag != null ? (
           <div>
             <dt>{t('celestial.target.mag')}</dt>
@@ -189,6 +199,14 @@ export function CelestialTargetCard(props: CelestialTargetCardProps) {
           <div className="celestial-target__span">
             <dt>{t('celestial.target.position')}</dt>
             <dd>{t('celestial.target.unavailable')}</dd>
+          </div>
+        )}
+        {moon && (
+          <div>
+            <dt>{t('alignment.illumination')}</dt>
+            <dd className="celestial-target__illumination">
+              {moon.illuminationFraction.toLocaleString(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+            </dd>
           </div>
         )}
       </dl>
@@ -280,11 +298,17 @@ export function CelestialTargetCard(props: CelestialTargetCardProps) {
           {t('celestial.target.center')}
         </button>
       </div>
-      {props.onFind && (
+      {(sample || props.onFind) && (
         <div className="alignment-entry">
-          <button type="button" onClick={props.onFind}>
+          {sample && (
+            <button type="button" aria-haspopup="dialog" className={moon ? 'moon-inspect-trigger' : 'sun-inspect-trigger'}
+              onClick={() => props.onInspect({ body: moon ? 'moon' : 'sun', lat, lon, elevationM, utcMs: playheadUtcMs, sample })}>
+              <AlignmentIcon size={17} />{t('viewfinder.sky.examine')}
+            </button>
+          )}
+          {props.onFind && <button type="button" onClick={props.onFind}>
             <CalendarIcon />{t('alignment.title')}
-          </button>
+          </button>}
         </div>
       )}
       </>}

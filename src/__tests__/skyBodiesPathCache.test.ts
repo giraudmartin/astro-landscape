@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { LineSegments, PerspectiveCamera } from 'three'
+import { CustomBlending, LineSegments, Mesh, OneMinusSrcAlphaFactor, PerspectiveCamera, ShaderMaterial } from 'three'
 import { createSkyBodies } from '../skyBodies'
 import { cloneMoonTopoModel } from '../celestialRender'
 
@@ -19,6 +19,34 @@ it('defers lunar relief until the Moon approaches the horizon and requests it on
       bodies.update({ ...site, utcMs: Date.UTC(2026, 6, 14, hour) })
     }
     expect(cloneMoonTopoModel).toHaveBeenCalledOnce()
+  } finally {
+    bodies.dispose()
+  }
+})
+
+it('blocks stars over the entire night crescent while the relief is loading', () => {
+  const bodies = createSkyBodies()
+  try {
+    for (const classicMoon of [false, true]) {
+      bodies.update({
+        utcMs: Date.UTC(2026, 10, 12, 18, 20), lat: -24.6, lon: 15.8,
+        elevationM: 0, camera: new PerspectiveCamera(), classicMoon, moonGlare: false, moonlightStrength: .004,
+      })
+      const globe = bodies.root.getObjectByName('pendingMoonGlobe')
+      expect(globe?.visible).toBe(true)
+      const mesh = globe?.getObjectByProperty('isMesh', true) as Mesh
+      expect(mesh.renderOrder).toBeGreaterThan(19)
+      expect(mesh.renderOrder).toBeLessThan(20)
+      const material = mesh.material as ShaderMaterial
+      expect(material.depthWrite).toBe(true)
+      if (!classicMoon) {
+        // The unlit part preserves foreground air. Depth still blocks stars.
+        expect(material.blending).toBe(CustomBlending)
+        expect(material.blendDst).toBe(OneMinusSrcAlphaFactor)
+      }
+      expect(material.uniforms.uNightOpacity.value).toBe(1)
+      expect(material.fragmentShader).toContain('#include <logdepthbuf_fragment>')
+    }
   } finally {
     bodies.dispose()
   }

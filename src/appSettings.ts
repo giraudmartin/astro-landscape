@@ -126,6 +126,9 @@ export type ImmersiveSettings = {
   showMilkyWay: boolean
   /** Sun + Moon day-arc guides in the immersive sky. */
   showTrajectories: boolean
+  sunGlare: boolean
+  moonGlare: boolean
+  classicMoon: boolean
   /** Rayleigh sky amount 0…1 (replaces the old on/off Atmo toggle). */
   atmosphereAmount: number
   autoSatellite: boolean
@@ -235,6 +238,9 @@ export const DEFAULT_IMMERSIVE_SETTINGS: ImmersiveSettings = {
   starGlow: STAR_GLOW_DEFAULT,
   showMilkyWay: true,
   showTrajectories: true,
+  sunGlare: true,
+  moonGlare: true,
+  classicMoon: false,
   atmosphereAmount: ATMOSPHERE_AMOUNT_DEFAULT,
   autoSatellite: true,
   moonlightEnabled: true,
@@ -443,6 +449,9 @@ function normalizeImmersive(value: unknown): ImmersiveSettings {
       row.showTrajectories,
       DEFAULT_IMMERSIVE_SETTINGS.showTrajectories,
     ),
+    sunGlare: readBoolean(row.sunGlare, DEFAULT_IMMERSIVE_SETTINGS.sunGlare),
+    moonGlare: readBoolean(row.moonGlare, DEFAULT_IMMERSIVE_SETTINGS.moonGlare),
+    classicMoon: readBoolean(row.classicMoon, DEFAULT_IMMERSIVE_SETTINGS.classicMoon),
     atmosphereAmount: clampAtmosphereAmount(
       Number(
         row.atmosphereAmount ??

@@ -71,6 +71,12 @@ type ViewfinderSkyControlProps = {
   moonlightEnabled: boolean
   onMoonlightChange: (enabled: boolean) => void
   showTrajectories: boolean
+  sunGlare: boolean
+  moonGlare: boolean
+  classicMoon: boolean
+  onClassicMoonChange: (enabled: boolean) => void
+  onSunGlareChange: (enabled: boolean) => void
+  onMoonGlareChange: (enabled: boolean) => void
   onShowTrajectoriesChange: (enabled: boolean) => void
   airglowAuto: boolean
   onAirglowAutoChange: (auto: boolean) => void
@@ -164,6 +170,12 @@ function SkyPanelBody({
   moonlightEnabled,
   onMoonlightChange,
   showTrajectories,
+  sunGlare,
+  moonGlare,
+  classicMoon,
+  onClassicMoonChange,
+  onSunGlareChange,
+  onMoonGlareChange,
   onShowTrajectoriesChange,
   airglowAuto,
   onAirglowAutoChange,
@@ -202,6 +214,22 @@ function SkyPanelBody({
   return (
     <>
       <SkySection title={t('viewfinder.sky.section.sky')}>
+        <label className="vf-landscape-menu__field vf-landscape-menu__field--row">
+          <span className="vf-landscape-menu__label">{t('viewfinder.sky.sunGlare')}</span>
+          <input type="checkbox" checked={sunGlare} onChange={e => onSunGlareChange(e.target.checked)} />
+        </label>
+        <label className="vf-landscape-menu__field vf-landscape-menu__field--row">
+          <span className="vf-landscape-menu__label">{t('viewfinder.sky.moonStyle')}</span>
+          <select className="moon-style" value={classicMoon ? 'classic' : 'realistic'}
+            onChange={e => onClassicMoonChange(e.target.value === 'classic')}>
+            <option value="realistic">{t('viewfinder.sky.realistic')}</option>
+            <option value="classic">{t('viewfinder.sky.classic')}</option>
+          </select>
+        </label>
+        {!classicMoon && <label className="vf-landscape-menu__field vf-landscape-menu__field--row">
+          <span className="vf-landscape-menu__label">{t('viewfinder.sky.moonGlare')}</span>
+          <input type="checkbox" checked={moonGlare} onChange={e => onMoonGlareChange(e.target.checked)} />
+        </label>}
         <label className="vf-landscape-menu__field vf-landscape-menu__field--row">
           <span className="vf-landscape-menu__label">
             {t('viewfinder.sky.moonlight')}

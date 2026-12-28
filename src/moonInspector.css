@@ -1,0 +1,54 @@
+.moon-style {
+  background: #171d25;
+  color: inherit;
+  font: inherit;
+  border: 1px solid #ffffff36;
+  padding: 5px;
+  border-radius: 7px;
+}
+.moon-inspector {
+  padding: 0;
+  width: min(94vw, 680px, max(240px, 100dvh - 154px));
+  max-height: 94dvh;
+  background: #10151c;
+  color: #f3f5f8;
+  border: 1px solid #ffffff24;
+  border-radius: 18px;
+  overscroll-behavior: contain;
+  box-shadow: 0 16px 70px #0008;
+}
+.moon-inspector::backdrop { background: #03060988 }
+.moon-inspector header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding: 10px 12px 10px 19px;
+  font-size: 16px;
+}
+.moon-inspector button {
+  background: #ffffff10;
+  border: 1px solid #ffffff26;
+  border-radius: 50%;
+  color: inherit;
+  width: 36px;
+  height: 36px;
+  font-size: 22px;
+  cursor: pointer;
+}
+.moon-inspector__image { display:grid; background:#080c14; place-items:center }
+.moon-inspector__image > * { grid-area:1/1 }
+.solar-totality { max-width: 32ch; padding: 18px; text-align: center; line-height: 1.5; color: #b6bcc6 }
+.moon-inspector canvas { display:block; width:100%; height:auto }
+.moon-inspector footer { text-align:center; font-size:13px; padding:13px; color:#ade5d6 }
+.moon-inspector footer div { margin-top:5px; font-size:12px; color:#b6bcc6; font-variant-numeric:tabular-nums }
+
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 520px) {
+  .moon-inspector { width: min(94vw, 94dvh + 300px) }
+  .moon-inspector section {
+    display: grid;
+    grid-template-columns: min(94dvh - 4px, 48vw) 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .moon-inspector__image { grid-row: 1 / 3; min-width: 0 }
+  .moon-inspector footer { align-self: center }
+}

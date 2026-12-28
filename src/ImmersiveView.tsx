@@ -371,6 +371,7 @@ type ImmersiveViewProps = {
   lat: number
   lon: number
   groundElevationM: number
+  onTravelSiteChange: (site: { lat: number; lon: number; elevation: number } | null) => void
   /** Initial look bearing (MapLibre-style, deg clockwise from north). */
   bearingDeg: number
   /** Optional initial pitch when entering from a celestial center request. */
@@ -505,6 +506,7 @@ export function ImmersiveView({
   lat,
   lon,
   groundElevationM,
+  onTravelSiteChange,
   bearingDeg,
   initialPitchDeg = 0,
   skyUtcMs,
@@ -679,6 +681,10 @@ export function ImmersiveView({
   const [travelSite, setTravelSite] = useState<{lat: number; lon: number; elevation: number} | null>(null)
   const travelSiteRef = useRef(travelSite)
   travelSiteRef.current = travelSite
+  // Share the sky's observing site without forwarding every camera movement.
+  useLayoutEffect(() => {
+    onTravelSiteChange(active ? travelSite : null)
+  }, [active, travelSite, onTravelSiteChange])
   /**
    * Last published eye site. Survives quality / flatTerrain remounts so a
    * minimap teleport is not wiped back to the App `spot` props.

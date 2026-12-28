@@ -479,7 +479,13 @@ export default function App() {
     name: string
   } | null>(null)
 
+  const immersive = mode === 'ground' && spot != null
+  const [travelSite, setTravelSite] = useState<{ lat: number; lon: number; elevation: number } | null>(null)
+  // Keep the scene origin (spot) fixed when the map dock moves the tripod.
   const observer = useMemo(() => {
+    if (immersive && travelSite) {
+      return { lat: travelSite.lat, lon: travelSite.lon, elevationM: travelSite.elevation }
+    }
     if (spot) {
       return { lat: spot.lat, lon: spot.lon, elevationM: spot.heightM }
     }
@@ -488,7 +494,7 @@ export default function App() {
       lon: DEFAULT_MAP_VIEW.lon,
       elevationM: 0,
     }
-  }, [spot])
+  }, [spot, immersive, travelSite])
 
   useEffect(() => {
     if (!spot) {
@@ -539,13 +545,13 @@ export default function App() {
     ) : null
 
   /** No spot → UTC clock; with a spot → legal time there, including daylight saving. */
-  const spotLat = spot?.lat
-  const spotLon = spot?.lon
+  const spotLat = spot ? observer.lat : null
+  const spotLon = spot ? observer.lon : null
   const civilPlace = useMemo(
     () => (spotLat == null || spotLon == null ? null : { lat: spotLat, lon: spotLon }),
     [spotLat, spotLon],
   )
-  const timelineLon = spot ? spot.lon : 0
+  const timelineLon = civilPlace?.lon ?? 0
   const zoneStatus = useTimeZoneEngineStatus()
   const clockIsUtc = spot == null
   const zoneUnavailable = spot != null && (
@@ -978,7 +984,6 @@ export default function App() {
     setMySpotsOpen(true)
   }, [switchAlignment])
 
-  const immersive = mode === 'ground' && spot != null
   const tripodSavedSpot = useTripodSavedSpot(personalSpots, immersive, selectedPersonalSpotId)
   // A parked scene can outlive a visit. Only saved spots keep their edits.
   const [draftGround, setDraftGround] = useState<GroundNight>()
@@ -2068,6 +2073,7 @@ export default function App() {
             lat={spot.lat}
             lon={spot.lon}
             groundElevationM={spot.heightM}
+            onTravelSiteChange={setTravelSite}
             bearingDeg={immersiveLook?.bearingDeg ?? spot.bearingDeg}
             initialPitchDeg={immersiveLook?.pitchDeg ?? 0}
             skyUtcMs={playheadUtcMs}

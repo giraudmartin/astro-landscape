@@ -28,6 +28,10 @@
     ],
     "fixes": [
       {
+        "fr": "Quand vous déplacez le trépied sur la mini-carte, la timeline affiche la date, l’heure locale et les courbes du ciel du nouveau lieu.",
+        "en": "When you move the tripod on the minimap, the timeline updates the date, local time and sky curves for the new location."
+      },
+      {
         "fr": "Sur mobile, l’image redevient nette après un zoom. Le masque du cadrage verrouillé reste du bon côté quand vous tournez la caméra.",
         "en": "The view sharpens again after zooming on mobile. The mask around a locked frame stays on the correct side as you pan."
       }

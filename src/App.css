@@ -16644,19 +16644,32 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
   padding:8px 14px; border-radius:8px; background:#0b141fef; color:var(--mint);
 }
 .vf-camera-pop__twocol.vf-pano-pop__counts {
-  grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto;
+  grid-template-columns: repeat(2, minmax(0,1fr));
   align-items:end;
   gap:8px;
 }
-.pano-draw {
-  position:relative; display:grid; place-items:center; box-sizing:border-box;
-  width:28px; height:28px; padding:0; margin-bottom:4px;
-  color:rgba(255,255,255,.75); background:rgba(255,255,255,.04);
-  border:1px solid rgba(255,255,255,.08); border-radius:7px; cursor:pointer;
+.vf-pano-pop .pano-analyze { min-height:44px; }
+.vf-pano-pop .pano-analyze:not(.pano-new) { background:#ffffff08; border-color:#ffffff20; color:inherit; }
+.vf-pano-pop .pano-analyze:hover { background:#ffffff14; }
+.pano-draw-primary {
+  display:flex; align-items:center; justify-content:center; gap:10px;
+  width:100%; min-height:46px; padding:10px; border:0; border-radius:10px;
+  background:#85e5b3; color:#101b16; font:inherit; font-size:14px; font-weight:700; cursor:pointer;
 }
-.pano-draw::after { content:""; position:absolute; inset:-5px; }
-.vf-pano-pop__summary .pano-draw { margin-bottom:0; }
-.pano-draw:hover, .pano-draw:focus-visible { color:var(--ui-accent); border-color:var(--ui-accent-border); }
+.pano-draw-primary:hover { background:#a1efc6; }
+.pano-or { display:flex; align-items:center; gap:12px; color:#bac6ce; font-size:12px; }
+.pano-or::before, .pano-or::after { content:""; flex:1; height:1px; background:#ffffff24; }
+.vf-pano-pop .vf-camera-pop__twocol .pano-analyze { justify-content:center; }
+.pano-settings__body { display:flex; flex-direction:column; gap:12px; }
+/* Keep the drawing toolbar and canvas clear of optional tips. */
+body:has(.pano-drawing) :is(.app-toast--info, .moon-timeline-dock, .moon-timeline-dock__collapsed) {
+  visibility:hidden;
+}
+/* Leave the panel in place while the pointer controls the drawing surface. */
+.immersive__top-bar[inert] .vf-pano-pop { opacity:.45; }
+@media (max-width: 720px), (max-height: 500px) {
+  .immersive__top-bar[inert] .vf-pano-pop { opacity:.12; }
+}
 .pano-drawing { position:absolute; inset:0; z-index:30; }
 .pano-drawing svg { cursor:crosshair; touch-action:none; }
 .pano-drawing rect { filter:drop-shadow(0 0 1px #000); }
@@ -16674,22 +16687,14 @@ html:has(.onboarding-tour-root) .mobile-top-drawer__tab {
 
 .pano-strategies {
   display:grid;
-  gap:2px;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:4px;
   font-size:12px;
-  font-variant-numeric:tabular-nums;
 }
-.pano-strategies > * {
-  display:grid;
-  grid-template-columns:1.55fr .75fr .9fr .9fr;
-  text-align:right;
-  align-items:center;
-  padding:5px 8px;
-  color:#aab8c4;
-  border:1px solid transparent;
-}
-.pano-strategies > * > :first-child { text-align:left; }
 .pano-strategies button {
   font:inherit;
+  padding:4px 2px;
+  border:1px solid transparent;
   min-height:32px;
   background:#ffffff06;
   border-radius:8px;

@@ -32,7 +32,20 @@ export function normalizePanoramaEditor(value: unknown): PanoramaPlan['editor'] 
   return { sensorMp, composition: readComposition(e.composition), geometry: e.geometry, projection: e.projection, pitch: e.pitch, yawOffset: e.yawOffset, crop }
 }
 
+// Size of the selected rectangle in stereographic projection units, independent of zoom.
+export type DrawnFrame = { geometry: string; width: number; height: number }
+
+export function readDrawnFrame(value: unknown): DrawnFrame | undefined {
+  if (!value || typeof value !== 'object') return
+  const { geometry, width, height } = value as Partial<DrawnFrame>
+  if (typeof geometry === 'string' && typeof width === 'number' && typeof height === 'number'
+    && Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+    return { geometry, width, height }
+  }
+}
+
 export type PanoramaPlan = {
+  drawnFrame?: DrawnFrame
   gridType?: GridType
   editor?: PanoramaEdit & { geometry: string }
   enabled: boolean

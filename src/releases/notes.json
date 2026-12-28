@@ -30,6 +30,10 @@
     ],
     "improvements": [
       {
+        "fr": "Dans le panneau Pano, créez une grille à la main ou dessinez un rectangle dans le viseur. Déplacez ou redimensionnez ensuite le cadre sans fermer le panneau.",
+        "en": "In the Pano panel, set up a grid manually or draw a rectangle in the viewfinder. You can then move or resize the frame without closing the panel."
+      },
+      {
         "fr": "Choisissez un rendu réaliste ou classique de la Lune. Dans le panneau Ciel, réglez séparément le halo lunaire et l’éblouissement solaire.",
         "en": "Choose a realistic or classic Moon. In the Sky panel, control the lunar halo and solar glare independently."
       },

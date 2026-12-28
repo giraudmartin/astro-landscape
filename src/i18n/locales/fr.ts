@@ -447,8 +447,8 @@ export const fr = {
       },
       panorama: {
         title: 'Panorama',
-        body: 'Avec l’outil rectangle, trace la zone à couvrir dans le viseur. La grille de prises se calcule automatiquement.',
-        bodyMobile: 'Avec l’outil rectangle, trace la zone à couvrir dans le viseur. La grille de prises se calcule automatiquement.',
+        body: 'Dans « Nouveau panorama », dessine un rectangle dans le viseur ou règle les colonnes, les lignes et le recouvrement.',
+        bodyMobile: 'Dans « Nouveau panorama », dessine un rectangle dans le viseur ou règle les colonnes, les lignes et le recouvrement.',
       },
       timelapse: {
         title: 'Timelapse',
@@ -1281,7 +1281,10 @@ export const fr = {
         layerHint: 'Les couleurs distinguent les prises. Le raccord suit la ligne blanche.',
         timeConflict: 'Les deux séries se chevauchent dans le temps. Décalez un départ.',
         sim: 'Simuler la séquence',
-        drawRectangle: 'Calculer les colonnes et rangées en traçant un rectangle',
+        adjustFrame: 'Modifier le cadrage',
+        drawInView: 'Dessiner dans le viseur',
+        or: 'ou',
+        create: 'Nouveau panorama',
         unverified: 'Couverture à vérifier',
         centerApply: 'Valider et centrer',
         startDraw: 'Glissez pour tracer un rectangle',

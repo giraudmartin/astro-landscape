@@ -445,8 +445,8 @@ export const en = {
       },
       panorama: {
         title: 'Panorama',
-        body: 'Use the rectangle tool to outline the area in the viewfinder. The shot grid is calculated automatically.',
-        bodyMobile: 'Use the rectangle tool to outline the area in the viewfinder. The shot grid is calculated automatically.',
+        body: 'In New panorama, draw a rectangle in the viewfinder or set the columns, rows and overlap.',
+        bodyMobile: 'In New panorama, draw a rectangle in the viewfinder or set the columns, rows and overlap.',
       },
       timelapse: {
         title: 'Timelapse',
@@ -1272,7 +1272,10 @@ export const en = {
         layerHint: 'Colors distinguish shots. The seam follows the white line.',
         timeConflict: 'The two sets overlap in time. Change a start time.',
         sim: 'Simulate sequence',
-        drawRectangle: 'Draw a rectangle to set columns and rows',
+        adjustFrame: 'Adjust framing',
+        drawInView: 'Draw in the viewfinder',
+        or: 'or',
+        create: 'New panorama',
         unverified: 'Check coverage',
         centerApply: 'Apply & center',
         startDraw: 'Drag to draw a rectangle',

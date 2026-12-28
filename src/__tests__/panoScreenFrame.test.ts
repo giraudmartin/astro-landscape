@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { fitScreenGrid } from '../panoGridFit'
-import { screenTarget } from '../panoScreenFrame'
+import { frameBox, frameKey, frameScale, screenTarget } from '../panoScreenFrame'
 import { projectSky, rad, skyAt } from '../panoProjection'
 import { perspectiveFovDeg } from '../stelProjector'
-import { gridForRectangle } from '../panorama'
+import { DEFAULT_PANORAMA_PLAN, gridForRectangle } from '../panorama'
 import { wrapAz } from '../panoComposition'
 
 describe('3D panorama rectangle',()=>{
@@ -77,5 +77,28 @@ describe('optical coverage of the drawn rectangle',()=>{
       if(!inside)missed++
     }
     expect(missed).toBe(0)
+  })
+})
+
+describe('reopening a panorama in the viewfinder', () => {
+  const plan = { ...DEFAULT_PANORAMA_PLAN, columns: 2, rows: 2 }
+  const center = { yaw: 359, pitch: 10 }
+  const scale = frameScale(800, 90)
+  const drawnFrame = { geometry: frameKey(plan, 30, 20, center.pitch), width: 400*scale, height: 240*scale }
+
+  it('scales a drawn selection with the viewport and tracks north continuously', () => {
+    const rect = frameBox({ ...plan, drawnFrame }, 30, 20, center, 800, 400, 1, 10, 90)
+    expect(rect.right - rect.left).toBeCloseTo(200)
+    expect(rect.bottom - rect.top).toBeCloseTo(120)
+    expect((rect.left + rect.right)/2).toBeLessThan(400)
+  })
+
+  it('uses the new grid after a manual edit and keeps all handles reachable', () => {
+    const changed = { ...plan, columns: 14 }
+    const rect = frameBox({ ...changed, drawnFrame }, 30, 20, center, 390, 844, 1, 10, 60)
+    expect(rect).toEqual(frameBox(changed, 30, 20, center, 390, 844, 1, 10, 60))
+    expect(rect.left).toBeGreaterThan(0)
+    expect(rect.right).toBeLessThan(390)
+    expect(rect.bottom).toBeGreaterThan(rect.top)
   })
 })

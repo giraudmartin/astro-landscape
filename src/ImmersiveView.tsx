@@ -147,6 +147,7 @@ import {
 } from './milkyWayNebLook'
 import { createSkyBodies } from './skyBodies'
 import { TelescopeInspector, type TelescopeObservation } from './TelescopeInspector'
+import { frameKey } from './panoScreenFrame'
 import { PanoDraw } from './PanoDraw'
 import { PanoReview } from './PanoReview'
 import { PhotoFrameOverlay } from './PhotoFrameOverlay'
@@ -549,7 +550,8 @@ export function ImmersiveView({
   const stripOverlayRef = useRef<PanoStripOverlayHandle>(null)
   const stripMarksRef = useRef<ConstellationAltAz[]>([])
   const [stripFrameView, setStripFrameView] = useState<PanoStripView | null>(null)
-  const [drawFrame,setDrawFrame]=useState(false)
+  const [manualPreview, setManualPreview] = useState<PanoramaPlan | null>(null)
+  const [drawFrame,setDrawFrame] = useState<{ plan: PanoramaPlan; onApplied: () => void } | 'reframe' | null>(null)
 
   const [preferStrip, setPreferStrip] = useState(initialView?.panoMode === true && initialView.strip === true)
   const immersiveRootRef = useRef<HTMLDivElement>(null)
@@ -854,7 +856,7 @@ export function ImmersiveView({
   )
   const [manualLock, setFramesLocked] = useState(false)
   useEffect(()=>{
-    if(!active||frameMode!=='pano')setDrawFrame(false)
+    if(!active||frameMode!=='pano')setDrawFrame(null)
   },[active,frameMode])
   const [followPano,setFollowPano]=useState(false)
   // Follow the live camera without writing settings on every pointer move.
@@ -1497,6 +1499,7 @@ export function ImmersiveView({
     apiRef.current?.setSkyUtc(utc ?? skyUtcLiveRef.current)
     requestRender()
   }, [])
+  const drawingPlan = drawFrame && drawFrame !== 'reframe' ? drawFrame.plan : activePanorama
   const showReview = stripOpen && size.w > 24 && size.h > 0
   const reviewGeometry = useMemo(() => ({
     gridType:panorama.gridType, sizes:classicRows(panorama,optical.h,optical.v,framePitch),
@@ -5796,18 +5799,21 @@ export function ImmersiveView({
         />
         {drawFrame && frameMode==='pano' && !showReview && <PanoDraw
           width={size.w} height={size.h} yaw={yawDeg} pitch={pitchDeg} fov={stageVfovDeg}
-          hFov={optical.h} vFov={optical.v} plan={panorama} orientation={orientation}
-          close={()=>setDrawFrame(false)} apply={({columns,rows,yaw,pitch,composition})=>{
+          hFov={optical.h} vFov={optical.v} plan={drawingPlan} orientation={orientation}
+          initialCenter={drawFrame === 'reframe' ? {yaw:frameYaw,pitch:framePitch} : undefined}
+          close={()=>setDrawFrame(null)} apply={({columns,rows,yaw,pitch,composition,extent})=>{
             setLockLook({yaw,pitch})
             apiRef.current?.setLook(yaw,pitch,0)
             setFramesLocked(true)
             setFollowPano(false)
-            const next={...panorama,columns,rows,optimization:undefined}
-            const editor=panorama.editor
-            applyPanorama({...next,editor:editor && {...editor,composition,crop:undefined,
+            const next={...drawingPlan,columns,rows,optimization:undefined}
+            const editor=drawingPlan.editor
+            const updated = {...next,editor:editor && {...editor,composition,crop:undefined,
               geometry:geometryKey(next,optical.h,optical.v,pitch),
-              pitch:isCyclic(editor.projection)&&!isOblique(editor.projection)?0:Math.max(-90,Math.min(90,editor.pitch+pitch-framePitch))}})
-            setDrawFrame(false)
+              pitch:isCyclic(editor.projection)&&!isOblique(editor.projection)?0:Math.max(-90,Math.min(90,editor.pitch+pitch-framePitch))}}
+            applyPanorama({...updated,drawnFrame:{...extent,geometry:frameKey(updated,optical.h,optical.v,pitch)}})
+            if (drawFrame !== 'reframe') drawFrame.onApplied()
+            setDrawFrame(null)
           }}/>}
         {!drawFrame && !showReview && <PhotoFrameOverlay
           stripView={stripOpen ? stripFrameView : null}
@@ -5818,7 +5824,7 @@ export function ImmersiveView({
           stageVfovDeg={stageVfovDeg}
           opticalVfovDeg={optical.v}
           opticalHfovDeg={optical.h}
-          panorama={activePanorama}
+          panorama={manualPreview ?? activePanorama}
           frameRollDeg={frameRollDeg + timelapseFrameRollDeg}
           hideGrid={timelapsePreviewActive}
           compositionGuide={
@@ -5829,7 +5835,7 @@ export function ImmersiveView({
             // Preview look tracks the sequence — keep the sensor FOV centered
             // (follow frame). A retained landscape lock projects off-screen as
             // equatorial shots advance.
-            locked: framesLocked && !timelapsePreviewActive,
+            locked: framesLocked && !manualPreview && !timelapsePreviewActive,
             lockYawDeg: lockLook.yaw,
             lockPitchDeg: lockLook.pitch,
             lookYawDeg: yawDeg,
@@ -5857,7 +5863,7 @@ export function ImmersiveView({
               editor: { ...draft, geometry: planKey },
               optimization: omitted.length ? { geometry: planKey, omitted } : undefined })
             setPreferStrip(false)
-            if(reframe)setDrawFrame(true)
+            if(reframe)setDrawFrame('reframe')
           }} />}
       </div>
 
@@ -6166,10 +6172,11 @@ export function ImmersiveView({
         </div>
       </div>
 
-      <div className="immersive__top-bar">
+      <div className="immersive__top-bar" inert={!!drawFrame}>
         <ViewfinderCaptureCapsule
-          onDraw={() => setDrawFrame(true)}
-          onReview={() => {setDrawFrame(false);setPreferStrip(true)}}
+          onReframe={() => setDrawFrame('reframe')}
+          onDraw={(plan, onApplied) => setDrawFrame({ plan, onApplied })}
+          onReview={() => {setDrawFrame(null);setPreferStrip(true)}}
           compact={chromeCompact}
           focalMm={focalMm}
           orientation={orientation}
@@ -6201,8 +6208,9 @@ export function ImmersiveView({
           onFrameRollChange={(deg) => setFrameRollDeg(clampFrameRollDeg(deg))}
           onSensorFormatChange={setSensorFormat}
           onFrameModeChange={applyFrameMode}
+          onManualPreview={setManualPreview}
           onPanoramaChange={next=>{
-            if(composed&&!next.editor){setFollowPano(false);setFramesLocked(false)}
+            if(manualPreview || (composed && !next.editor)){setFollowPano(false);setFramesLocked(false)}
             applyPanorama(next)
           }}
           onTimelapseChange={setTimelapse}

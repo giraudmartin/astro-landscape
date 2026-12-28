@@ -1,5 +1,6 @@
 import { clamp, wrapAz, type Target } from './panoComposition'
 import { projectSky, skyAt, rad } from './panoProjection'
+import { geometryKey, panoramaCoverageDeg, type PanoramaPlan } from './panorama'
 import { perspectiveFovDeg } from './stelProjector'
 
 export type ScreenBox = { left:number; right:number; top:number; bottom:number }
@@ -37,4 +38,36 @@ export function screenTarget(box:ScreenBox,width:number,height:number,yaw:number
   const span=zenith||nadir?360:clamp(east-west,1,360)
   high=Math.max(-89,high)
   return {yaw:wrapAz(span===360?yaw:(west+east)/2),span,low:Math.min(low,high-1),high}
+}
+
+export function frameScale(height:number, fov:number) {
+  return 2 * Math.tan(perspectiveFovDeg(fov)*rad/2) / height
+}
+
+export function frameKey(plan:PanoramaPlan, h:number, v:number, pitch:number) {
+  const target = plan.editor?.composition?.target
+  return geometryKey(plan,h,v,pitch) + (target ? '/' + [target.span,target.low,target.high].join('/') : '')
+}
+
+export function frameBox(plan:PanoramaPlan, h:number, v:number, center:{yaw:number;pitch:number},
+  width:number, height:number, yaw:number, pitch:number, fov:number):ScreenBox {
+  const scale = frameScale(height,fov)
+  const point = projectSky({projection:'stereographic',centerAzDeg:yaw,centerTan:pitch*rad,
+    pxPerDeg:rad/scale,originShift:0},width,height,center.yaw,center.pitch)
+  const saved = plan.drawnFrame?.geometry === frameKey(plan,h,v,center.pitch) ? plan.drawnFrame : undefined
+  const target = plan.editor?.composition?.target
+  // Older plans only have the angular field. Project its central horizontal and vertical spans.
+  const extent = (degrees:number) => 4*Math.tan(Math.min(359,degrees)*rad/4)
+  const w = saved?.width ?? extent(target?.span ?? panoramaCoverageDeg(h,plan.columns,plan.overlapPercent))
+  const hgt = saved?.height ?? extent(target ? target.high-target.low : panoramaCoverageDeg(v,plan.rows,plan.overlapPercent))
+  // Keep the handles reachable even when the view is zoomed in or aimed off the plan.
+  function bounds(position:number, size:number, limit:number) {
+    const margin = Math.min(18,limit/8)
+    const length = clamp(size/scale,Math.min(16,limit/2),limit-2*margin)
+    const start = clamp((Number.isFinite(position) ? position : limit/2)-length/2,margin,limit-margin-length)
+    return [start,start+length] as const
+  }
+  const [left,right] = bounds(point.x,w,width)
+  const [top,bottom] = bounds(point.y,hgt,height)
+  return {left,right,top,bottom}
 }

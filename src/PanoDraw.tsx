@@ -7,7 +7,7 @@ import type { ViewfinderOrientation } from './lensFov'
 import { projectSky, rad } from './panoProjection'
 import { perspectiveFovDeg } from './stelProjector'
 import { fitScreenGrid } from './panoGridFit'
-import { screenTarget, type ScreenBox } from './panoScreenFrame'
+import { frameBox, frameScale, screenTarget, type ScreenBox } from './panoScreenFrame'
 
 type Point = { x:number; y:number }
 type Gesture = { id:number; start:Point; action:string; original?:ScreenBox }
@@ -51,14 +51,18 @@ function Selection({rect,editable}:{rect:ScreenBox;editable:boolean}){
   </>
 }
 
-export function PanoDraw({width,height,yaw,pitch,fov,hFov,vFov,plan,orientation,close,apply}:{
+export function PanoDraw({width,height,yaw,pitch,fov,hFov,vFov,plan,orientation,initialCenter,close,apply}:{
+  initialCenter?: {yaw:number; pitch:number}
   width:number; height:number; yaw:number; pitch:number; fov:number; hFov:number; vFov:number; plan:PanoramaPlan; orientation:ViewfinderOrientation
-  close:()=>void; apply:(value:{columns:number;rows:number;yaw:number;pitch:number;composition?:Composition})=>void
+  close:()=>void; apply:(value:{extent:{width:number;height:number};columns:number;rows:number;yaw:number;pitch:number;composition?:Composition})=>void
 }) {
   const {messages,t}=useLocale()
   const labels=messages.viewfinder.pano.analysis
   const overlap=plan.overlapPercent
-  const [selection,setSelection]=useState<ScreenBox>()
+  const [initial] = useState(() => initialCenter && {
+    ...initialCenter, rect:frameBox(plan,hFov,vFov,initialCenter,width,height,yaw,pitch,fov)
+  })
+  const [selection,setSelection]=useState<ScreenBox | undefined>(initial?.rect)
   const [box,setBox]=useState<ScreenBox>()
   const drag=useRef<Gesture|null>(null)
   useEffect(()=>{
@@ -86,16 +90,23 @@ export function PanoDraw({width,height,yaw,pitch,fov,hFov,vFov,plan,orientation,
       if(Math.abs(p.x-a.x)<8||Math.abs(p.y-a.y)<8){setBox(undefined);return}
       next={left:Math.min(p.x,a.x),right:Math.max(p.x,a.x),top:Math.min(p.y,a.y),bottom:Math.max(p.y,a.y)}
     }
+    if (original && next.left===original.left && next.right===original.right &&
+        next.top===original.top && next.bottom===original.bottom) {
+      setBox(undefined)
+      return
+    }
     if(finish)setSelection(next)
     setBox(finish?undefined:next)
   }
   const rect=box??selection
+  const untouched = !!initial && rect === initial.rect
   const source=plan.editor?.composition
-  const composition=useMemo(()=>rect && source && {...source,target:screenTarget(rect,width,height,yaw,pitch,fov)},
-    [source,rect,width,height,yaw,pitch,fov])
-  const grid=useMemo(()=>composition ? {columns:plan.columns,rows:plan.rows,yaw:composition.target.yaw,
+  const composition=useMemo(()=>untouched ? source : rect && source && {...source,target:screenTarget(rect,width,height,yaw,pitch,fov)},
+    [untouched,source,rect,width,height,yaw,pitch,fov])
+  const grid=useMemo(()=>initial && untouched ? {columns:plan.columns,rows:plan.rows,
+    yaw:initial.yaw,pitch:initial.pitch,verified:true,composition} : composition ? {columns:plan.columns,rows:plan.rows,yaw:composition.target.yaw,
     pitch:(composition.target.low+composition.target.high)/2,verified:true,composition} : rect&&fitScreenGrid(rect,width,height,yaw,pitch,fov,hFov,vFov,overlap,plan.gridType),
-    [composition,plan.columns,plan.rows,rect,width,height,yaw,pitch,fov,hFov,vFov,overlap,plan.gridType])
+    [initial,untouched,composition,plan.columns,plan.rows,rect,width,height,yaw,pitch,fov,hFov,vFov,overlap,plan.gridType])
   const axis=selection&&grid&&projectSky({
     projection:'stereographic',centerAzDeg:yaw,centerTan:pitch*rad,originShift:0,
     pxPerDeg:height*rad/(2*Math.tan(perspectiveFovDeg(fov)*rad/2)),
@@ -105,10 +116,10 @@ export function PanoDraw({width,height,yaw,pitch,fov,hFov,vFov,plan,orientation,
   const valid=!composition || (count>0 && count<=maxShots)
   const summary=composition ? count+' '+t(count===1?'viewfinder.pano.viewUnit':'viewfinder.pano.viewsUnit') : undefined
   return <>
-    {selection && grid && valid && <PhotoFrameOverlay
+    {rect && grid && valid && <PhotoFrameOverlay
       stageW={width} stageH={height} stageVfovDeg={fov} orientation={orientation}
       frameMode="pano" opticalVfovDeg={vFov} opticalHfovDeg={hFov}
-      panorama={{...plan,editor:plan.editor && composition ? {...plan.editor,composition}:undefined,optimization:undefined,showFrames:true,columns:grid.columns,rows:grid.rows}}
+      panorama={untouched ? {...plan,showFrames:true} : {...plan,editor:plan.editor && composition ? {...plan.editor,composition}:undefined,optimization:undefined,showFrames:true,columns:grid.columns,rows:grid.rows}}
       worldLock={{locked:true,lockYawDeg:grid.yaw,lockPitchDeg:grid.pitch,lookYawDeg:yaw,lookPitchDeg:pitch}}
     />}
     <div className="pano-drawing">
@@ -136,7 +147,11 @@ export function PanoDraw({width,height,yaw,pitch,fov,hFov,vFov,plan,orientation,
       {!valid&&<span className="pano-review__warning">{count?labels.excess:labels.noSky}</span>}
       {grid&&!grid.verified&&<span className="pano-review__warning">{labels.unverified}</span>}
       <button type="button" onClick={close}>{labels.abortFrame}</button>
-      {selection&&grid&&<button type="button" disabled={!!box||!valid} className="pano-drawing__apply" onClick={()=>apply(grid)}>
+      {selection&&grid&&<button type="button" disabled={!!box||!valid} className="pano-drawing__apply" onClick={()=>{
+        if (untouched) return close()
+        const scale = frameScale(height,fov)
+        apply({...grid,extent:{width:(selection.right-selection.left)*scale,height:(selection.bottom-selection.top)*scale}})
+      }}>
         {labels.centerApply}
       </button>}
     </div>

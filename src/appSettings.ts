@@ -25,6 +25,7 @@ import {
   DEFAULT_PANORAMA_PLAN,
   normalizePanoramaProjectionMode,
   normalizePanoramaEditor,
+  readDrawnFrame,
   type PanoramaPlan,
 } from './panorama'
 import {
@@ -345,6 +346,7 @@ function normalizePanorama(value: unknown): PanoramaPlan {
     showOverlap: readBoolean(row.showOverlap, DEFAULT_PANORAMA_PLAN.showOverlap),
     showFrames: readBoolean(row.showFrames, DEFAULT_PANORAMA_PLAN.showFrames),
     ...(editor && { editor }),
+    drawnFrame: readDrawnFrame(row.drawnFrame),
     ...(optimization && { optimization }),
     ...(row.gridType==='adaptive'||row.gridType==='optimized' ? {gridType:row.gridType} : {}),
     showNumbers: readBoolean(row.showNumbers, DEFAULT_PANORAMA_PLAN.showNumbers),

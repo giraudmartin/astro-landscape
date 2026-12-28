@@ -20,6 +20,7 @@ import {
 import {
   DEFAULT_PANORAMA_PLAN,
   normalizePanoramaEditor,
+  readDrawnFrame,
   normalizePanoramaProjectionMode,
   type PanoramaPlan,
 } from './panorama'
@@ -506,6 +507,7 @@ function normalizeViewSnapshot(value: unknown): FramingViewSnapshot {
       ...DEFAULT_PANORAMA_PLAN,
       ...stored,
       editor: normalizePanoramaEditor(stored.editor),
+      drawnFrame: readDrawnFrame(stored.drawnFrame),
       projectionMode: normalizePanoramaProjectionMode(stored.projectionMode),
     }
   }

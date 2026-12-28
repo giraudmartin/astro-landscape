@@ -71,8 +71,10 @@ type ViewfinderCaptureCapsuleProps = {
   onFrameRollChange: (deg: number) => void
   onSensorFormatChange: (format: SensorFormat) => void
   onFrameModeChange: (mode: ViewfinderFrameMode) => void
-  onDraw: () => void
+  onReframe: () => void
+  onDraw: (plan: PanoramaPlan, onApplied: () => void) => void
   onReview: () => void
+  onManualPreview: (plan: PanoramaPlan | null) => void
   onPanoramaChange: (next: PanoramaPlan) => void
   onTimelapseChange: (next: TimelapsePlan) => void
   onStartTimelapsePreview: () => void
@@ -89,6 +91,7 @@ type ViewfinderCaptureCapsuleProps = {
  * LED · camera summary · Libre/Photo/Pano · Timelapse.
  */
 export function ViewfinderCaptureCapsule({
+  onReframe,
   onDraw,
   onReview,
   focalMm,
@@ -111,6 +114,7 @@ export function ViewfinderCaptureCapsule({
   onFrameRollChange,
   onSensorFormatChange,
   onFrameModeChange,
+  onManualPreview,
   onPanoramaChange,
   onTimelapseChange,
   onStartTimelapsePreview,
@@ -488,7 +492,8 @@ export function ViewfinderCaptureCapsule({
       />
 
       <ViewfinderPanoramaPanel
-        onDraw={()=>{collapseChrome();onDraw()}}
+        onReframe={onReframe}
+        onDraw={onDraw}
         onReview={()=>{collapseChrome();onReview()}}
         hideToggle
         open={frameMode === 'pano' && settingsPanel === 'pano'}
@@ -503,9 +508,8 @@ export function ViewfinderCaptureCapsule({
         onCaptureTimingChange={({ poseS, intervalS }) =>
           onTimelapseChange({ ...timelapse, poseS, intervalS })
         }
+        onManualPreview={onManualPreview}
         onChange={onPanoramaChange}
-        focalMm={focalMm}
-        orientation={orientation}
         onEditCamera={() => openPanel('camera')}
       />
 

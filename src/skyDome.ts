@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { SkySample } from './skySamples'
 import {
   MakeTime,
   Observer,
@@ -355,6 +356,8 @@ export function createAstroSkyDome(renderer?: THREE.WebGLRenderer): AstroSkyDome
       uStelMode: stelModeUniform,
       uSunDir: { value: new THREE.Vector3(0.2, 0.6, 0.8) },
       uSolarLight: { value: 1 },
+      uUmbra: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uUmbraAxis: { value: new THREE.Vector3() },
       uSunAltitude: { value: 45 },
       uExposure: { value: 0.55 },
       uEyeElevM: { value: 0 },
@@ -378,6 +381,8 @@ export function createAstroSkyDome(renderer?: THREE.WebGLRenderer): AstroSkyDome
       ${SKY_RAY}
       uniform vec3 uSunDir;
       uniform float uSolarLight;
+      uniform vec4 uUmbra;
+      uniform vec3 uUmbraAxis;
       uniform float uSunAltitude;
       uniform float uExposure;
       uniform float uEyeElevM;
@@ -452,6 +457,20 @@ export function createAstroSkyDome(renderer?: THREE.WebGLRenderer): AstroSkyDome
         float y = 6371.0 * ray.y;
         float root = sqrt(y * y + delta);
         return vec3(ray.xz * (delta / (root + y)), radius / root);
+      }
+
+      // Distance outside the umbra at a scattering layer above the observer.
+      // Curvature limits the path length even for a horizontal ray.
+      float eclipseLight(vec3 ray, float heightKm) {
+        float y = 6371.0 * ray.y;
+        float delta = heightKm * (12742.0 + heightKm);
+        float path = delta / (sqrt(y*y + delta) + y);
+        vec3 p = ray * path;
+        float along = dot(p, uUmbraAxis);
+        float radial = length(p - along * uUmbraAxis - uUmbra.xyz);
+        float edge = radial - (uUmbra.w + along * 0.00465);
+        // Approximate diffuse light across the penumbra, softening the limb.
+        return smoothstep(-16.0, 105.0, edge);
       }
 
       void main() {
@@ -611,9 +630,28 @@ export function createAstroSkyDome(renderer?: THREE.WebGLRenderer): AstroSkyDome
           // Skylight from outside the umbra leaves a warm band on the horizon.
           float horizon = exp(-elevN * 10.0);
           vec3 twilight = mix(vec3(.037,.079,.17), vec3(.14,.23,.36), exp(-elevN*3.0));
-          twilight = mix(twilight, vec3(.86,.43,.22), horizon * .85);
+          float localBlend = pow(uSolarLight,.39);
+          float blend = localBlend;
+          float scattered = 0.0;
+          float rim = 1.0;
+          if (uUmbra.w > 0.0 && uSolarLight < 0.15) {
+            float strength = smoothstep(0.0, 20.0, uUmbra.w)
+                           * (1.0 - smoothstep(0.025, 0.15, uSolarLight));
+            // Integrate several atmospheric heights so the moving edge
+            // broadens near the horizon instead of drawing a hard disc.
+            float lit = 0.25 * eclipseLight(v, 4.0)
+                      + 0.45 * eclipseLight(v, 12.0)
+                      + 0.30 * eclipseLight(v, 25.0);
+            scattered = strength * lit * (1.0 - horizon);
+            blend = mix(localBlend, 0.10 * localBlend + (0.32 + 0.35 * localBlend) * lit,
+                        strength * (1.0 - horizon));
+            rim = mix(1.0, 0.18 + 0.82 * lit, strength);
+          }
+          twilight = mix(twilight, vec3(.86,.43,.22), horizon * .85 * rim);
           vec3 tint = mix(vec3(.34,.59,.94), vec3(1.), uSolarLight);
-          mapped = mix(twilight, mapped * tint, pow(uSolarLight,.39));
+          // Sunlit air beyond the cone retains more of its daytime colour.
+          tint = mix(tint, vec3(.83,.94,1.), scattered);
+          mapped = mix(twilight, mapped * tint, blend);
         }
         float atmo = clamp(uAtmosphere, 0.0, 1.0);
 
@@ -951,6 +989,7 @@ export function updateAstroSkyDome(
   sky: AstroSkyDome,
   input: {
     solarLight?: number
+    umbra?: SkySample['umbra']
     sunAltitudeDeg: number
     sunDirection: THREE.Vector3
     /** Eye height above mean sea level (m) — drives geometric horizon dip. */
@@ -996,6 +1035,14 @@ export function updateAstroSkyDome(
     input.sunDirection,
   )
   sky.material.uniforms.uSolarLight.value = input.solarLight ?? 1
+  const cone = input.umbra
+  const umbra = sky.material.uniforms.uUmbra.value as THREE.Vector4
+  if (cone) {
+    umbra.set(cone.offsetKm.x, cone.offsetKm.y, cone.offsetKm.z, cone.radiusKm)
+    sky.material.uniforms.uUmbraAxis.value.copy(cone.axis)
+  } else {
+    umbra.w = 0
+  }
   sky.material.uniforms.uSunAltitude.value = input.sunAltitudeDeg
   sky.material.uniforms.uExposure.value = palette.exposure
   sky.material.uniforms.uEyeElevM.value = Math.max(0, input.eyeElevationMslM)

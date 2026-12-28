@@ -14,6 +14,14 @@
       {
         "fr": "Placez une tente ou un arbre au premier plan, tracez un rail en 3D et exportez votre timelapse en MP4.",
         "en": "Place a tent or tree in the foreground, lay out a 3D camera rail and export your timelapse as an MP4."
+      },
+      {
+        "fr": "Retrouvez les nouveautés de chaque version dans les réglages.",
+        "en": "See what changed in each version in Settings."
+      },
+      {
+        "fr": "Repérez et déplacez vos modèles GLB importés sur la mini-carte.",
+        "en": "Find and move imported GLB models on the minimap."
       }
     ],
     "improvements": [
@@ -24,6 +32,14 @@
       {
         "fr": "Verrouillez vos cadrages et prévisualisez l’assemblage de vos panoramas.",
         "en": "Lock your compositions and preview how your panoramas will stitch together."
+      },
+      {
+        "fr": "Pendant une éclipse totale de Soleil, suivez le déplacement de l’ombre de la Lune dans le ciel.",
+        "en": "During a total solar eclipse, watch the Moon’s shadow move across the sky."
+      },
+      {
+        "fr": "Abaissez le trépied jusqu’à 10 cm du sol et les modèles GLB importés jusqu’à 30 m sous le sol.",
+        "en": "Lower the tripod to 10 cm above the ground and imported GLB models to 30 m below ground."
       }
     ],
     "fixes": [

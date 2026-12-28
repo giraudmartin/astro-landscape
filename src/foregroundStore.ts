@@ -11,6 +11,7 @@ type State={
 }
 const closed={panel:null,pending:null,selected:null,error:null}
 export class ForegroundStore {
+  readonly plans=new Map<ModelId,string>()
   private state:State={items:[],sizes:{},...closed}
   private listeners=new Set<()=>void>()
   read=()=>this.state

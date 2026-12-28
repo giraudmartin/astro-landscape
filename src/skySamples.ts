@@ -15,6 +15,7 @@ import {
   Refraction,
 } from 'astronomy-engine'
 import { isWaxingMoon } from './moonGlobe'
+import { Vector3 } from 'three'
 
 const MOON_MEAN_RADIUS_KM = 1737.4
 const RAD2DEG = 180 / Math.PI
@@ -22,6 +23,7 @@ const RAD2DEG = 180 / Math.PI
 const SAMPLE_STEP_MS = 3 * 60 * 1000
 
 export type SkySample = {
+  umbra?: { axis: Vector3; offsetKm: Vector3; radiusKm: number }
   datetimeUtc: string
   azimuthDeg: number
   altitudeApparentDeg: number
@@ -63,6 +65,14 @@ function angularDiameterDegFromDistanceKm(distanceKm: number): number {
   return 2 * RAD2DEG * Math.atan(MOON_MEAN_RADIUS_KM / denom)
 }
 
+// Geometric topocentric positions in the sky dome's east/up/south frame.
+// Refraction bends the apparent discs but must not move the shadow cone.
+function positionKm(h: { altitude: number; azimuth: number }, km: number) {
+  const alt = h.altitude / RAD2DEG
+  const az = h.azimuth / RAD2DEG
+  return new Vector3(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt)).multiplyScalar(km)
+}
+
 function sampleAt(
   observer: Observer,
   elevationMeters: number,
@@ -75,6 +85,18 @@ function sampleAt(
   const sunEq = Equator(Body.Sun, datetimeUtc, observer, true, true)
   const sunHoriz = Horizon(datetimeUtc, observer, sunEq.ra, sunEq.dec)
   const illum = Illumination(Body.Moon, datetimeUtc)
+  const separationDeg = AngleBetween(equator.vec, sunEq.vec)
+  let umbra: SkySample['umbra']
+  if (separationDeg < 1 && sunHoriz.altitude > -2) {
+    const moon = positionKm(geometric, distanceKm)
+    const axis = positionKm(sunHoriz, sunEq.dist * KM_PER_AU).sub(moon)
+    const slope = (695700 - MOON_MEAN_RADIUS_KM) / axis.length()
+    axis.normalize()
+    // Closest point of the Sun–Moon axis to the observer, in km.
+    const depth = moon.dot(axis)
+    const radiusKm = MOON_MEAN_RADIUS_KM - depth * slope
+    if (radiusKm > 0) umbra = { axis, offsetKm: moon.addScaledVector(axis, -depth), radiusKm }
+  }
   return {
     datetimeUtc: datetimeUtc.toISOString(),
     azimuthDeg: geometric.azimuth,
@@ -84,7 +106,8 @@ function sampleAt(
     ),
     angularDiameterDeg: angularDiameterDegFromDistanceKm(distanceKm),
     sunRadiusDeg: RAD2DEG * Math.asin(695700 / (sunEq.dist * KM_PER_AU)),
-    separationDeg: AngleBetween(equator.vec, sunEq.vec),
+    separationDeg,
+    umbra,
     sunAltitudeDeg: apparentAltitudeDeg(sunHoriz.altitude, elevationMeters),
     sunAzimuthDeg: sunHoriz.azimuth,
     illuminationFraction: Math.min(1, Math.max(0, illum.phase_fraction)),

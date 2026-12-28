@@ -1631,7 +1631,7 @@ export function ImmersiveView({
         compositionFrameRollRef.current = rollDeg
         savedFrameRollRef.current = 0
         setFrameRollDeg(rollDeg)
-        // null / < 1 m → clampEyeHeightM (null → 1.7 m, floor 1 m).
+        // null / < 0.1 m → clampEyeHeightM (null → 1.7 m, floor 0.1 m).
         setEyeHeightM(clampEyeHeightM(view.eyeHeightM))
         apiRef.current?.setLook(view.bearingDeg, view.pitchDeg)
         if (vfov != null) apiRef.current?.setStageFov(vfov)
@@ -2363,6 +2363,7 @@ export function ImmersiveView({
 
       updateAstroSkyDome(sky, {
         solarLight: light,
+        umbra: moon.umbra,
         nakedEye: skyTogglesRef.current.nakedEye,
         moonDirection: cloudMoonDirection,
         moonStrength: cloudMoonStrength,

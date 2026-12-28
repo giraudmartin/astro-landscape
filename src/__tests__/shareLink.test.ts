@@ -130,7 +130,7 @@ describe('parseShareLink', () => {
 
   it('drops invalid optional fields instead of clamping them', () => {
     const s = parseShareLink(
-      '?at=45,6&h=0.2&az=NaN&pitch=120&fov=500&proj=fisheye&t=2026-06-15&lens=5&map=side',
+      '?at=45,6&h=0.02&az=NaN&pitch=120&fov=500&proj=fisheye&t=2026-06-15&lens=5&map=side',
     )
     expect(s).toEqual({ lat: 45, lon: 6 })
   })

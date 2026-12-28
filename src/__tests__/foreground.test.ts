@@ -37,6 +37,14 @@ describe('3D objects', () => {
     expect(normalizeForeground([lamp, ...old, tree])).toEqual([lamp, tree])
   })
 
+  it('restores deeply embedded local GLBs with centimetre precision', () => {
+    const castle = placement(`local:${crypto.randomUUID()}`, point)
+    for (const lift of [-5.01, -12.34, -30]) {
+      expect(normalizeForeground([{ ...castle, lift }])[0].lift).toBe(lift)
+    }
+    expect(normalizeForeground([{ ...castle, lift: -31 }])[0].lift).toBe(-30)
+  })
+
   it('bounds imported transforms, power and color temperature', () => {
     expect(normalizeForeground([{ ...lamp, scale: -1, yaw: 360, lift: -100,
       power: 250, kelvin: 80, light: 'bogus' }])[0]).toMatchObject({

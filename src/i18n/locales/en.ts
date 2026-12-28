@@ -49,6 +49,7 @@ export const en = {
     placed:'In the scene',height:'Height',nature:'Nature',
     namib:'Namib trees',landmarks:'Camping and landmarks',
     title:'3D objects', more:'More tools', place:'Tap the ground', ground:'Aim at terrain within 3 km',
+    focusMap:'Centre on mini-map',
     drag:'Drag the object to move it.', failed:'Could not load the model.',
     limit:'Limit reached. Remove an object to add another.',
     yaw:'Rotation',scale:'Scale',lift:'Height',power:'Intensity',kelvin:'Temperature',

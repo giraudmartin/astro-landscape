@@ -1,0 +1,63 @@
+import { readFileSync } from 'node:fs'
+import { test, expect, openPlanner, seedPlanner } from './fixtures.mjs'
+
+const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version
+const notes = JSON.parse(readFileSync(new URL('../src/releases/notes.json', import.meta.url)))
+const latest = notes.find(note => note.announce)
+const firstItem = [...latest.features, ...latest.improvements, ...latest.fixes][0]
+const dialog = page => page.locator('dialog.release-notes')
+const seen = page => page.evaluate(() => localStorage.getItem('astro-landscape.lastSeenVersion'))
+
+test('les nouveautés attendent la fin de la première visite', async ({ page }, info) => {
+  await page.goto('/')
+  const intro = page.locator('.onboarding-intro')
+  await expect(intro).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
+  await intro.getByRole('tab').last().click()
+  await intro.locator('.onboarding-intro__next').click()
+  await expect(dialog(page)).toBeVisible()
+  await expect(dialog(page).locator('article')).toHaveCount(1)
+  expect(await seen(page)).toBeNull()
+  await expect(dialog(page)).toContainText(firstItem.fr)
+  const close = dialog(page).locator('header button')
+  const button = await close.boundingBox()
+  const icon = await close.locator('svg').boundingBox()
+  expect(Math.abs(icon.x + icon.width / 2 - button.x - button.width / 2)).toBeLessThan(0.6)
+  expect(Math.abs(icon.y + icon.height / 2 - button.y - button.height / 2)).toBeLessThan(0.6)
+  await page.screenshot({ path: info.outputPath('nouveautes.png') })
+  await dialog(page).getByRole('button', { name: 'C’est compris' }).click()
+  expect(await seen(page)).toBe(version)
+  await page.reload()
+  await expect(page.locator('.maplibregl-canvas').first()).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
+})
+
+test('mise à jour en anglais et historique manuel', async ({ page }, info) => {
+  await openPlanner(page, { lastSeenVersion: '0.7.3', 'settings.v1': { locale: 'en' } })
+  await expect(dialog(page)).toBeVisible()
+  await expect(dialog(page)).toContainText('What’s new in Sphere?')
+  await expect(dialog(page)).toContainText(firstItem.en)
+  expect(await seen(page)).toBe('0.7.3')
+  const bounds = await dialog(page).boundingBox()
+  expect(bounds.width).toBeLessThan(page.viewportSize().width)
+  expect(bounds.height).toBeLessThan(page.viewportSize().height)
+  await page.screenshot({ path: info.outputPath('release.png') })
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).toHaveCount(0)
+  expect(await seen(page)).toBe(version)
+  await page.evaluate(() => window.dispatchEvent(new Event('astro-planner:open-map-settings')))
+  await page.getByRole('button', { name: 'Version history' }).click()
+  await expect(dialog(page).locator('article')).toHaveCount(notes.length)
+  await dialog(page).locator('header button').click()
+  await expect(dialog(page)).toHaveCount(0)
+})
+
+test('un lien partagé ne consomme pas les annonces', async ({ page }) => {
+  await seedPlanner(page, { lastSeenVersion: null })
+  await page.goto('/?at=45,6&az=90&pitch=20&fov=75&map=hidden')
+  await expect(page.locator('.immersive__canvas canvas').first()).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
+  expect(await seen(page)).toBeNull()
+  await page.goto('/')
+  await expect(dialog(page)).toBeVisible()
+})

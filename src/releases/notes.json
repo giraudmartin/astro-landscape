@@ -1,0 +1,36 @@
+[
+  {
+    "version": "0.9.0",
+    "announce": true,
+    "features": [
+      {
+        "fr": "Prévisualisez les éclipses et les pluies d’étoiles filantes depuis votre spot. Retrouvez les horaires locaux dans Événements.",
+        "en": "Preview eclipses and meteor showers from your spot. Find local timings in Events."
+      },
+      {
+        "fr": "Consultez les prévisions d’aurores de la NOAA sur le globe, puis simulez une aurore et son reflet dans l’eau.",
+        "en": "Check the NOAA aurora forecast on the globe, then simulate an aurora and its reflection on the water."
+      },
+      {
+        "fr": "Placez une tente ou un arbre au premier plan, tracez un rail en 3D et exportez votre timelapse en MP4.",
+        "en": "Place a tent or tree in the foreground, lay out a 3D camera rail and export your timelapse as an MP4."
+      }
+    ],
+    "improvements": [
+      {
+        "fr": "Comparez la vue à l’œil nu et le rendu photo. Réglez séparément les lueurs rouges et vertes du ciel nocturne.",
+        "en": "Compare the naked-eye view with the photo preview. Adjust red and green airglow independently."
+      },
+      {
+        "fr": "Verrouillez vos cadrages et prévisualisez l’assemblage de vos panoramas.",
+        "en": "Lock your compositions and preview how your panoramas will stitch together."
+      }
+    ],
+    "fixes": [
+      {
+        "fr": "Sur mobile, l’image redevient nette après un zoom. Le masque du cadrage verrouillé reste du bon côté quand vous tournez la caméra.",
+        "en": "The view sharpens again after zooming on mobile. The mask around a locked frame stays on the correct side as you pan."
+      }
+    ]
+  }
+]

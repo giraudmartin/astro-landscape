@@ -8,6 +8,10 @@
   },
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/release-notes.mjs validate",
+    "release:check": "node scripts/release-notes.mjs check",
+    "release:install": "node scripts/release-notes.mjs install",
+    "release:approve": "node scripts/release-notes.mjs approve",
     "build": "tsc -b && vite build",
     "build:milkyway-globe": "python scripts/build_milkyway_globe.py",
     "build:viirs-bortle": "python scripts/build-viirs-bortle-cog-rasterio.py --from-gibs",

@@ -1,5 +1,8 @@
 import { test as base, expect } from '@playwright/test'
 import { PNG } from 'pngjs'
+import { readFileSync } from 'node:fs'
+
+const appVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version
 
 // A flat DEM and a uniform satellite tile keep the map independent of remote servers.
 function tile(r, g, b, size = 256) {
@@ -52,9 +55,12 @@ export async function seedPlanner(page, data = {}) {
     if (sessionStorage.getItem('prepared')) return
     sessionStorage.setItem('prepared', '1')
     for (const [key, value] of Object.entries(seed)) {
-      localStorage.setItem('astro-landscape.' + key, JSON.stringify(value))
+      if (key === 'lastSeenVersion' && value === null) continue
+      localStorage.setItem('astro-landscape.' + key,
+        key === 'lastSeenVersion' ? value : JSON.stringify(value))
     }
   }, {
+    lastSeenVersion: appVersion,
     'onboarding-intro-seen-v1': 1, 'onboarding-tour-seen-v1': 1,
     'onboarding-immersive-tour-seen-v2': 1, 'onboarding-seeded-v1': 1,
     'phone-terrain-low-v1': 1,

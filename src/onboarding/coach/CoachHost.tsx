@@ -213,7 +213,7 @@ export function CoachHost({ scope, plEnabled }: CoachHostProps) {
       const id = detail?.id
       if (!isCoachTipId(id)) return
       if (COACH_TIPS[id].scope !== scope) return
-      if (document.querySelector('.onboarding-intro-backdrop')) return
+      if (document.querySelector('.onboarding-intro-backdrop, .release-notes')) return
       // Never queue a second tip behind the one being read.
       if (activeRef.current || hasSeenCoachTip(id)) return
       activeRef.current = id

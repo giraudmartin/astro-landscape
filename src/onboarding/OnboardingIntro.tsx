@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { APP_BRAND, APP_PRODUCT } from '../appMeta'
+import { ReleaseNotes } from '../releases/ReleaseNotes'
 import { useT } from '../i18n'
 import {
   emitOnboardingIntroComplete,
@@ -248,7 +249,7 @@ export function OnboardingIntroHost({
     return () => window.removeEventListener(OPEN_ONBOARDING_INTRO_EVENT, onOpen)
   }, [])
 
-  if (!open) return null
+  if (!open) return <ReleaseNotes skipAutoOpen={skipAutoOpen} />
 
   return (
     <OnboardingIntro

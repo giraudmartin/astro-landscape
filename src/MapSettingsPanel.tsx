@@ -11,6 +11,7 @@ import {
 import { track } from './analytics/umami'
 import { APP_ATTRIBUTIONS } from './attributions'
 import { APP_COPYRIGHT, APP_NAME, APP_VERSION } from './appMeta'
+import { ReleaseHistoryButton } from './releases/ReleaseNotes'
 import { loadAppSettings, patchAppSettings, type MapSettings } from './appSettings'
 import { BugReportCard } from './BugReportCard'
 import { LOCALES, useLocale } from './i18n'
@@ -457,6 +458,7 @@ export function MapSettingsPanel({ scaleUnit, onScaleUnitChange }: {
                             })}
                           </ul>
                         ) : null}
+                        <ReleaseHistoryButton closeSettings={() => setOpen(false)} />
                         <p className="settings-panel__about-meta">
                           {APP_NAME} · v{APP_VERSION}
                           <br />

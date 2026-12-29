@@ -1,87 +1,79 @@
 [
   {
-    "version": "0.9.0",
+    "version": "1.0.0",
     "announce": true,
     "features": [
       {
-        "fr": "Examinez la Lune et le Soleil en vue télescopique sans changer votre cadrage. Pendant une éclipse solaire, suivez la part du disque masquée par la Lune.",
-        "en": "Inspect the Moon and Sun in telescope view without changing your framing. During a solar eclipse, track how much of the Sun the Moon covers."
+        "fr": "Éclipses de Soleil et de Lune — Simulez l’éclipse depuis votre spot. Sur la frise, retrouvez les horaires locaux de chaque phase et vérifiez où se trouvera le Soleil ou la Lune par rapport au relief.",
+        "en": "Solar and lunar eclipses — Simulate an eclipse from your spot. Check local times for each phase on the timeline and see where the Sun or Moon will appear against the landscape."
       },
       {
-        "fr": "Prévisualisez les éclipses et les pluies d’étoiles filantes depuis votre spot. Retrouvez les horaires locaux dans Événements.",
-        "en": "Preview eclipses and meteor showers from your spot. Find local timings in Events."
+        "fr": "Totalité — Regardez l’ombre de la Lune traverser le ciel et la couronne solaire apparaître autour du disque noir.",
+        "en": "Totality — Watch the Moon’s shadow sweep across the sky and the Sun’s corona appear around the dark disk."
       },
       {
-        "fr": "Consultez les prévisions d’aurores de la NOAA sur le globe, puis simulez une aurore et son reflet dans l’eau.",
-        "en": "Check the NOAA aurora forecast on the globe, then simulate an aurora and its reflection on the water."
+        "fr": "Vue télescopique — Examinez la Lune ou le Soleil sans perdre votre cadrage. Pendant une éclipse solaire, suivez la proportion du disque masquée par la Lune.",
+        "en": "Telescope view — Inspect the Moon or Sun without losing your framing. During a solar eclipse, track how much of the Sun the Moon covers."
       },
       {
-        "fr": "Placez une tente ou un arbre au premier plan, tracez un rail en 3D et exportez votre timelapse en MP4.",
-        "en": "Place a tent or tree in the foreground, lay out a 3D camera rail and export your timelapse as an MP4."
+        "fr": "Pluies d’étoiles filantes — Choisissez une pluie dans Événements, repérez son radiant et prévisualisez les traînées dans votre cadrage.",
+        "en": "Meteor showers — Choose a shower in Events, locate its radiant and preview meteor trails in your frame."
       },
       {
-        "fr": "Retrouvez les nouveautés de chaque version dans les réglages.",
-        "en": "See what changed in each version in Settings."
+        "fr": "Aurores — Consultez les prévisions de la NOAA sur le globe, puis simulez les rideaux lumineux et leurs reflets dans l’eau.",
+        "en": "Auroras — Check NOAA forecasts on the globe, then simulate curtains of light and their reflections on the water."
       },
       {
-        "fr": "Repérez et déplacez vos modèles GLB importés sur la mini-carte.",
-        "en": "Find and move imported GLB models on the minimap."
+        "fr": "Timelapse — Préparez une séquence fixe, motorisée ou avec suivi équatorial. Positionnez un rail en 3D, réglez vos cadrages de départ et d’arrivée et exportez un aperçu en MP4.",
+        "en": "Timelapse — Plan a fixed, motorized or equatorially tracked sequence. Set up a 3D camera rail, frame the start and end of your shot and export an MP4 preview."
+      },
+      {
+        "fr": "Panoramas — Dessinez la zone à photographier dans le viseur ou créez votre grille à la main. Prévisualisez l’assemblage en plein écran.",
+        "en": "Panoramas — Draw the area you want to capture in the viewfinder or build your shot grid by hand. Preview the stitched panorama in full screen."
+      },
+      {
+        "fr": "Premiers plans 3D — Placez un photographe, choisissez sa pose et orientez sa lampe frontale. Ajoutez une tente éclairée, un arbre ou vos propres modèles GLB.",
+        "en": "3D foregrounds — Place a photographer, choose a pose and aim their headlamp. Add a lit tent, a tree or your own GLB models."
+      },
+      {
+        "fr": "Mise en station — Entraînez-vous à aligner votre monture équatoriale au viseur polaire, dans l’hémisphère Nord comme dans l’hémisphère Sud.",
+        "en": "Polar alignment — Practice aligning your equatorial mount through a polar scope in either hemisphere."
+      },
+      {
+        "fr": "Trouver un spot — Dans Alignement, explorez les zones du terrain depuis lesquelles votre cible s’aligne avec l’astre choisi.",
+        "en": "Find Spot — In Alignment, explore areas where your subject lines up with the celestial object you’ve selected."
       }
     ],
     "improvements": [
       {
-        "fr": "En mode photo, les détails de la Voie lactée ressortent davantage. Les noms des constellations restent lisibles sur un horizon lumineux.",
-        "en": "Photo mode brings out more detail in the Milky Way. Constellation names stay legible against a bright horizon."
+        "fr": "Comparez le ciel à l’œil nu au rendu photo. Les détails de la Voie lactée ressortent davantage et les noms des constellations restent lisibles sur un horizon lumineux.",
+        "en": "Compare the naked-eye sky with the photo preview. More detail comes through in the Milky Way, and constellation names stay legible against a bright horizon."
       },
       {
-        "fr": "En timelapse, réglez le rail en 3D puis cadrez en plein écran. Avec une tête motorisée ou une monture équatoriale, visualisez les cadres de départ et d’arrivée et le sens du mouvement.",
-        "en": "For timelapses, set up the rail in 3D, then frame your shot in full screen. With a motorized head or an equatorial mount, see the start and end frames and the direction of movement."
+        "fr": "Prévisualisez l’effet de la mise au point, de l’empilement de photos et des filés d’étoiles.",
+        "en": "Preview the effects of focus, image stacking and star trails."
       },
       {
-        "fr": "Dans le panneau Pano, créez une grille à la main ou dessinez un rectangle dans le viseur. Déplacez ou redimensionnez ensuite le cadre sans fermer le panneau.",
-        "en": "In the Pano panel, set up a grid manually or draw a rectangle in the viewfinder. You can then move or resize the frame without closing the panel."
+        "fr": "Verrouillez vos cadrages, retrouvez-les par spot et déplacez vos modèles GLB directement sur la mini-carte.",
+        "en": "Lock your compositions, browse them by spot and move your GLB models directly on the minimap."
       },
       {
-        "fr": "Choisissez un rendu réaliste ou classique de la Lune. Dans le panneau Ciel, réglez séparément le halo lunaire et l’éblouissement solaire.",
-        "en": "Choose a realistic or classic Moon. In the Sky panel, control the lunar halo and solar glare independently."
-      },
-      {
-        "fr": "Sur les petits écrans, la LED rouge du viseur remplace l’icône de l’appareil photo. Touchez-la pour ouvrir les réglages.",
-        "en": "On small screens, the red viewfinder light replaces the camera icon. Tap it to open the controls."
-      },
-      {
-        "fr": "Comparez la vue à l’œil nu et le rendu photo. Réglez séparément les lueurs rouges et vertes du ciel nocturne.",
-        "en": "Compare the naked-eye view with the photo preview. Adjust red and green airglow independently."
-      },
-      {
-        "fr": "Verrouillez vos cadrages et prévisualisez l’assemblage de vos panoramas.",
-        "en": "Lock your compositions and preview how your panoramas will stitch together."
-      },
-      {
-        "fr": "Pendant une éclipse totale de Soleil, suivez le déplacement de l’ombre de la Lune dans le ciel.",
-        "en": "During a total solar eclipse, watch the Moon’s shadow move across the sky."
-      },
-      {
-        "fr": "Abaissez le trépied jusqu’à 10 cm du sol et les modèles GLB importés jusqu’à 30 m sous le sol.",
-        "en": "Lower the tripod to 10 cm above the ground and imported GLB models to 30 m below ground."
+        "fr": "Réglez séparément les lueurs rouges et vertes du ciel nocturne, le halo lunaire et l’éblouissement solaire.",
+        "en": "Adjust red and green airglow, the lunar halo and solar glare independently."
       }
     ],
     "fixes": [
       {
-        "fr": "L’aperçu timelapse suit la cadence prévue, même en accéléré. Sur petit écran, les repères de cadrage, l’azimut et la poignée d’inclinaison du rail restent visibles.",
-        "en": "Timelapse previews keep pace even at high speeds. On small screens, framing labels, the azimuth value and the rail tilt handle stay visible."
+        "fr": "L’aperçu timelapse respecte la cadence prévue, même en accéléré. Sur petit écran, les repères et les commandes du rail restent visibles.",
+        "en": "Timelapse previews keep pace even at high speeds. Framing labels and rail controls stay visible on small screens."
       },
       {
-        "fr": "Sur mobile, les curseurs du panneau Ciel restent accessibles quand la grande mini-carte est ouverte.",
-        "en": "On mobile, the Sky panel sliders stay accessible when the large minimap is open."
+        "fr": "Quand vous déplacez le trépied sur la mini-carte, la frise actualise la date, l’heure locale et les courbes du ciel.",
+        "en": "When you move the tripod on the minimap, the timeline updates the date, local time and sky curves."
       },
       {
-        "fr": "Quand vous déplacez le trépied sur la mini-carte, la timeline affiche la date, l’heure locale et les courbes du ciel du nouveau lieu.",
-        "en": "When you move the tripod on the minimap, the timeline updates the date, local time and sky curves for the new location."
-      },
-      {
-        "fr": "Sur mobile, l’image redevient nette après un zoom. Le masque du cadrage verrouillé reste du bon côté quand vous tournez la caméra.",
-        "en": "The view sharpens again after zooming on mobile. The mask around a locked frame stays on the correct side as you pan."
+        "fr": "Sur mobile, l’image redevient nette après un zoom et les réglages du ciel restent accessibles quand la mini-carte est agrandie.",
+        "en": "On mobile, the image sharpens again after zooming, and sky controls stay accessible when the minimap is expanded."
       }
     ]
   }

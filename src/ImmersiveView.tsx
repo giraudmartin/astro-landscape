@@ -187,16 +187,19 @@ import { panoramaCoverageDeg, classicRows, aimPanorama, geometryKey, skippedShot
 import {
   DEFAULT_TIMELAPSE_PLAN,
   normalizeTimelapsePlan,
+  hasTimelapseFraming,
   timelapseCameraRollFromFrameDeg,
   timelapseStarTrailArcRad,
   type TimelapsePlan,
 } from './timelapse'
 import { TimelapsePreviewHud } from './TimelapsePreviewHud'
+import type { MotionGuides } from './TimelapseMotionEditor'
 import { TimelapsePhoto } from './TimelapsePhoto'
 import { PhotoShutter } from './PhotoShutter'
 import { createSkyFocusOverlay, updateTerrainFocus, type FocusPass } from './terrainFocus'
 import { npfLimits } from './npf'
 import { useTimelapsePreview } from './useTimelapsePreview'
+import { useTimelineRange } from './TimelineRangeContext'
 import {
   OPEN_TIMELAPSE_SETTINGS_EVENT,
   ViewfinderCaptureCapsule,
@@ -1741,6 +1744,44 @@ export function ImmersiveView({
       wakeRenderLoopRef.current()
     }), [])
   const timelapsePreviewActive = timelapsePreview.status.active
+  const range = useTimelineRange()
+  const showTimelapseGuides = cadrageSaveMode === 'timelapse' && frameMode === 'dslr' && !timelapsePreviewActive
+  const endpointsOnly = showTimelapseGuides && !range && hasTimelapseFraming(timelapse)
+  const pinned = !timelapsePreviewActive && timelapse.support === 'equatorial'
+    ? range?.equatorialStart : undefined
+  const { equatorialTrack } = timelapsePreview
+  const track = useMemo(() => {
+    if (pinned && range) return equatorialTrack(timelapse, pinned, range.start, range.end)
+    if (range || !showTimelapseGuides || timelapse.support !== 'equatorial' || !timelapse.equatorialStart) return
+    return equatorialTrack(timelapse, timelapse.equatorialStart, skyUtcMs, skyUtcMs + timelapse.durationMin * 60_000)
+  }, [equatorialTrack, pinned, range, timelapse, showTimelapseGuides, skyUtcMs])
+  const departure = track?.[0]
+  const trackEnd = track?.[track.length - 1]
+  const arrival = pinned ? trackEnd : undefined
+  const followingEnd = useRef(false)
+  // Save the original view once, independently of changes to the end time.
+  useLayoutEffect(() => {
+    if (!pinned) return
+    const { yaw, pitch, roll } = lookRef.current
+    followingEnd.current = true
+    if (lookAnimRef.current != null) {
+      cancelAnimationFrame(lookAnimRef.current)
+      lookAnimRef.current = null
+    }
+    return () => {
+      followingEnd.current = false
+      apiRef.current?.setLook(yaw, pitch, roll)
+    }
+  }, [pinned])
+  const endYaw = arrival?.yaw
+  const endPitch = arrival?.pitch
+  useLayoutEffect(() => {
+    // Keep the horizon level. The sensor and its composition grid carry the roll.
+    if (endYaw != null && endPitch != null) apiRef.current?.setLook(endYaw, endPitch, 0)
+  }, [endYaw, endPitch])
+  const [editingMotion, setEditingMotion] = useState<MotionGuides>()
+  const motion = showTimelapseGuides && timelapse.support === 'motorized'
+    ? editingMotion?.motion ?? timelapse.motion : undefined
   const {settings:meteorState, aim:meteorAim} = meteorControl
   const meteorLayer = useRef<ReturnType<typeof createMeteorLayer> | null>(null)
   const meteorSettings = useRef(meteorState)
@@ -3782,6 +3823,7 @@ export function ImmersiveView({
       }
 
       if (lookPointerId !== event.pointerId) return
+      if (followingEnd.current) return
       const dx = event.clientX - lastX
       const dy = event.clientY - lastY
       if (dx || dy) unlockLandscape()
@@ -4461,7 +4503,7 @@ export function ImmersiveView({
         }
       }
       if (walking) updateWalkingRegion()
-      if (getLandscapeTarget()?.locked && !timelapsePreviewLookLockedRef.current) {
+      if (getLandscapeTarget()?.locked && !timelapsePreviewLookLockedRef.current && !followingEnd.current) {
         const aim = landscape.direction()
         if (aim) {
           const nextPitch = THREE.MathUtils.clamp(aim.alt, LOOK_PITCH_MIN, LOOK_PITCH_MAX)
@@ -5052,7 +5094,8 @@ export function ImmersiveView({
       const shot = new THREE.PerspectiveCamera(vfov, rail?.camera.aspect ?? aspect, camera.near, camera.far)
       shot.position.copy(camera.position)
       if (rail) {
-        shot.position.add(rail.camera.position)
+        shot.position.copy(railOrigin ?? camera.position).add(rail.camera.position)
+        shot.position.y += rail.heightOffset
         shot.quaternion.copy(rail.camera.quaternion)
       } else if (photo && view.frame) {
         const { yaw, pitch, roll } = view.frame
@@ -5080,7 +5123,8 @@ export function ImmersiveView({
       try {
         framingMarker.root.visible = false
         if (rail) {
-          rail.rig.position.copy(camera.position)
+          rail.rig.position.copy(railOrigin ?? camera.position)
+          rail.rig.position.y += rail.heightOffset
           scene.add(rail.rig)
           syncEyeUniform(shot)
         }
@@ -5272,9 +5316,9 @@ export function ImmersiveView({
   ])
 
   // Target lock: re-aim whenever the playhead / selection / site changes.
-  // Skip during timelapse preview — EQ playback owns the look (sky lock).
+  // END and playback both drive the camera from the equatorial track.
   useEffect(() => {
-    if (timelapsePreviewActive) return
+    if (timelapsePreviewActive || pinned) return
     if (!targetLocked || !selectedCelestial) return
     const pos = objectHorizontalAt(
       selectedCelestial,
@@ -5295,6 +5339,7 @@ export function ImmersiveView({
     }
     apiRef.current?.setLook(targetYaw, targetPitch)
   }, [
+    pinned,
     timelapsePreviewActive,
     targetLocked,
     selectedCelestial,
@@ -5816,6 +5861,17 @@ export function ImmersiveView({
             setDrawFrame(null)
           }}/>}
         {!drawFrame && !showReview && <PhotoFrameOverlay
+          endpointsOnly={endpointsOnly}
+          motionPath={track ?? (editingMotion?.active && motion ? {
+            ...motion, [editingMotion.active]: { yaw: yawDeg, pitch: pitchDeg },
+          } : motion)}
+          motionFrames={departure && trackEnd ? [
+            { ...departure, roll: pinned?.roll ?? frameRollDeg, label: t('viewfinder.tlapse.start'), endpoint: 'start' as const },
+            { ...trackEnd, roll: frameRollDeg - trackEnd.cameraRoll, label: t('viewfinder.tlapse.end'), endpoint: 'end' as const },
+          ].filter(frame => !pinned || frame.endpoint === 'start') : motion && (editingMotion || endpointsOnly) ? [
+              { ...motion.start, label: t('viewfinder.tlapse.start'), endpoint: 'start' as const },
+              { ...motion.end, label: t('viewfinder.tlapse.end'), endpoint: 'end' as const },
+            ].filter(frame => frame.endpoint !== editingMotion?.active) : undefined}
           stripView={stripOpen ? stripFrameView : null}
           stageW={size.w}
           stageH={size.h}
@@ -5825,7 +5881,7 @@ export function ImmersiveView({
           opticalVfovDeg={optical.v}
           opticalHfovDeg={optical.h}
           panorama={manualPreview ?? activePanorama}
-          frameRollDeg={frameRollDeg + timelapseFrameRollDeg}
+          frameRollDeg={pinned && arrival ? pinned.roll - arrival.cameraRoll : frameRollDeg + timelapseFrameRollDeg}
           hideGrid={timelapsePreviewActive}
           compositionGuide={
             frameMode === 'dslr' ? compositionGuide : 'off'
@@ -5835,9 +5891,9 @@ export function ImmersiveView({
             // Preview look tracks the sequence — keep the sensor FOV centered
             // (follow frame). A retained landscape lock projects off-screen as
             // equatorial shots advance.
-            locked: framesLocked && !manualPreview && !timelapsePreviewActive,
-            lockYawDeg: lockLook.yaw,
-            lockPitchDeg: lockLook.pitch,
+            locked: !!arrival || (framesLocked && !manualPreview && !timelapsePreviewActive),
+            lockYawDeg: arrival?.yaw ?? lockLook.yaw,
+            lockPitchDeg: arrival?.pitch ?? lockLook.pitch,
             lookYawDeg: yawDeg,
             lookPitchDeg: pitchDeg,
           }}
@@ -6187,10 +6243,12 @@ export function ImmersiveView({
           timelapse={timelapse}
           onSeekTime={onSkyUtcChange}
           railScene={{
+            setTripodHeight: setEyeHeightM,
             ground: (east, north) => apiRef.current?.railGround(east, north) ?? -eyeHeightM,
             render: (railView, output) => { renderThumbRef.current?.({ ...sequenceLens.current, railView, output }) },
           }}
-          onMotionView={(aim, east, north, up) => {
+          onMotionView={(aim, east, north, up, guides) => {
+            setEditingMotion(guides)
             setFramesLocked(false)
             apiRef.current?.setRail(east, north, up)
             apiRef.current?.setLook(aim.yaw, aim.pitch, lookRef.current.roll)

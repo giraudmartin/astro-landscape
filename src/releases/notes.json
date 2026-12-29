@@ -30,6 +30,10 @@
     ],
     "improvements": [
       {
+        "fr": "En timelapse, réglez le rail en 3D puis cadrez en plein écran. Avec une tête motorisée ou une monture équatoriale, visualisez les cadres de départ et d’arrivée et le sens du mouvement.",
+        "en": "For timelapses, set up the rail in 3D, then frame your shot in full screen. With a motorized head or an equatorial mount, see the start and end frames and the direction of movement."
+      },
+      {
         "fr": "Dans le panneau Pano, créez une grille à la main ou dessinez un rectangle dans le viseur. Déplacez ou redimensionnez ensuite le cadre sans fermer le panneau.",
         "en": "In the Pano panel, set up a grid manually or draw a rectangle in the viewfinder. You can then move or resize the frame without closing the panel."
       },
@@ -59,6 +63,10 @@
       }
     ],
     "fixes": [
+      {
+        "fr": "L’aperçu timelapse suit la cadence prévue, même en accéléré. Sur petit écran, les repères de cadrage, l’azimut et la poignée d’inclinaison du rail restent visibles.",
+        "en": "Timelapse previews keep pace even at high speeds. On small screens, framing labels, the azimuth value and the rail tilt handle stay visible."
+      },
       {
         "fr": "Sur mobile, les curseurs du panneau Ciel restent accessibles quand la grande mini-carte est ouverte.",
         "en": "On mobile, the Sky panel sliders stay accessible when the large minimap is open."

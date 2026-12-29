@@ -1,12 +1,10 @@
 import { usePanelCoach } from './onboarding/coach/useCoachTrigger'
-import type { RailScene } from './railScene'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { npfLimits } from './npf'
 import { useNpfText } from './NpfInputs'
 import type { CelestialObject } from './celestialObjects'
 import { useLocale, useT } from './i18n'
 import { PlaySequenceIcon } from './psIcons'
-import { TimelapseMotionEditor } from './TimelapseMotionEditor'
 import { downloadTimelapseSheet, timelapseSheet, type TimelapseCamera, type TimelapseSite } from './timelapseSheet'
 import {
   clampTimelapseDurationMin,
@@ -14,6 +12,7 @@ import {
   clampTimelapsePlaybackFps,
   clampTimelapsePoseS,
   formatTimelapseVideoSeconds,
+  hasTimelapseFraming,
   normalizeTimelapsePlan,
   TIMELAPSE_DURATION_MAX_MIN,
   TIMELAPSE_DURATION_MIN_MIN,
@@ -38,7 +37,6 @@ type ViewfinderTimelapsePanelProps = {
   onStartPreview: () => void
   previewPlaying?: boolean
   selectedCelestial: CelestialObject | null
-  railScene: RailScene
   range?: { label: string, pick: () => void }
   site: TimelapseSite
   camera: TimelapseCamera
@@ -219,7 +217,6 @@ export function ViewfinderTimelapsePanel({
   previewPlaying = false,
   selectedCelestial,
   site,
-  railScene,
   range,
   camera,
   cropFactor = 1,
@@ -288,6 +285,13 @@ export function ViewfinderTimelapsePanel({
     onChange(normalizeTimelapsePlan(next))
   }
   const motor = plan.support === 'motorized'
+  const railMotion = motor ? plan.motion : undefined
+  const configured = hasTimelapseFraming(plan)
+  const resetFraming = () => {
+    if (motor && plan.motion) {
+      patch({ motion: { ...plan.motion, start: aim, end: aim, longPan: false, confirmed: false } })
+    } else patch({ equatorialStart: undefined })
+  }
   const scope = motor ? t('viewfinder.tlapse.wholePath') : t('viewfinder.tlapse.wholeFrame')
   const invalid = motor && (shots < 2 || intervalS <= poseS)
   const rule500 = timelapseRuleOf500PoseS(camera.focalMm, cropFactor)
@@ -327,10 +331,26 @@ export function ViewfinderTimelapsePanel({
         </button>
       </header>
 
-      {range && <button type="button" className="tl-range-open" disabled={busy} onClick={range.pick}>
-        <span>{t(motor ? 'viewfinder.tlapse.chooseMotion' : 'viewfinder.tlapse.chooseRange')}</span>
+      {range && (plan.support === 'fixed' ? <button type="button" className="tl-range-open" disabled={busy} onClick={range.pick}>
+        <span>{t('viewfinder.tlapse.chooseRange')}</span>
         <strong>{range.label}</strong>
-      </button>}
+      </button> : <div className="tl-framing" data-configured={configured}>
+        <button type="button" className="tl-range-open" disabled={busy} onClick={range.pick}
+          title={configured ? t('viewfinder.tlapse.editFraming') : undefined}>
+          <span className="tl-framing__status" aria-hidden="true" />
+          {configured ? <strong>{range.label}</strong>
+            : t(railMotion?.railCm ? 'viewfinder.tlapse.chooseRailMotion'
+              : motor ? 'viewfinder.tlapse.chooseMotion' : 'viewfinder.tlapse.chooseRange')}
+        </button>
+        {configured && <button type="button" className="tl-framing__reset" disabled={busy}
+          title={t('viewfinder.tlapse.resetFraming')} aria-label={t('viewfinder.tlapse.resetFraming')}
+          onClick={resetFraming}>
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+            strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 3.5V8h4.5M3 8l2.4-2.6a6.5 6.5 0 1 1-1.25 7.45"/>
+          </svg>
+        </button>}
+      </div>)}
 
       <div className="vf-camera-pop__twocol">
         <TimelapseNumberStepper
@@ -385,9 +405,19 @@ export function ViewfinderTimelapsePanel({
         </label>
         <MountSelect id={`${panelId}-support`} disabled={busy} value={plan.support}
           onChange={support => patch({ support })} />
-        {motor && plan.motion && (
-          <TimelapseMotionEditor railScene={railScene} motion={plan.motion} disabled={busy} change={motion => patch({ motion })} />
-        )}
+        {railMotion && <label className="tl-motion__toggle">
+          <input type="checkbox" checked={railMotion.railCm > 0} disabled={busy}
+            onChange={event => patch({ motion: {
+              ...railMotion,
+              railCm: event.target.checked ? 100 : 0,
+              railRiseCm: 0,
+              railAz: event.target.checked ? (railMotion.start.yaw + 90) % 360 : railMotion.railAz,
+            } })} />
+          {t('viewfinder.tlapse.rail')}
+        </label>}
+        {motor && plan.motion && !plan.motion.railCm && !plan.motion.longPan &&
+          plan.motion.start.yaw === plan.motion.end.yaw && plan.motion.start.pitch === plan.motion.end.pitch &&
+          <p className="vf-camera-pop__hint">{t('viewfinder.tlapse.sameAim')}</p>}
         <p className="vf-camera-pop__hint">
           {motor ? t('viewfinder.tlapse.motorHint', { gap: intervalS - poseS }) : eqHint}
         </p>

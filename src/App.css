@@ -8631,20 +8631,17 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   .tl-photo header { padding-block: 4px; }
   .tl-photo footer { max-height: 44dvh; }
 }
-.tl-motion {
-  display: grid;
-  gap: 10px;
-  margin: 6px 0;
-  font-size: 12px;
-  color: var(--ui-text);
-}
 .tl-motion__toggle {
   display: flex;
-  gap: 8px;
   align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--ui-text);
+  cursor: pointer;
 }
-.tl-motion input { accent-color: var(--ui-primary); }
-.tl-rail-controls { display: flex; align-items: center; justify-content: space-between; }
+.tl-motion__toggle input { margin: 0; accent-color: var(--ui-primary); }
 .tl-range-open {
   display: flex;
   flex-wrap: wrap;
@@ -8653,8 +8650,58 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   gap: 4px 10px;
 }
 .tl-range-open strong { font-variant-numeric: tabular-nums; }
+.tl-framing {
+  display: flex;
+  flex: none;
+  border: 1px solid var(--ui-stroke);
+  border-radius: 9px;
+  background: var(--vf-chrome-well);
+}
+.tl-framing .tl-range-open {
+  flex: 1;
+  justify-content: flex-start;
+  border: 0;
+  min-height: 38px;
+  padding-inline: 12px;
+}
+.tl-framing[data-configured=true] {
+  background: color-mix(in srgb, var(--ui-primary) 8%, var(--vf-chrome-well));
+}
+.tl-framing .tl-range-open:not(:hover) { background: transparent; }
+.tl-framing[data-configured=false] .tl-range-open:not(:hover) {
+  color: var(--ui-text-muted);
+}
+.tl-framing__status {
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.tl-framing[data-configured=true] .tl-framing__status { background: currentColor; }
+.tl-framing__reset {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-primary);
+  cursor: pointer;
+}
+.tl-framing__reset svg {
+  box-sizing: content-box;
+  padding: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.tl-framing__reset:enabled:is(:hover, :focus-visible) svg {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.tl-framing__reset:focus-visible { outline: none; }
+.tl-framing__reset:focus-visible svg { outline: 2px solid currentColor; }
+.tl-framing__reset:disabled { opacity: .5; cursor: default; }
 .tl-range-open:hover { background: var(--ui-primary-soft); }
-.tl-range-open, .tl-rail-controls button, .tl-sheet {
+.tl-range-open, .tl-sheet {
   background: color-mix(in srgb, var(--ui-primary) 8%, transparent);
   border: 1px solid var(--ui-stroke);
   border-radius: 8px;

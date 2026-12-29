@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 
 export type TimelineRange = {
+  equatorialStart?: { yaw: number, pitch: number, roll: number }
   start: number
   end: number
   initialMinutes: number

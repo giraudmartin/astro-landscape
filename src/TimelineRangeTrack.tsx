@@ -67,7 +67,7 @@ export function TimelineRangeTrack({ range, windowStart, span, place, onPreview,
   }
   return <div className="tl-range-track">
     <div className="tl-range-band" style={{ left: left + '%', right: 100 - right + '%' }} />
-    {handle('start')}
+    {!range.equatorialStart && handle('start')}
     {handle('end')}
   </div>
 }

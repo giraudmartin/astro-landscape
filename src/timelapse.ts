@@ -23,6 +23,8 @@ export function timelapseSupportLabel(support: TimelapseSupport): string {
 
 export type TimelapseAim = { yaw: number; pitch: number }
 export type TimelapseMotion = {
+  /** Equal endpoints can be intentional (rail shot or full turn). */
+  confirmed?: boolean
   start: TimelapseAim
   end: TimelapseAim
   /** Take the complementary azimuth arc, including a full turn for equal bearings. */
@@ -46,7 +48,17 @@ export type TimelapsePlan = {
   /** Playback rate for the preview / resulting video (images per second). */
   playbackFps: number
   support: TimelapseSupport
+  /** Confirmed sky framing, independent of subsequent viewfinder pans. */
+  equatorialStart?: TimelapseAim
   motion?: TimelapseMotion
+}
+
+export function hasTimelapseFraming(plan: TimelapsePlan): boolean {
+  if (plan.support === 'equatorial') return !!plan.equatorialStart
+  const m = plan.motion
+  if (plan.support !== 'motorized' || !m) return false
+  // Older plans only recorded the two aims.
+  return !!m.confirmed || !!m.longPan || m.start.yaw !== m.end.yaw || m.start.pitch !== m.end.pitch
 }
 
 export const DEFAULT_TIMELAPSE_PLAN: TimelapsePlan = {
@@ -136,6 +148,14 @@ function readAim(value: unknown): TimelapseAim | undefined {
   return { yaw: azimuth(aim.yaw), pitch: Math.max(-85, Math.min(85, aim.pitch)) }
 }
 
+// Only an explicit length edit changes travel. Rise consumes part of that length.
+export function adjustRail(motion: TimelapseMotion, patch: Partial<Pick<TimelapseMotion, 'railCm' | 'railRiseCm' | 'railAz'>>) {
+  const railCm = Math.max(1, Math.min(200, Math.round(patch.railCm ?? motion.railCm)))
+  const rise = Math.round(patch.railRiseCm ?? motion.railRiseCm ?? 0)
+  const railAz = azimuth(Number((patch.railAz ?? motion.railAz).toFixed(2)))
+  return { ...motion, railCm, railAz, railRiseCm: Math.max(-railCm, Math.min(railCm, rise)) }
+}
+
 export function motionAtShot(motion: TimelapseMotion, index: number, count: number) {
   const fraction = count < 2 ? 0 : Math.max(0, Math.min(1, index / (count - 1)))
   const { start, end, railCm, railAz } = motion
@@ -167,12 +187,14 @@ export function normalizeTimelapsePlan(value: unknown): TimelapsePlan {
   const rise = Number.isFinite(rawRise) ? Math.round(rawRise) : 0
   const motion = raw && start && end ? {
     start, end,
+    ...(raw.confirmed === true && { confirmed: true }),
     ...(raw.longPan === true && { longPan: true }),
     railCm,
     railRiseCm: Math.max(-railCm, Math.min(railCm, rise)),
     railAz: Number.isFinite(raw.railAz) ? azimuth(raw.railAz) : 0,
   } : undefined
   const support = normalizeTimelapseSupport(row.support)
+  const equatorialStart = readAim(row.equatorialStart)
   const mp = Number(row.megapixels)
   const model = cameraProfile(row.cameraModel)
   const aperture = Number(row.aperture)
@@ -185,6 +207,7 @@ export function normalizeTimelapsePlan(value: unknown): TimelapsePlan {
     durationMin: Math.max(Math.ceil(poseS / 60), clampTimelapseDurationMin(Number(row.durationMin))),
     playbackFps: clampTimelapsePlaybackFps(Number(row.playbackFps)),
     support: support === 'motorized' && !motion ? 'fixed' : support,
+    ...(equatorialStart && { equatorialStart }),
     ...(motion && { motion }),
   }
 }

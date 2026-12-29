@@ -108,7 +108,7 @@ export function useTimelapsePreview({
 
   const clearTimer = () => {
     if (timerRef.current != null) {
-      window.clearTimeout(timerRef.current)
+      window.cancelAnimationFrame(timerRef.current)
       timerRef.current = null
     }
   }
@@ -147,6 +147,12 @@ export function useTimelapsePreview({
     [elevationM, lat, lon],
   )
 
+  const equatorialPose = useCallback((session: PreviewSession, utc: number) => {
+    const target = resolveTarget(session, utc)
+    const q = parallacticAngleRad(target.yaw, target.pitch, lat)
+    return { ...target, cameraRoll: timelapseFieldRollDeg(session.q0Rad, q) }
+  }, [lat, resolveTarget])
+
   const applyShot = useCallback(
     (session: PreviewSession, index: number) => {
       const utc = timelapseShotUtcMs(
@@ -171,12 +177,10 @@ export function useTimelapsePreview({
 
       // Equatorial: track the lock point + field rotation (camera roll).
       // Stars stay fixed in the frame; the landscape tips over time.
-      const target = resolveTarget(session, utc)
-      const q = parallacticAngleRad(target.yaw, target.pitch, lat)
-      const fieldRollDeg = timelapseFieldRollDeg(session.q0Rad, q)
-      onLookChange(target.yaw, target.pitch, fieldRollDeg)
+      const target = equatorialPose(session, utc)
+      onLookChange(target.yaw, target.pitch, target.cameraRoll)
     },
-    [lat, onFrameRollChange, onRailChange, onLookChange, onSkyUtcChange, resolveTarget],
+    [equatorialPose, onFrameRollChange, onRailChange, onLookChange, onSkyUtcChange],
   )
 
   const finishToEnded = useCallback(() => {
@@ -198,37 +202,29 @@ export function useTimelapsePreview({
         session.playbackFps,
       )
 
-      const tick = (current: number) => {
-        if (!sessionRef.current || phaseRef.current !== 'playing') return
-        const next = current + 1
-        if (next >= session.shotCount) {
-          timerRef.current = window.setTimeout(() => {
-            finishToEnded()
-          }, Math.max(280, delayMs))
-          return
+      // Sample the preview clock once per display frame. Never queue overdue
+      // shots, even when the compressed preview has thousands per second.
+      const started = performance.now()
+      const tick = () => {
+        if (sessionRef.current !== session) return
+        const due = index + Math.floor((performance.now() - started) / delayMs)
+        const next = Math.min(due, session.shotCount - 1)
+        if (next !== shotIndexRef.current) {
+          shotIndexRef.current = next
+          applyShot(session, next)
+          setStatus(previewStatus(session, 'playing', next))
         }
-        // Recover from a late timer without queuing a burst of overdue shots.
-        const nextDue = performance.now() + delayMs
-        shotIndexRef.current = next
-        setStatus((prev) =>
-          prev.phase === 'playing' ? { ...prev, shotIndex: next } : prev,
-        )
-        applyShot(session, next)
-        timerRef.current = window.setTimeout(
-          () => tick(next),
-          Math.max(0, nextDue - performance.now()),
-        )
+        if (due >= session.shotCount) return finishToEnded()
+        timerRef.current = window.requestAnimationFrame(tick)
       }
-
-      timerRef.current = window.setTimeout(() => tick(index), delayMs)
+      timerRef.current = window.requestAnimationFrame(tick)
     },
     [applyShot, finishToEnded],
   )
 
   const buildSession = useCallback(
-    (plan: TimelapsePlan): PreviewSession => {
-      const startLook = getLook()
-      const startUtcMs = getSkyUtcMs()
+    (plan: TimelapsePlan, startLook: TimelapseLook, startUtcMs: number,
+      aim = plan.equatorialStart ?? startLook): PreviewSession => {
       const shotCount = timelapseShotCount(plan.durationMin, plan.intervalS)
 
       let lockRaHours: number | null = null
@@ -240,8 +236,8 @@ export function useTimelapsePreview({
         // Always pin RA/Dec of the framed sky (viewfinder centre) so tracking
         // cannot fail open into a fixed look.
         const eq = horizontalToJ2000(
-          startLook.pitch,
-          startLook.yaw,
+          aim.pitch,
+          aim.yaw,
           lat,
           lon,
           elevationM,
@@ -249,7 +245,7 @@ export function useTimelapsePreview({
         )
         lockRaHours = eq.raHours
         lockDecDeg = eq.decDeg
-        q0Rad = parallacticAngleRad(startLook.yaw, startLook.pitch, lat)
+        q0Rad = parallacticAngleRad(aim.yaw, aim.pitch, lat)
 
         if (
           selectedCelestial &&
@@ -295,8 +291,15 @@ export function useTimelapsePreview({
         q0Rad,
       }
     },
-    [elevationM, getLook, getSkyUtcMs, lat, lon, selectedCelestial],
+    [elevationM, lat, lon, selectedCelestial],
   )
+
+  const equatorialTrack = useCallback((plan: TimelapsePlan, look: TimelapseLook, start: number, end: number) => {
+    const session = buildSession(plan, look, start, look)
+    const steps = Math.max(1, Math.ceil((end - start) / (10 * 60_000)))
+    return Array.from({ length: steps + 1 }, (_, i) =>
+      equatorialPose(session, start + (end - start) * i / steps))
+  }, [buildSession, equatorialPose])
 
   /** Leave playback mode — restore sky / look and show the timeline again. */
   const exit = useCallback(() => {
@@ -354,9 +357,9 @@ export function useTimelapsePreview({
   const start = useCallback(
     (plan: TimelapsePlan) => {
       clearTimer()
-      startPlayback(buildSession(plan), 0)
+      startPlayback(buildSession(plan, getLook(), getSkyUtcMs()), 0)
     },
-    [buildSession, startPlayback],
+    [buildSession, getLook, getSkyUtcMs, startPlayback],
   )
 
   const replay = useCallback(() => {
@@ -399,6 +402,7 @@ export function useTimelapsePreview({
 
   return {
     status,
+    equatorialTrack,
     start,
     pause,
     resume,

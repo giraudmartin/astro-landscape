@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   clampTimelapseIntervalS,
+  adjustRail,
   formatTimelapseVideoSeconds,
+  hasTimelapseFraming,
   motionAtShot,
   timelapsePanDeg,
   normalizeTimelapsePlan,
@@ -201,6 +203,13 @@ describe('timelapseFieldRollDeg (EQ field lock)', () => {
     }
   })
 
+  it('retains the confirmed equatorial aim when reloading or editing a plan', () => {
+    const equatorialStart = { yaw: 218.5, pitch: 15.1 }
+    const plan = normalizeTimelapsePlan({ support: 'equatorial', equatorialStart })
+    expect(normalizeTimelapsePlan({ ...plan, durationMin: 130 }).equatorialStart).toEqual(equatorialStart)
+    expect(normalizeTimelapsePlan({ ...plan, equatorialStart: { yaw: 12 } }).equatorialStart).toBeUndefined()
+  })
+
   it('drops legacy eqRotation from saved plans', () => {
     const plan = normalizeTimelapsePlan({
       support: 'equatorial',
@@ -216,6 +225,27 @@ describe('motorized head and rail', () => {
     start: { yaw: 350, pitch: -10 }, end: { yaw: 10, pitch: 30 },
     railCm: 200, railAz: 90,
   }
+
+  it('distinguishes a draft from confirmed equal endpoints and legacy movements', () => {
+    const same = { ...motion, end: motion.start }
+    const saved = (value: typeof motion & { confirmed?: boolean }) =>
+      normalizeTimelapsePlan({ support: 'motorized', motion: value })
+    expect(hasTimelapseFraming(saved(same))).toBe(false)
+    expect(hasTimelapseFraming(saved({ ...same, confirmed: true }))).toBe(true)
+    expect(hasTimelapseFraming(saved(motion))).toBe(true)
+    expect(hasTimelapseFraming({ ...saved(motion), support: 'equatorial' })).toBe(false)
+  })
+
+  it('keeps travel fixed while changing slope and bearing, even at vertical', () => {
+    const rail = adjustRail(motion, { railCm: 125, railRiseCm: 75 })
+    for (const railAz of [90, 211.42, -20]) {
+      const { east, north, up } = motionAtShot(adjustRail(rail, { railAz }), 1, 2)
+      expect(Math.hypot(east, north)).toBeCloseTo(1)
+      expect(up).toBe(.75)
+    }
+    expect(adjustRail(rail, { railRiseCm: -150 })).toMatchObject({ railCm: 125, railRiseCm: -125 })
+    expect(adjustRail(rail, { railCm: 50 })).toMatchObject({ railCm: 50, railRiseCm: 50 })
+  })
 
   it('crosses north on the short arc and reaches both endpoints', () => {
     expect(motionAtShot(motion, 0, 5)).toMatchObject({ ...motion.start, east: 0 })

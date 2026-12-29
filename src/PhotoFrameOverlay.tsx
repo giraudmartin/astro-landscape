@@ -1,4 +1,6 @@
+import { MotionFrameLabel } from './MotionFrameLabel'
 import { adjacentRange, rowOffset } from './panoRows'
+import { motionAtShot, timelapsePanDeg, type TimelapseMotion } from './timelapse'
 import { compositionGrids, gridCount, type ShotGrid } from './panoComposition'
 import {
   cameraBasis, scaleAdd, dot, lookDirection, normalize, opticalOverlapTanPoly, isFinitePt,
@@ -58,6 +60,9 @@ type PhotoFrameOverlayProps = {
   opticalHfovDeg?: number
   panorama?: PanoramaPlan | null
   worldLock?: FrameWorldLock | null
+  motionPath?: TimelapseMotion | { yaw: number, pitch: number }[]
+  endpointsOnly?: boolean
+  motionFrames?: { yaw: number, pitch: number, roll?: number, label: string, endpoint: 'start' | 'end' }[]
   /** Sensor rotation in degrees, clockwise on screen. */
   frameRollDeg?: number
   /** Timelapse preview: hide FOV composition guides while the playback bar is up. */
@@ -1188,6 +1193,48 @@ function compositionGuideLines(
   ].filter((p) => p.length >= 2)
 }
 
+function motorPath(motion: TimelapseMotion) {
+  const travel = Math.hypot(timelapsePanDeg(motion), motion.end.pitch - motion.start.pitch)
+  if (!travel) return []
+  const steps = Math.max(12, Math.ceil(travel * 2))
+  return Array.from({ length: steps + 1 }, (_, i) => motionAtShot(motion, i, steps + 1))
+}
+
+function motionArrows(motion: NonNullable<PhotoFrameOverlayProps['motionPath']>, { look, stageW, stageH, stageVfovDeg }: LockLookBases) {
+  const lines: Pt2[][] = []
+  let line: Pt2[] = []
+  let length = 0
+  const finish = () => {
+    if (length >= 40) lines.push(line)
+    line = []
+    length = 0
+  }
+  // Keep the trajectory open across projection seams and offscreen turns.
+  for (const { yaw, pitch } of Array.isArray(motion) ? motion : motorPath(motion)) {
+    const p = projectWorldDirToScreen(lookDirection(yaw, pitch), look, stageW, stageH, stageVfovDeg)
+    if (!p || p.x < 14 || p.x > stageW - 14 || p.y < 14 || p.y > stageH - 14) {
+      finish()
+      continue
+    }
+    const prev = line[line.length - 1]
+    if (prev && segmentIsProjectionWrap(prev, p, stageW, stageH)) finish()
+    else if (prev) length += Math.hypot(p.x - prev.x, p.y - prev.y)
+    line.push(p)
+  }
+  finish()
+  if (!lines.length) return null
+  return <g data-motion-path="" fill="none" stroke="white" opacity={0.8}
+    strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round"
+    style={{ filter: 'drop-shadow(0 1px 2px #000)' }}>
+    <marker id="motion-arrow" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14"
+      refX="12" refY="7" orient="auto">
+      <path d="M2 2 L12 7 L2 12" />
+    </marker>
+    {lines.map((points, i) => <polyline key={i} points={pointsToSvg(points)}
+      markerEnd="url(#motion-arrow)" />)}
+  </g>
+}
+
 /** SVG viewfinder rectangle — optical frame projected onto the stage. */
 export function PhotoFrameOverlay({
   stripView,
@@ -1200,6 +1247,9 @@ export function PhotoFrameOverlay({
   opticalHfovDeg,
   panorama = null,
   worldLock = null,
+  motionFrames,
+  motionPath,
+  endpointsOnly = false,
   frameRollDeg = 0,
   hideGrid = false,
   compositionGuide = 'off',
@@ -1397,10 +1447,10 @@ export function PhotoFrameOverlay({
   const tanHalfV = Math.tan((opticalVfovDeg ?? 0) * Math.PI / 360)
   // The antipode can lie inside the sensor. A closed SVG outline would then
   // fill the complement of the shot. Use the same split fill as panorama tiles.
-  const photoCells = photoBases ? projectOpticalFrustumMesh(
+  const photoCells = photoBases && !endpointsOnly ? projectOpticalFrustumMesh(
     photoBases.lock, tanHalfH, tanHalfV, photoBases.look, stageW, stageH, photoBases.stageVfovDeg, 32,
   ) : []
-  const photoStrokes = photoBases ? projectBoundaryStrokes(
+  const photoStrokes = photoBases && !endpointsOnly ? projectBoundaryStrokes(
     opticalCellDirs(photoBases.lock, -tanHalfH, tanHalfH, -tanHalfV, tanHalfV, 32),
     photoBases.look, stageW, stageH, photoBases.stageVfovDeg,
   ) : []
@@ -1436,12 +1486,12 @@ export function PhotoFrameOverlay({
   )
   const panoOverlaps = projectedPano?.overlaps ?? []
 
-  const showProjectedFrame = photoBases !== null
+  const showProjectedFrame = photoBases !== null && !endpointsOnly
   const showProjectedPano = panoOn && canProjectAngles
-  const showFallbackFrame = !panoOn && !locked && !photoBases
+  const showFallbackFrame = !endpointsOnly && !panoOn && !locked && !photoBases
   // Soft outside matte for Photo / Pano — keep it very light so a wide stage
   // (stage FOV ≫ optical) still reads as landscape, not a black letterbox.
-  const showDim = showProjectedPano || !panoOn
+  const showDim = showProjectedPano || (!panoOn && !endpointsOnly)
 
   const left = (stageW - frameW) / 2
   const top = (stageH - frameH) / 2
@@ -1617,6 +1667,21 @@ export function PhotoFrameOverlay({
           </>
         ) : null}
 
+        {photoBases && motionPath && motionArrows(motionPath, photoBases)}
+        {photoBases && motionFrames?.map(({ yaw, pitch, roll, label, endpoint }) => {
+          const basis = sensorBasis(yaw, pitch, roll ?? frameRollDeg)
+          const strokes = projectBoundaryStrokes(
+            opticalCellDirs(basis, -tanHalfH, tanHalfH, -tanHalfV, tanHalfV, 32),
+            photoBases.look, stageW, stageH, photoBases.stageVfovDeg,
+          )
+          const start = endpoint === 'start'
+          const color = start ? '#89bdff' : '#ffc477'
+          return <g key={endpoint} data-motion-frame={endpoint}>
+            {strokes.map((line, i) => <polyline key={i} points={pointsToSvg(line)}
+              fill="none" stroke={color} strokeOpacity={0.85} strokeWidth={2} strokeDasharray={start ? '8 5' : '3 4'} />)}
+            <MotionFrameLabel strokes={strokes} start={start} color={color} label={label} width={stageW} height={stageH} />
+          </g>
+        })}
         {showFallbackFrame ? (
           <g transform={followRollTransform}>
             <rect

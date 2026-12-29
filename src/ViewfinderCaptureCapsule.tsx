@@ -124,7 +124,10 @@ export function ViewfinderCaptureCapsule({
   compact = false,
 }: ViewfinderCaptureCapsuleProps) {
   const t = useT()
-  const [rangeOrigin, setRangeOrigin] = useState<number | null>(null)
+  const [rangeOrigin, setRangeOrigin] = useState<{
+    utc: number, plan: TimelapsePlan, focalMm: number, orientation: ViewfinderOrientation,
+    roll: number, sensor: SensorFormat,
+  } | null>(null)
   const [settingsPanel, setSettingsPanel] = useState<SettingsPanel>(null)
   /** Phone: collapsed LED+focal pill → expanded desktop-like capture bar. */
   const [barExpanded, setBarExpanded] = useState(false)
@@ -289,28 +292,61 @@ export function ViewfinderCaptureCapsule({
       if (compact) setBarExpanded(true)
     }
 
+  const cameraInputs = {
+    plan: timelapse, crop: SENSOR_CROP_FACTOR[sensorFormat],
+    onChange: onTimelapseChange, onFormat: onSensorFormatChange,
+  }
+  const cameraPanel = (open: boolean, onOpenChange: (open: boolean) => void) => (
+    <ViewfinderCameraPanel
+      npfInputs={<NpfInputs {...cameraInputs} />}
+      hideToggle open={open} onOpenChange={onOpenChange}
+      focalMm={focalMm} orientation={orientation} frameRollDeg={frameRollDeg} sensorFormat={sensorFormat}
+      onFocalMmChange={onFocalMmChange} onOrientationChange={onOrientationChange}
+      onFrameRollChange={onFrameRollChange}
+      onSensorFormatChange={format => {
+        if (timelapse.cameraModel && format !== sensorFormat) {
+          onTimelapseChange({ ...timelapse, cameraModel: undefined })
+        }
+        onSensorFormatChange(format)
+      }}
+    />
+  )
+
+  const restoreCamera = () => {
+    if (!rangeOrigin) return
+    onFocalMmChange(rangeOrigin.focalMm)
+    onOrientationChange(rangeOrigin.orientation)
+    onFrameRollChange(rangeOrigin.roll)
+    onSensorFormatChange(rangeOrigin.sensor)
+    onTimelapseChange(rangeOrigin.plan)
+  }
+
   if (rangeOrigin !== null && timelapse.support === 'motorized' && timelapse.motion) {
-    return <MotionPicker motion={timelapse.motion} plan={timelapse}
+    return <MotionPicker cameraPanel={cameraPanel} motion={timelapse.motion} plan={timelapse} railScene={railScene}
       site={timelapseSite} show={onMotionView} seek={onSeekTime}
       finish={next => {
         if (next) onTimelapseChange(next)
+        else restoreCamera()
         setRangeOrigin(null)
       }} />
   }
 
   if (rangeOrigin !== null && onSeekTime) {
     return <TimelapseRangePicker site={timelapseSite} plan={timelapse} seek={onSeekTime}
-      finish={(start, durationMin) => {
-        if (durationMin !== undefined) onTimelapseChange({ ...timelapse, durationMin })
-        onSeekTime(start ?? rangeOrigin)
+      cameraPanel={cameraPanel}
+      frame={{ yaw: framingYawDeg ?? timelapseSite.yaw, pitch: framingPitchDeg ?? timelapseSite.pitch, roll: frameRollDeg }}
+      finish={(start, durationMin, equatorialStart) => {
+        if (durationMin !== undefined) onTimelapseChange({
+          ...timelapse, durationMin, ...(equatorialStart && { equatorialStart }),
+        })
+        else if (timelapse.support === 'equatorial') {
+          restoreCamera()
+        }
+        onSeekTime(start ?? rangeOrigin.utc)
         setRangeOrigin(null)
       }} />
   }
 
-  const cameraInputs = {
-    plan: timelapse, crop: SENSOR_CROP_FACTOR[sensorFormat],
-    onChange: onTimelapseChange, onFormat: onSensorFormatChange,
-  }
   const lensSummary = (
     <span className="vf-capture-capsule__lens">
       <b>{lens} mm</b>
@@ -471,25 +507,7 @@ export function ViewfinderCaptureCapsule({
       </div>
       )}
 
-      <ViewfinderCameraPanel
-        npfInputs={<NpfInputs {...cameraInputs} />}
-        hideToggle
-        open={settingsPanel === 'camera'}
-        onOpenChange={onPanelOpenChange('camera')}
-        focalMm={focalMm}
-        orientation={orientation}
-        frameRollDeg={frameRollDeg}
-        sensorFormat={sensorFormat}
-        onFocalMmChange={onFocalMmChange}
-        onOrientationChange={onOrientationChange}
-        onFrameRollChange={onFrameRollChange}
-        onSensorFormatChange={format => {
-          if (timelapse.cameraModel && format !== sensorFormat) {
-            onTimelapseChange({ ...timelapse, cameraModel: undefined })
-          }
-          onSensorFormatChange(format)
-        }}
-      />
+      {cameraPanel(settingsPanel === 'camera', onPanelOpenChange('camera'))}
 
       <ViewfinderPanoramaPanel
         onReframe={onReframe}
@@ -519,7 +537,6 @@ export function ViewfinderCaptureCapsule({
         onOpenChange={onPanelOpenChange('timelapse')}
         plan={timelapse}
         onChange={onTimelapseChange}
-        railScene={railScene}
         onStartPreview={onStartTimelapsePreview}
         previewPlaying={timelapsePreviewPlaying}
         selectedCelestial={selectedCelestial}
@@ -527,7 +544,8 @@ export function ViewfinderCaptureCapsule({
         range={settingsPanel === 'timelapse' && onSeekTime ? {
           label: rangeLabel(timelapseSite, timelapse.durationMin),
           pick: () => {
-            setRangeOrigin(timelapseSite.utcMs)
+            setRangeOrigin({ utc: timelapseSite.utcMs, plan: timelapse, focalMm,
+              orientation, roll: frameRollDeg, sensor: sensorFormat })
             window.dispatchEvent(new Event(EXPAND_TIMELINE_EVENT))
           },
         } : undefined}

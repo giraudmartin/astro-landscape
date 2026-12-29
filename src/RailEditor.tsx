@@ -4,10 +4,11 @@ import { createRailRig, type RailScene } from './railScene'
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { CompactCloseIcon } from './psIcons'
 import { useT } from './i18n'
-import { motionAtShot, type TimelapseMotion } from './timelapse'
+import { EYE_HEIGHT_MIN_M } from './presets'
+import { adjustRail, motionAtShot, type TimelapseMotion } from './timelapse'
 import './railEditor.css'
 
-export const signedCm = (n: number) => (n > 0 ? '+' : '') + n + ' cm'
+const signedCm = (n: number) => (n > 0 ? '+' : '') + n + ' cm'
 const rad = Math.PI / 180
 const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x))
 type Drag = { x: number; y: number; id: number } & (
@@ -15,13 +16,41 @@ type Drag = { x: number; y: number; id: number } & (
 )
 type Point = { x: number; y: number }
 
-export function RailEditor({ motion, railScene, finish }: {
+function RailField({ label, value, min, max, degrees, change }: {
+  label: string; value: number; min?: number; max?: number; degrees?: boolean
+  change: (n: number) => void
+}) {
+  const [text, setText] = useState<string | null>(null)
+  return <label>
+    <span>{label}</span>
+    <input type="number" aria-label={label} min={min} max={max} step={degrees ? .01 : 1}
+      value={text ?? Number(value.toFixed(degrees ? 2 : 0))}
+      onFocus={e => e.currentTarget.select()}
+      onChange={e => {
+        setText(e.target.value)
+      }}
+      onBlur={e => {
+        const n = e.target.valueAsNumber
+        if (text !== null && Number.isFinite(n)) change(n)
+        setText(null)
+      }}
+      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+    <small>{degrees ? '°' : 'cm'}</small>
+  </label>
+}
+
+export function RailEditor({ motion, railScene, tripodM, originM, finish }: {
   motion: TimelapseMotion
   railScene: RailScene
-  finish: (next?: TimelapseMotion) => void
+  tripodM: number
+  originM: number
+  finish: (next?: TimelapseMotion, heightM?: number) => void
 }) {
   const t = useT()
-  const { ground } = railScene
+  const [height, setHeight] = useState(tripodM)
+  const heightOffset = height - originM
+  const ground = useMemo(() => (east: number, north: number) =>
+    railScene.ground(east, north) - heightOffset, [railScene, heightOffset])
   const canvas = useRef<HTMLCanvasElement>(null)
   const rig = useRef<ReturnType<typeof createRailRig> | null>(null)
   const modal = useRef<HTMLDialogElement>(null)
@@ -31,17 +60,21 @@ export function RailEditor({ motion, railScene, finish }: {
   const [draft, setDraft] = useState(motion)
   const initialView = { az: motion.start.yaw - 18, tilt: 16 }
   const [view, setView] = useState(initialView)
-  const [size, setSize] = useState({ w: 680, h: 400 })
+  const [size, setSize] = useState({ w: 680, h: 400, controlsBottom: 0 })
   useLayoutEffect(() => {
     const dialog = modal.current!
     dialog.showModal()
     const model = createRailRig(canvas.current!)
     rig.current = model
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry!.contentRect
-      if (width && height) setSize({ w: width, h: height })
+    const scene = dialog.querySelector('.rail-scene')!
+    const zoom = dialog.querySelector('.rail-zoom')!
+    const header = dialog.querySelector('.rail-capsule')!
+    const observer = new ResizeObserver(() => {
+      const { width, height, top } = scene.getBoundingClientRect()
+      const controlsBottom = Math.max(zoom.getBoundingClientRect().bottom, header.getBoundingClientRect().bottom) - top
+      if (width && height) setSize({ w: width, h: height, controlsBottom })
     })
-    observer.observe(dialog.querySelector('.rail-scene')!)
+    for (const element of [scene, zoom, header]) observer.observe(element)
     return () => { observer.disconnect(); model.dispose(); dialog.close() }
   }, [])
 
@@ -96,13 +129,13 @@ export function RailEditor({ motion, railScene, finish }: {
       const output = canvas.current, model = rig.current
       if (!output || !model) return
       model.update(new Vector3(end.east, end.up, -end.north), draft.railAz * rad, ground)
-      railScene.render({camera, rig: model.root}, output)
+      railScene.render({camera, rig: model.root, heightOffset}, output)
     }
     const queue = () => { if (!frame) frame = requestAnimationFrame(draw) }
     const stop = onRenderRequest(queue)
     queue()
     return () => { stop(); cancelAnimationFrame(frame) }
-  }, [camera, draft.railAz, end.east, end.north, end.up, ground, railScene])
+  }, [camera, draft.railAz, end.east, end.north, end.up, ground, railScene, heightOffset])
   const project = (e: number, n: number, up: number): Point => {
     const p = new Vector3(e, up, -n).project(camera)
     return { x: (1 + p.x) * size.w / 2, y: (1 - p.y) * size.h / 2 }
@@ -113,7 +146,8 @@ export function RailEditor({ motion, railScene, finish }: {
   const plane = project(end.east, end.north, 0)
   const groundA = project(0, 0, ground(0, 0))
   const groundB = project(end.east, end.north, floor)
-  const gripY = b.y - 46
+  const gripSide = b.y - 46 < size.controlsBottom + 24 ? -1 : 1
+  const gripY = b.y - gripSide * 46
   const separateStart = Math.hypot(a.x - b.x, a.y - b.y) < 38 ||
     Math.hypot(a.x - b.x, a.y - gripY) < 36
   const markerA = separateStart ? { x: a.x + (b.x >= a.x ? -45 : 45), y: a.y } : a
@@ -121,17 +155,11 @@ export function RailEditor({ motion, railScene, finish }: {
     setView(initialView)
     setLens({ zoom: 1, east: 0, north: 0, up: 0 })
   }
-  function update(east: number, north: number, up: number) {
-    const height = clamp(Math.round(up * 100), -200, 200)
-    const length = clamp(Math.round(Math.hypot(east * 100, north * 100, height)), 1, 200)
-    const angle = Math.atan2(east, north) / rad
-    setDraft({ ...draft, railCm: length, railRiseCm: height,
-      railAz: Math.hypot(east, north) < .001 ? draft.railAz : Number(((angle + 360) % 360).toFixed(2)) % 360 })
+  function changeRail(patch: Parameters<typeof adjustRail>[1]) {
+    setDraft(prev => adjustRail(prev, patch))
   }
   function lift(cm: number) {
-    const up = clamp(cm, -200, 200)
-    // Keep the horizontal position until the 2 m travel limit is reached.
-    update(end.east, end.north, up / 100)
+    if (Number.isFinite(cm)) changeRail({ railRiseCm: cm })
   }
   function pointerDown(e: PointerEvent<SVGSVGElement>) {
     if (e.button !== 0 || pointers.current.size >= 2) return
@@ -172,14 +200,14 @@ export function RailEditor({ motion, railScene, finish }: {
       const p = new Vector3(d.east, 0, -d.north).applyMatrix4(camera.matrixWorldInverse)
       const m = camera.matrixWorldInverse.elements
       const slope = ndcY * Math.tan(camera.fov * rad / 2)
-      update(d.east, d.north, -(p.y + slope * p.z) / (m[5] + slope * m[6]))
+      lift(-100 * (p.y + slope * p.z) / (m[5] + slope * m[6]))
     } else {
       const ray = new Vector3(2 * (x - d.x) / size.w - 1, 1 - 2 * (y - d.y) / size.h, 0)
         .unproject(camera).sub(camera.position).normalize()
       const distance = (d.up - camera.position.y) / ray.y
       if (!Number.isFinite(distance) || distance <= 0) return
       const point = ray.multiplyScalar(distance).add(camera.position)
-      update(point.x, -point.z, d.up)
+      if (Math.hypot(point.x, point.z) > .001) changeRail({ railAz: Math.atan2(point.x, -point.z) / rad })
     }
   }
   function release(e: PointerEvent<SVGSVGElement>) {
@@ -195,17 +223,14 @@ export function RailEditor({ motion, railScene, finish }: {
     onKeyDown={e => e.stopPropagation()} onCancel={e => { e.preventDefault(); finish() }}>
     <header className="rail-capsule">
       <div className="rail-stats">
-        <div>{t('viewfinder.tlapse.railLength')}<strong>{draft.railCm} cm</strong></div>
-        <div>{label}<strong>{signedCm(rise)}</strong></div>
-        <div>{t('viewfinder.tlapse.az')}<strong>{draft.railAz.toFixed(1)}°</strong></div>
+        <RailField label={t('viewfinder.tlapse.railLength')} value={draft.railCm}
+          min={1} max={200} change={railCm => changeRail({ railCm })} />
+        <RailField label={t('viewfinder.tlapse.az')} value={draft.railAz}
+          degrees change={railAz => changeRail({ railAz })} />
+        <RailField label={label} value={rise} min={-draft.railCm} max={draft.railCm} change={lift} />
+        <RailField label={t('viewfinder.tlapse.railTripod')} value={height * 100} min={EYE_HEIGHT_MIN_M * 100}
+          change={cm => setHeight(Math.max(EYE_HEIGHT_MIN_M, Math.round(cm) / 100))} />
       </div>
-      <button type="button" className="rail-save" title={t('common.save')} aria-label={t('common.save')}
-        onClick={() => finish(draft)}>
-        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor"
-          strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="m3 10 4.5 4.5L17 5"/>
-        </svg>
-      </button>
       <button type="button" title={t('common.cancel')} aria-label={t('common.cancel')}
         onClick={() => finish()}><CompactCloseIcon size={18}/></button>
     </header>
@@ -231,28 +256,39 @@ export function RailEditor({ motion, railScene, finish }: {
       {showForward && <text x={forward.x} y={forward.y - 8} className="rail-forward">{t('viewfinder.tlapse.forward')}</text>}
       {separateStart && <g stroke="var(--ui-text)">{line(markerA, a)}</g>}
       <g transform={'translate('+markerA.x+','+markerA.y+')'}>
-        <circle r="14" fill="var(--ui-text)" /><text y="5">A</text>
+        <circle r="14" fill="#89bdff" /><text y="5">A</text>
       </g>
       <g data-drag="rise" transform={'translate('+b.x+','+gripY+')'}>
-        <line y1="14" y2="34" stroke="var(--ui-primary)" strokeWidth="2"/>
+        <line y1={14 * gripSide} y2={34 * gripSide} stroke="var(--ui-primary)" strokeWidth="2"/>
         <circle r="21" fill="transparent" /><circle r="15" fill="var(--ui-card)" stroke="var(--ui-primary)" />
         <path d="M0 -9V9 M-5 -4L0 -9L5 -4 M-5 4L0 9L5 4" stroke="var(--ui-primary)" strokeWidth="2" fill="none"/>
       </g>
       <g data-drag="move" transform={'translate('+b.x+','+b.y+')'}>
         <circle r="23" fill="var(--ui-primary-soft)" stroke="var(--ui-primary-border)" />
-        <circle r="16" fill="var(--ui-primary)" /><text y="5">B</text>
+        <circle r="16" fill="#ffc477" /><text y="5">B</text>
       </g>
     </svg>
     </div>
     <div className="rail-options">
       <p>{t('viewfinder.tlapse.railHint')}</p>
-      <label>{label} <input type="range" min="-200" max="200" value={rise}
+      <label>{label} <input type="range" min={-draft.railCm} max={draft.railCm} value={rise}
         onChange={e => lift(Number(e.target.value))} /><output>{signedCm(rise)}</output></label>
       <div>{t('viewfinder.tlapse.railFlat')} · {Math.round(flat * 100)} cm
-        <span className="rail-clearance" data-negative={clearanceCm < 0}>
-          B · {t('viewfinder.tlapse.railClearance')} {clearanceCm} cm
+        <span className="rail-heights">{t('viewfinder.tlapse.railClearance')}
+          <b>A · {Math.round(-ground(0, 0) * 100)} cm</b>
+          <b className="rail-clearance" data-negative={clearanceCm < 0}>B · {clearanceCm} cm</b>
         </span></div>
       {draft.railCm === 200 && <small>{t('viewfinder.tlapse.railLimit')}</small>}
+      <div className="rail-actions">
+        <button type="button" onClick={() => changeRail({ railRiseCm: -rise, railAz: draft.railAz + 180 })}>⇄ {t('viewfinder.tlapse.reverse')}</button>
+        <button type="button" className="rail-save" onClick={() => finish(draft, height)}>
+          {t('viewfinder.tlapse.railNext')}
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+            strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 10h14m-6-6 6 6-6 6" />
+          </svg>
+        </button>
+      </div>
     </div>
   </dialog>
 }

@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 
-export type RailView = { camera: THREE.PerspectiveCamera; rig: THREE.Group }
+export type RailView = { camera: THREE.PerspectiveCamera; rig: THREE.Group; heightOffset: number }
 export type RailScene = {
+  setTripodHeight: (meters: number) => void
   ground: (east: number, north: number) => number
   render: (view: RailView, output: HTMLCanvasElement) => void
 }

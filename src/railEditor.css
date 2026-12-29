@@ -56,19 +56,25 @@ dialog.rail-editor {
 .rail-editor button:disabled { opacity:.4; cursor:default; }
 .rail-editor button.rail-save { background:var(--ui-accent-active-fill); color:var(--ui-primary); }
 .rail-editor button.rail-save:hover { background:var(--ui-primary-soft); color:var(--ui-primary-hover); }
-.rail-stats {
-  gap:18px;
-  padding:0 16px 0 11px;
-  border-right:1px solid var(--ui-stroke);
-  margin-right:6px;
-  color:var(--ui-text-muted);
-  font-size:10px;
-  text-transform:uppercase;
-  letter-spacing:.06em;
-  font-weight:700;
+.rail-editor .rail-capsule { border-radius:18px; padding:10px 8px 10px 12px; gap:7px; }
+.rail-stats {display:grid;grid-template-columns:repeat(4,96px);gap:8px}
+.rail-stats label {position:relative;display:grid;gap:4px;min-width:0}
+.rail-stats span {
+  color:var(--ui-text-muted);font-size:10px;text-transform:uppercase;
+  letter-spacing:.06em;font-weight:700;
 }
-.rail-stats strong {display:block; font-size:15px; color:var(--ui-text); font-weight:600; text-transform:none; letter-spacing:normal; white-space:nowrap}
-.rail-stats div:first-child strong {color:var(--ui-primary)}
+.rail-stats input {
+  min-width:0;width:100%;height:35px;box-sizing:border-box;padding:0 24px 0 7px;
+  color:var(--ui-text);background:var(--vf-chrome-well);border:1px solid var(--ui-stroke);
+  border-radius:8px;font-size:15px;appearance:textfield;font-variant-numeric:tabular-nums;
+}
+.rail-stats input::-webkit-inner-spin-button { appearance:none; }
+.rail-stats input:focus {outline:1px solid var(--ui-primary)}
+.rail-stats label:first-child input {color:var(--ui-primary);font-weight:600}
+.rail-stats small {position:absolute;right:6px;bottom:10px;pointer-events:none;color:var(--ui-text-muted)}
+.rail-heights {display:flex;align-items:center;gap:10px}
+.rail-heights b:first-child {color:#89bdff}
+.rail-heights b:last-child:not([data-negative=true]) {color:#ffc477}
 .rail-zoom {
   top:max(12px,env(safe-area-inset-top));
   right:max(12px,env(safe-area-inset-right));
@@ -104,11 +110,25 @@ dialog.rail-editor {
 .rail-options > div {justify-content:space-between;flex-wrap:wrap;gap:4px}
 .rail-clearance[data-negative=true] {color:var(--ui-action-danger-text);font-weight:600}
 .rail-options small {text-align:center;color:var(--ui-primary)}
-@media(max-width:600px) {
-  .rail-capsule {left:50%;transform:translateX(-50%);padding:5px 7px;gap:0}
-  .rail-stats {gap:10px;padding:0 8px; margin-right:4px;font-size:9px}
-  .rail-stats strong {font-size:13px}
-  .rail-zoom {top:calc(max(12px,env(safe-area-inset-top)) + 62px);padding:3px}
+.rail-actions button {
+  width: auto;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: var(--vf-chrome-well);
+  color: var(--ui-text);
+}
+.rail-options > .rail-actions { justify-content: center; gap: 10px; margin-top: 4px; }
+.rail-actions button.rail-save { display:flex; align-items:center; gap:8px; font-weight:600; }
+@media(max-width:670px) {
+  .rail-editor .rail-capsule {left:50%;transform:translateX(-50%);padding:8px;width:min(438px,calc(100% - 24px))}
+  .rail-stats {flex:1;grid-template-columns:1fr 1.18fr 1.12fr 1fr;gap:5px;min-width:0}
+  .rail-stats label {align-content:end}
+  .rail-stats span {font-size:9px;letter-spacing:0}
+  .rail-stats input {padding:0 18px 0 4px;font-size:13px}
+  .rail-stats input[step="0.01"] {padding-right:10px}
+  .rail-stats small {right:4px;font-size:9px;bottom:12px}
+  .rail-zoom {top:calc(max(12px,env(safe-area-inset-top)) + 74px);padding:3px}
   .rail-editor .rail-options {padding:10px 12px;font-size:11px}
 }
 @media(max-height:520px) {

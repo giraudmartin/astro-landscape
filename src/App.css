@@ -9139,7 +9139,7 @@ html[data-qa-hide-chrome='1'] .photo-frame {
   line-height: 1.2;
   white-space: nowrap;
   user-select: none;
-  text-shadow: none;
+  text-shadow: 0 0 2px #020b14, 0 1px 3px #020b14, 0 0 5px #020b14;
   will-change: transform;
 }
 

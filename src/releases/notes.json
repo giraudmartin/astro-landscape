@@ -30,6 +30,10 @@
     ],
     "improvements": [
       {
+        "fr": "En mode photo, les détails de la Voie lactée ressortent davantage. Les noms des constellations restent lisibles sur un horizon lumineux.",
+        "en": "Photo mode brings out more detail in the Milky Way. Constellation names stay legible against a bright horizon."
+      },
+      {
         "fr": "En timelapse, réglez le rail en 3D puis cadrez en plein écran. Avec une tête motorisée ou une monture équatoriale, visualisez les cadres de départ et d’arrivée et le sens du mouvement.",
         "en": "For timelapses, set up the rail in 3D, then frame your shot in full screen. With a motorized head or an equatorial mount, see the start and end frames and the direction of movement."
       },

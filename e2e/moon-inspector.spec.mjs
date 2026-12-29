@@ -26,31 +26,42 @@ test('Examiner la Lune dans une fenêtre indépendante', async ({page, isMobile}
     const qa = window.__astroQaImmersive
     return [qa.getStageVfovDeg(),qa.getLook()]
   })
-  const before = await framing()
   const sky = async () => {
     const {width,height}=page.viewportSize()
     return PNG.sync.read(await page.screenshot({
       clip: {x:Math.floor(width*.25),y:Math.floor(height*.38),width:40,height:40},
     })).data
   }
-  // Let sky textures settle before measuring the same clear patch in daylight.
+  // The sky can stay unchanged for seconds while the pollution profile and
+  // Milky Way tiles load. A stable placeholder is not a valid reference.
+  await page.waitForFunction(() => window.__astroQaImmersive?.isTerrainReady())
+  await expect(page.locator('.immersive__loader')).toBeHidden()
+  await expect(page.locator('.immersive__refining--halo')).toHaveCount(0, { timeout: 45000 })
+  await expect(page.locator('.moon-preview-hud-tool[aria-busy]')).toHaveAttribute('aria-busy', 'false', { timeout: 45000 })
   let pixels=await sky()
+  let stableSamples = 0
   await expect.poll(async () => {
     const next=await sky()
     const delta=next.reduce((sum,c,i)=>sum+Math.abs(c-pixels[i]),0)/next.length
     pixels=next
-    return delta
-  }).toBeLessThan(.25)
+    stableSamples = delta < .25 ? stableSamples + 1 : 0
+    return stableSamples
+  }, { intervals: [300, 500, 750] }).toBeGreaterThanOrEqual(4)
+  const before = await framing()
   await trigger.click()
   const modal=page.locator('.moon-inspector')
   await expect(modal).toBeVisible()
   await expect(modal.locator('footer')).toContainText(/sous l.horizon/i)
-  await expect.poll(()=>modal.locator('canvas').evaluate(canvas=>{
+  // The dialog copies a single exposure after decoding the LRO mesh.
+  // Wait for that copy instead of repeatedly reading an empty 1024² canvas.
+  await expect(modal.getByRole('status')).toHaveCount(0, { timeout: 45000 })
+  const litPixels = await modal.locator('canvas').evaluate(canvas=>{
     const data=canvas.getContext('2d').getImageData(0,0,1024,1024).data
     let lit=0
     for(let i=0;i<data.length;i+=16)if(data[i]>125)lit++
     return lit
-  })).toBeGreaterThan(10000)
+  })
+  expect(litPixels).toBeGreaterThan(10000)
   await page.screenshot({path:'artifacts/inspect-'+info.project.name+'.png'})
   await page.keyboard.press('Escape')
   await expect(modal).toHaveCount(0)

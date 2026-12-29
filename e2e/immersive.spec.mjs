@@ -11,10 +11,14 @@ test('viseur 3D, placement, éclairage, réouverture et suppression du bivouac',
     date: '2026-07-14', localHour: 13, flatTerrain: true,
   }))
   await page.waitForFunction(() => window.__astroQaImmersive?.isTerrainReady())
+  const catalogue = await page.evaluate(async () => (await import('/src/foreground.ts')).catalogue)
   const gallery = async () => {
     await page.locator('.fg-toggle').click()
     await page.locator('.fg-sheet.more').getByText('Objets 3D').click()
-    await expect(page.locator('.fg-grid img')).toHaveCount(16)
+    const models = page.locator('.fg-grid [data-object]')
+    await expect.poll(() => models.evaluateAll(items =>
+      items.map(item => item.dataset.object).sort())).toEqual([...catalogue].sort())
+    await expect(models.locator('img')).toHaveCount(catalogue.length)
   }
   await gallery()
   await expect.poll(() => page.locator('.fg-grid img').evaluateAll(images =>

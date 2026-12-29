@@ -336,6 +336,9 @@ export function createNightSky(opts?: {
                 float clouds = smoothstep(0.035, 0.30, luma);
                 float peaks = smoothstep(0.45, 1.0, luma);
                 float gain = mix(0.94, 1.12, clouds) - 0.12 * peaks;
+                // Lift diffuse dust in photographic midtones, leaving black sky
+                // and the bright core on their original exposure curve.
+                gain += 0.24 * smoothstep(0.004, 0.045, luma) * (1.0 - clouds);
                 rgb *= gain * mix(vec3(1.0), vec3(1.045, 1.01, 0.95), clouds * (1.0 - peaks));
                 luma = dot(rgb, weights);
               }
@@ -379,7 +382,7 @@ export function createNightSky(opts?: {
         )
         .replace('#include <colorspace_fragment>', '')
     }
-    material.customProgramCacheKey = () => 'astro-milky-way-v13'
+    material.customProgramCacheKey = () => 'astro-milky-way-v14'
     material.depthWrite = false
     material.needsUpdate = true
     attachStelProjector(material, { refractSky: true })
